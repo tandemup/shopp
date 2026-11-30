@@ -25,6 +25,7 @@ function sessionFromResponse(payload) {
 export function NodeAuthProvider({ children }) {
   const [state, setState] = useState({ status: "loading", session: null, error: null });
   const activeTokenRef = useRef(null);
+  const lastRefreshRef = useRef(null);
 
   const restoreSession = useCallback(async () => {
     setState((current) => ({ ...current, status: "loading", error: null }));
@@ -102,8 +103,10 @@ export function NodeAuthProvider({ children }) {
     };
 
     const renew = async () => {
+      const pending = { token: currentToken, result: refreshSession(currentToken) };
+      lastRefreshRef.current = pending;
       try {
-        await refreshSession(currentToken);
+        await pending.result;
       } catch (error) {
         if (stopped) return;
         if (error?.status === 401 || error?.status === 403 || Date.now() >= session.expiresAt) {
@@ -121,6 +124,23 @@ export function NodeAuthProvider({ children }) {
       clearTimeout(timer);
     };
   }, [state.status, state.session?.token, state.session?.expiresAt, refreshSession]);
+
+  const runWithSession = useCallback(async (request) => {
+    const token = activeTokenRef.current;
+    const pendingAtStart = lastRefreshRef.current;
+    const sessionError = "La sesión ya no es válida. Vuelve a iniciar sesión en Shopp.";
+    if (!token) throw new Error(sessionError);
+
+    try {
+      return await request(token);
+    } catch (error) {
+      if (error?.status !== 401) throw error;
+      const pending = pendingAtStart?.token === token ? pendingAtStart : lastRefreshRef.current;
+      const renewed = pending?.token === token ? await pending.result.catch(() => null) : null;
+      if (renewed && activeTokenRef.current === renewed.token) return request(renewed.token);
+      throw Object.assign(error, { message: sessionError });
+    }
+  }, []);
 
   const login = useCallback(async ({ email, password }) => {
     const payload = await nodeAuthApi.login({ email, password });
@@ -191,7 +211,8 @@ export function NodeAuthProvider({ children }) {
     confirmEmailChange,
     signOut,
     reloadSession: restoreSession,
-  }), [state, login, register, verifyEmail, requestPasswordReset, resetPassword, updateProfile, clearScanHistory, requestEmailChange, confirmEmailChange, signOut, restoreSession]);
+    runWithSession,
+  }), [state, login, register, verifyEmail, requestPasswordReset, resetPassword, updateProfile, clearScanHistory, requestEmailChange, confirmEmailChange, signOut, restoreSession, runWithSession]);
 
   return <NodeAuthContext.Provider value={value}>{children}</NodeAuthContext.Provider>;
 }

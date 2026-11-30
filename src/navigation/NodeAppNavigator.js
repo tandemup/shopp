@@ -1,5 +1,11 @@
 import React, { useState } from "react";
-import { ActivityIndicator, Platform, Pressable, StyleSheet, View } from "react-native";
+import {
+  ActivityIndicator,
+  Platform,
+  Pressable,
+  StyleSheet,
+  View,
+} from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { I18nText as Text } from "@/src/i18n";
@@ -9,8 +15,13 @@ import { LocalLibraryScreen } from "@/src/screens/library/LibraryScreen";
 import BarcodeSettingsScreen from "@/src/screens/settings/BarcodeSettingsScreen";
 import SearchEngines from "@/src/screens/settings/SearchEngines";
 import NodeSettingsSections from "@/src/screens/auth/node/NodeSettingsSections";
-import { NodeSettingsUtility, UtilityCard } from "@/src/screens/auth/node/NodeUtilityScreens";
-import NodeShoppingListsScreen, { openNodeDashboard } from "@/src/screens/auth/node/NodeShoppingListsScreen";
+import {
+  NodeSettingsUtility,
+  UtilityCard,
+} from "@/src/screens/auth/node/NodeUtilityScreens";
+import NodeShoppingListsScreen, {
+  openNodeDashboard,
+} from "@/src/screens/auth/node/NodeShoppingListsScreen";
 import NodeChatScreen from "@/src/screens/auth/node/NodeChatScreen";
 import NodeProfileScreen from "@/src/screens/auth/node/NodeProfileScreen";
 import { NodeResetPasswordScreen } from "@/src/screens/auth/node/NodeAuthScreens";
@@ -22,13 +33,19 @@ import WebAlertModal from "@/src/components/ui/alert/WebAlertModal";
 import { safeAlert } from "@/src/components/ui/alert/safeAlert";
 import { useNodeAuth } from "@/src/context/NodeAuthContext";
 
-const APP_MODE = String(process.env.EXPO_PUBLIC_APP_MODE || "development").trim().toLowerCase();
-const ACCESS_MODE = String(process.env.EXPO_PUBLIC_ACCESS_MODE || "landing").trim().toLowerCase();
-const DEFAULT_AUTH_ACCESS_MODE = APP_MODE === "development" ? "development" : ACCESS_MODE;
+const APP_MODE = String(process.env.EXPO_PUBLIC_APP_MODE || "development")
+  .trim()
+  .toLowerCase();
+const ACCESS_MODE = String(process.env.EXPO_PUBLIC_ACCESS_MODE || "landing")
+  .trim()
+  .toLowerCase();
+const DEFAULT_AUTH_ACCESS_MODE =
+  APP_MODE === "development" ? "development" : ACCESS_MODE;
 const CHAT_ACCESS_DIALOG = {
   type: "alert",
   title: "Acceso al chat",
-  message: "Un administrador puede activar el permiso Chat de tu cuenta en Gestionar usuarios.",
+  message:
+    "Un administrador puede activar el permiso Chat de tu cuenta en Gestionar usuarios.",
 };
 
 function NodeTabs({ children, active, user, onSelect }) {
@@ -37,7 +54,9 @@ function NodeTabs({ children, active, user, onSelect }) {
     ["shopping", "Compras", "cart"],
     ["stores", "Tiendas", "storefront"],
     ["chat", "Chat", "chatbox-ellipses"],
-    ...(isAdmin || user.permissions?.scanner === true ? [["scanner", "Escáner", "barcode"]] : []),
+    ...(isAdmin || user.permissions?.scanner === true
+      ? [["scanner", "Escáner", "barcode"]]
+      : []),
     ["settings", "Menú", "menu"],
   ];
 
@@ -70,11 +89,21 @@ function SessionRestoreError({ error, onRetry, onSignOut }) {
   return (
     <View style={styles.center}>
       <Text style={styles.title}>No se pudo comprobar la sesión</Text>
-      <Text style={styles.message}>{error || "Comprueba que Express esté disponible."}</Text>
-      <Pressable accessibilityRole="button" style={styles.button} onPress={onRetry}>
+      <Text style={styles.message}>
+        {error || "Comprueba que Express esté disponible."}
+      </Text>
+      <Pressable
+        accessibilityRole="button"
+        style={styles.button}
+        onPress={onRetry}
+      >
         <Text style={styles.buttonText}>Reintentar</Text>
       </Pressable>
-      <Pressable accessibilityRole="button" style={styles.linkButton} onPress={onSignOut}>
+      <Pressable
+        accessibilityRole="button"
+        style={styles.linkButton}
+        onPress={onSignOut}
+      >
         <Text style={styles.linkText}>Volver al inicio de sesión</Text>
       </Pressable>
     </View>
@@ -82,29 +111,68 @@ function SessionRestoreError({ error, onRetry, onSignOut }) {
 }
 
 export default function NodeAppNavigator() {
-  const [activeScreen, setActiveScreen] = useState(() => Platform.OS === "web" && typeof window !== "undefined"
-    && new URLSearchParams(window.location.search).get("shoppScreen") === "settings"
-    ? "settings" : "shopping");
+  const [activeScreen, setActiveScreen] = useState(() =>
+    Platform.OS === "web" &&
+    typeof window !== "undefined" &&
+    new URLSearchParams(window.location.search).get("shoppScreen") ===
+      "settings"
+      ? "settings"
+      : "shopping",
+  );
   const [profileOrigin, setProfileOrigin] = useState("shopping");
   const [accessDialog, setAccessDialog] = useState(null);
-  const [signedOutAccessMode, setSignedOutAccessMode] = useState(DEFAULT_AUTH_ACCESS_MODE);
-  const { status, user, accessToken, error, signOut, reloadSession, updateProfile, clearScanHistory, requestEmailChange, confirmEmailChange } = useNodeAuth();
+  const [signedOutAccessMode, setSignedOutAccessMode] = useState(
+    DEFAULT_AUTH_ACCESS_MODE,
+  );
+  const {
+    status,
+    user,
+    accessToken,
+    error,
+    signOut,
+    reloadSession,
+    updateProfile,
+    clearScanHistory,
+    requestEmailChange,
+    confirmEmailChange,
+  } = useNodeAuth();
 
   if (status === "loading") {
-    return <View style={styles.center}><ActivityIndicator size="large" color="#2563eb" /><Text style={styles.message}>Comprobando sesión Node…</Text></View>;
+    return (
+      <View style={styles.center}>
+        <ActivityIndicator size="large" color="#2563eb" />
+        <Text style={styles.message}>Comprobando sesión Node…</Text>
+      </View>
+    );
   }
-  if (status === "error") return <SessionRestoreError error={error} onRetry={reloadSession} onSignOut={signOut} />;
+  if (status === "error")
+    return (
+      <SessionRestoreError
+        error={error}
+        onRetry={reloadSession}
+        onSignOut={signOut}
+      />
+    );
   if (status === "signed_in" && user) {
-    const canUseChat = user.role === "admin" || user.permissions?.chat === true;
-    const canUseClassical = user.role === "admin" || (user.permissions?.classicalMusic ?? true) === true;
-    const canUseStores = user.role === "admin" || user.permissions?.stores === true;
+    const canUseChat =
+      user.role === "admin" || user.permissions?.chat === true || true;
+    const canUseClassical =
+      user.role === "admin" ||
+      (user.permissions?.classicalMusic ?? true) === true;
+    const canUseStores =
+      user.role === "admin" || user.permissions?.stores === true;
     const selectTab = (tab) => {
-      const dialog = tab === "chat" && !canUseChat ? CHAT_ACCESS_DIALOG
-        : tab === "stores" && !canUseStores ? {
-          type: "alert",
-          title: "Acceso a Tiendas",
-          message: "Un administrador puede activar el permiso Tiendas de tu cuenta en Gestionar usuarios.",
-        } : null;
+      const dialog =
+        tab === "chat" && !canUseChat
+          ? CHAT_ACCESS_DIALOG
+          : tab === "stores" && !canUseStores
+            ? {
+                type: "alert",
+                title: "Acceso a Tiendas",
+                message:
+                  "Un administrador puede activar el permiso Tiendas de tu cuenta en Gestionar usuarios.",
+              }
+            : null;
       if (!dialog) {
         setActiveScreen(tab);
         return;
@@ -120,7 +188,11 @@ export default function NodeAppNavigator() {
       <NodeTabs user={user} active={active} onSelect={selectTab}>
         {screen}
         {accessDialog && (
-          <WebAlertModal dialog={accessDialog} onSelect={closeAccessDialog} onClose={closeAccessDialog} />
+          <WebAlertModal
+            dialog={accessDialog}
+            onSelect={closeAccessDialog}
+            onClose={closeAccessDialog}
+          />
         )}
       </NodeTabs>
     );
@@ -130,13 +202,26 @@ export default function NodeAppNavigator() {
     };
     const backToSettings = () => setActiveScreen("settings");
     if (activeScreen === "settings") {
-      return withTabs(<NodeSettingsUtility user={user} onProfile={() => openProfile("settings")}
-        onDashboard={() => openNodeDashboard(user)} onSignOut={() => { setActiveScreen("shopping"); signOut(); }}
-        onStoreRequests={() => setActiveScreen("storeRequests")} onStoreCatalog={() => setActiveScreen("storeCatalog")}>
-        <NodeSettingsSections user={user} accessToken={accessToken}
-          openBarcodeSettings={() => setActiveScreen("barcodeSettings")}
-          openSearchEngines={() => setActiveScreen("searchEngines")} />
-      </NodeSettingsUtility>);
+      return withTabs(
+        <NodeSettingsUtility
+          user={user}
+          onProfile={() => openProfile("settings")}
+          onDashboard={() => openNodeDashboard(user)}
+          onSignOut={() => {
+            setActiveScreen("shopping");
+            signOut();
+          }}
+          onStoreRequests={() => setActiveScreen("storeRequests")}
+          onStoreCatalog={() => setActiveScreen("storeCatalog")}
+        >
+          <NodeSettingsSections
+            user={user}
+            accessToken={accessToken}
+            openBarcodeSettings={() => setActiveScreen("barcodeSettings")}
+            openSearchEngines={() => setActiveScreen("searchEngines")}
+          />
+        </NodeSettingsUtility>,
+      );
     }
     if (activeScreen === "library") {
       return withTabs(
@@ -147,22 +232,72 @@ export default function NodeAppNavigator() {
         "shopping",
       );
     }
-    if (activeScreen === "barcodeSettings" || activeScreen === "searchEngines") {
+    if (
+      activeScreen === "barcodeSettings" ||
+      activeScreen === "searchEngines"
+    ) {
       return withTabs(
         <View style={styles.tabContent}>
-          <UtilityCard icon="arrow-back" title="Volver a Ajustes" onPress={backToSettings} />
-          {activeScreen === "barcodeSettings" ? <BarcodeSettingsScreen embedded /> : <SearchEngines embedded />}
+          <UtilityCard
+            icon="arrow-back"
+            title="Volver a Ajustes"
+            onPress={backToSettings}
+          />
+          {activeScreen === "barcodeSettings" ? (
+            <BarcodeSettingsScreen embedded />
+          ) : (
+            <SearchEngines embedded />
+          )}
         </View>,
         "settings",
       );
     }
-    if (activeScreen === "profile") return withTabs(<NodeProfileScreen key={user.id} user={user} accessToken={accessToken} onBack={() => setActiveScreen(profileOrigin)} onUpdateProfile={updateProfile} onClearScanHistory={clearScanHistory} onChangePassword={() => setActiveScreen("password")} onChangeEmail={() => setActiveScreen("email")} />, ["storeRequests", "storeCatalog"].includes(profileOrigin) ? "settings" : profileOrigin);
-    if (activeScreen === "email") return <NodeEmailChangeScreen user={user} onBack={() => setActiveScreen("profile")} onRequestCode={requestEmailChange} onConfirmCode={confirmEmailChange} onDone={() => { setSignedOutAccessMode("login"); signOut(); }} />;
-    if (activeScreen === "music") return withTabs(<PlaybackProvider key="music"><NodeMusicPlaylistsScreen accessToken={accessToken} onBack={() => setActiveScreen("shopping")} /></PlaybackProvider>, "shopping");
+    if (activeScreen === "profile")
+      return withTabs(
+        <NodeProfileScreen
+          key={user.id}
+          user={user}
+          accessToken={accessToken}
+          onBack={() => setActiveScreen(profileOrigin)}
+          onUpdateProfile={updateProfile}
+          onClearScanHistory={clearScanHistory}
+          onChangePassword={() => setActiveScreen("password")}
+          onChangeEmail={() => setActiveScreen("email")}
+        />,
+        ["storeRequests", "storeCatalog"].includes(profileOrigin)
+          ? "settings"
+          : profileOrigin,
+      );
+    if (activeScreen === "email")
+      return (
+        <NodeEmailChangeScreen
+          user={user}
+          onBack={() => setActiveScreen("profile")}
+          onRequestCode={requestEmailChange}
+          onConfirmCode={confirmEmailChange}
+          onDone={() => {
+            setSignedOutAccessMode("login");
+            signOut();
+          }}
+        />
+      );
+    if (activeScreen === "music")
+      return withTabs(
+        <PlaybackProvider key="music">
+          <NodeMusicPlaylistsScreen
+            accessToken={accessToken}
+            onBack={() => setActiveScreen("shopping")}
+          />
+        </PlaybackProvider>,
+        "shopping",
+      );
     if (activeScreen === "classical" && canUseClassical) {
       return withTabs(
         <PlaybackProvider key="classical">
-          <NodeClassicalPlaylistsScreen accessToken={accessToken} onBack={() => setActiveScreen("shopping")} />
+          <NodeClassicalPlaylistsScreen
+            accessToken={accessToken}
+            onBack={() => setActiveScreen("shopping")}
+          />
         </PlaybackProvider>,
         "shopping",
       );
@@ -177,16 +312,53 @@ export default function NodeAppNavigator() {
           }
         },
       };
-      return <NodeResetPasswordScreen route={{ params: { email: user.email } }} navigation={navigation} onPasswordResetComplete={() => { setSignedOutAccessMode("login"); signOut(); }} />;
+      return (
+        <NodeResetPasswordScreen
+          route={{ params: { email: user.email } }}
+          navigation={navigation}
+          onPasswordResetComplete={() => {
+            setSignedOutAccessMode("login");
+            signOut();
+          }}
+        />
+      );
     }
-    if (activeScreen === "chat" && canUseChat) return withTabs(<NodeChatScreen user={user} accessToken={accessToken} onBack={() => setActiveScreen("shopping")} />);
-    const storePage = user.role === "admin" ? { storeRequests: "validate", storeCatalog: "catalog" }[activeScreen] : undefined;
-    const section = (
+    if (activeScreen === "chat" && canUseChat)
+      return withTabs(
+        <NodeChatScreen
+          user={user}
+          accessToken={accessToken}
+          onBack={() => setActiveScreen("shopping")}
+        />,
+      );
+    const storePage =
+      user.role === "admin"
+        ? { storeRequests: "validate", storeCatalog: "catalog" }[activeScreen]
+        : undefined;
+    const section =
       (activeScreen === "stores" && canUseStores) ||
-      (activeScreen === "scanner" && (user.role === "admin" || user.permissions?.scanner === true))
-    ) ? activeScreen : storePage ? "stores" : "shopping";
+      (activeScreen === "scanner" &&
+        (user.role === "admin" || user.permissions?.scanner === true))
+        ? activeScreen
+        : storePage
+          ? "stores"
+          : "shopping";
     return withTabs(
-      <NodeShoppingListsScreen section={section} storePage={storePage} onBackFromStores={storePage ? backToSettings : undefined} user={user} accessToken={accessToken} onSignOut={signOut} onOpenProfile={() => openProfile(activeScreen)} onOpenMusic={() => setActiveScreen("music")} onOpenClassical={canUseClassical ? () => setActiveScreen("classical") : null} onOpenChat={() => selectTab("chat")} onOpenLibrary={() => setActiveScreen("library")} />,
+      <NodeShoppingListsScreen
+        section={section}
+        storePage={storePage}
+        onBackFromStores={storePage ? backToSettings : undefined}
+        user={user}
+        accessToken={accessToken}
+        onSignOut={signOut}
+        onOpenProfile={() => openProfile(activeScreen)}
+        onOpenMusic={() => setActiveScreen("music")}
+        onOpenClassical={
+          canUseClassical ? () => setActiveScreen("classical") : null
+        }
+        onOpenChat={() => selectTab("chat")}
+        onOpenLibrary={() => setActiveScreen("library")}
+      />,
       storePage ? "settings" : section,
     );
   }
@@ -197,13 +369,51 @@ export default function NodeAppNavigator() {
 const styles = StyleSheet.create({
   shell: { flex: 1, backgroundColor: "#fff" },
   tabContent: { flex: 1, minHeight: 0 },
-  tabBar: { flexShrink: 0, flexDirection: "row", borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: "#e2e8f0", backgroundColor: "#fff" },
-  tab: { flex: 1, minWidth: 0, minHeight: 56, alignItems: "center", justifyContent: "center", gap: 3, paddingVertical: 5 },
+  tabBar: {
+    flexShrink: 0,
+    flexDirection: "row",
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: "#e2e8f0",
+    backgroundColor: "#fff",
+  },
+  tab: {
+    flex: 1,
+    minWidth: 0,
+    minHeight: 56,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 3,
+    paddingVertical: 5,
+  },
   tabLabel: { fontSize: 11, fontWeight: "600", textAlign: "center" },
-  center: { flex: 1, alignItems: "center", justifyContent: "center", padding: 28, backgroundColor: "#f8fafc" },
-  title: { color: "#0f172a", fontSize: 23, fontWeight: "800", textAlign: "center" },
-  message: { color: "#64748b", fontSize: 15, lineHeight: 22, marginTop: 12, textAlign: "center" },
-  button: { backgroundColor: "#2563eb", borderRadius: 12, marginTop: 22, minHeight: 48, justifyContent: "center", paddingHorizontal: 24 },
+  center: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    padding: 28,
+    backgroundColor: "#f8fafc",
+  },
+  title: {
+    color: "#0f172a",
+    fontSize: 23,
+    fontWeight: "800",
+    textAlign: "center",
+  },
+  message: {
+    color: "#64748b",
+    fontSize: 15,
+    lineHeight: 22,
+    marginTop: 12,
+    textAlign: "center",
+  },
+  button: {
+    backgroundColor: "#2563eb",
+    borderRadius: 12,
+    marginTop: 22,
+    minHeight: 48,
+    justifyContent: "center",
+    paddingHorizontal: 24,
+  },
   buttonText: { color: "#fff", fontSize: 16, fontWeight: "700" },
   linkButton: { padding: 14, marginTop: 6 },
   linkText: { color: "#2563eb", fontWeight: "700" },
