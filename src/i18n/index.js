@@ -14,7 +14,37 @@ const DEFAULT_LANGUAGE = "es";
 let activeLanguage = DEFAULT_LANGUAGE;
 
 const EN = {
+  "Acceso al chat": "Chat access",
+  "Acceso a Tiendas": "Store access",
+  "Un administrador puede activar el permiso Chat de tu cuenta en Gestionar usuarios.": "An administrator can enable chat for your account in Manage users.",
+  "Un administrador puede activar el permiso Tiendas de tu cuenta en Gestionar usuarios.": "An administrator can enable store access for your account in Manage users.",
+  "No se pudo comprobar la sesión": "Could not verify your session",
+  "No se pudo conectar con el servidor Shopp.": "Could not connect to the Shopp server.",
+  "Comprueba que Express esté disponible.": "Check that the Shopp API is running.",
+  "Comprobando sesión Node…": "Checking your session…",
+  "Volver a Ajustes": "Back to Settings",
+  "Biblioteca de enlaces": "Link library",
+  "Archivadas": "Archived",
+  "Aún no tienes listas": "You don’t have any lists yet",
+  "Acceso desactivado": "Access disabled",
+  "Importar datos desde JSON": "Import data from JSON",
+  "Importar datos de Shopp": "Import Shopp data",
+  "Combinar o reemplazar listas, archivadas y escaneos de una exportación de usuario Shopp": "Merge or replace active lists, archived lists and scans from a Shopp export",
+  "Biblioteca, Música, Clásica, Tutoriales, Noticias, Escaneos, Listas e Historial de compras": "Library, Music, Classical Music, Tutorials, News, Scans, Lists and Purchase History",
+  "Se generará un archivo JSON con tus datos de usuario, listas e historiales de compras y escaneos. Después podrás guardarlo o compartirlo.": "Shopp will create a JSON file containing your account data, lists, purchase history and scan history. You can then save or share it.",
+  "Se abrirá el selector de archivos. Al elegir un JSON de Shopp podrás revisar su contenido y decidir si combinas o reemplazas los datos.": "The file picker will open. Choose a Shopp JSON file to review its contents and decide whether to merge or replace your data.",
+  "Se abrirá el selector de utilidades. Podrás elegir cuál exportar a un archivo JSON independiente.": "Choose a feature to export its data to a separate JSON file.",
+  "Se preparará un ZIP con los datos locales, el historial de escaneos y las imágenes guardadas. Podrás elegir dónde guardarlo.": "Shopp will create a ZIP backup of local data, scan history and saved images. You can choose where to save it.",
+  "Se abrirá el selector de archivos. Al elegir un ZIP de Shopp podrás revisar la copia y decidir si combinas o reemplazas los datos locales.": "The file picker will open. Choose a Shopp ZIP backup to review it and decide whether to merge or replace your local data.",
   Configuración: "Settings",
+  "Cuenta y configuración de Shopp": "Shopp account and settings",
+  "Editar tus datos y opciones de la cuenta": "Edit your personal details and account settings",
+  "Panel del servidor": "Server dashboard",
+  "Gestión de usuarios y revisión de productos": "Manage users and review products",
+  "Revisar solicitudes pendientes": "Review pending requests",
+  "English · Cambiar a Español": "English \u00b7 Switch to Spanish",
+  "¿Cerrar sesión?": "Sign out?",
+  "Confirmar cierre de sesión": "Confirm sign-out",
   Settings: "Settings",
   Cuenta: "Account",
   "Mi perfil": "My profile",
@@ -1695,6 +1725,8 @@ Object.assign(EN, {
 });
 
 const DYNAMIC_EN = [
+  [/^(\d+) listas activas$/, (_, count) => `${count} ${count === "1" ? "active list" : "active lists"}`],
+  [/^(\d+) productos comprados$/, (_, count) => `${count} ${count === "1" ? "item purchased" : "items purchased"}`],
   [
     /^Se ha guardado (.+) en la carpeta seleccionada\.$/,
     (_, filename) => `${filename} has been saved in the selected folder.`,
