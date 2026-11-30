@@ -120,7 +120,6 @@ export async function attachRealtime(server) {
          WHERE t.token_hash = $1 AND t.session_id = s.id AND s.user_id = u.id
            AND t.expires_at > NOW() AND s.revoked_at IS NULL AND s.expires_at > NOW()
            AND u.status <> 'blocked'
-           AND (u.role = 'admin' OR u.permissions->>'chat' = 'true')
          RETURNING s.id AS session_id, u.id, u.email, u.name, u.role`,
         [digestToken(ticket)],
       );
@@ -167,7 +166,7 @@ export async function attachRealtime(server) {
       const { rows } = await pool.query(
         `SELECT s.id FROM auth_sessions s JOIN app_users u ON u.id = s.user_id
          WHERE s.id = ANY($1::bigint[]) AND s.revoked_at IS NULL AND s.expires_at > NOW()
-           AND u.status <> 'blocked' AND (u.role = 'admin' OR u.permissions->>'chat' = 'true')`,
+           AND u.status <> 'blocked'`,
         [sessionIds],
       );
       const valid = new Set(rows.map((row) => String(row.id)));
