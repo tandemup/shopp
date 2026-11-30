@@ -32,6 +32,7 @@ const userSearch = byId('user-search');
 const userSelect = byId('user-select');
 const reloadUsers = byId('reload-users');
 const userRole = byId('user-role');
+const userRoleLabels = new Map(Array.from(userRole.options, option => [option.value, option.textContent]));
 const toggleUserStatus = byId('toggle-user-status');
 const editUser = byId('edit-user');
 const permissionsField = byId('user-permissions');
@@ -66,6 +67,7 @@ async function request(path, { method = 'GET', authorization, body } = {}) {
   if (!response.ok || payload === null) {
     const error = new Error(payload?.error?.message || 'No se pudo consultar el servidor.');
     error.status = response.status;
+    error.code = payload?.error?.code;
     throw error;
   }
   return payload;
@@ -163,12 +165,12 @@ async function refresh() {
     if (authorization === token) render(snapshot);
   } catch (error) {
     if (authorization !== token) return;
-    if (error.status === 401 || error.status === 403) {
-      void closeSession('Vuelve a entrar con una cuenta de administrador.');
+    if (error.status === 401 || ['forbidden', 'account_blocked'].includes(error.code)) {
+      void closeSession(error.message);
       return;
     }
     showStatus(true);
-    feedback('dashboard-feedback', 'No se pudo actualizar. Se muestra la última consulta.');
+    feedback('dashboard-feedback', 'No se pudieron actualizar las métricas. ' + error.message);
   } finally {
     refreshing = false;
     refreshButton.disabled = false;
@@ -189,14 +191,13 @@ login.addEventListener('submit', async event => {
     const result = await request('/api/v1/auth/login', { method: 'POST', body });
     authorization = result.token;
     if (result.user?.role !== 'admin') throw new Error('El panel requiere una cuenta de administrador.');
-    const snapshot = await request('/api/v1/admin/dashboard', { authorization });
-    render(snapshot);
     token = authorization;
     signedInUserId = result.user.id;
     byId('sign-in').hidden = true;
     byId('dashboard').hidden = false;
     signOutButton.hidden = false;
     refreshButton.focus();
+    void refresh();
   } catch (error) {
     if (authorization) void request('/api/v1/auth/logout', { method: 'POST', authorization }).catch(() => {});
     feedback('login-feedback', error.message || 'No se pudo iniciar sesión.');
@@ -226,6 +227,7 @@ function renderUserEditor() {
   editUser.hidden = !user;
   if (!user) return;
 
+  write('user-email', user.email);
   const ownAccount = user.id === signedInUserId;
   const blocked = user.status === 'blocked';
   const accountStatus = blocked ? 'Cuenta bloqueada' : 'Cuenta activa';
@@ -253,7 +255,8 @@ function renderUserPicker(preferredId = userSelect.value) {
   const options = matches.map(user => {
     const option = document.createElement('option');
     option.value = user.id;
-    option.textContent = user.name ? user.name + ' · ' + user.email : user.email;
+    const role = userRoleLabels.get(user.role) ?? user.role;
+    option.textContent = [user.email, role, user.name].filter(Boolean).join(' · ');
     return option;
   });
   userSelect.replaceChildren(placeholder, ...options);
@@ -277,8 +280,8 @@ async function runUserRequest(load, applyResult) {
     if (token === authorization) applyResult(result);
   } catch (error) {
     if (token !== authorization) return;
-    if (error.status === 401 || error.status === 403) {
-      void closeSession('Vuelve a entrar con una cuenta de administrador.');
+    if (error.status === 401 || ['forbidden', 'account_blocked'].includes(error.code)) {
+      void closeSession(error.message);
       return;
     }
     feedback('users-feedback', error.message);
@@ -291,8 +294,9 @@ function loadUsers() {
   return runUserRequest(
     authorization => request(usersPath, { authorization }),
     result => {
+      const preferredId = userSelect.value || result.users[0]?.id;
       users = result.users;
-      renderUserPicker();
+      renderUserPicker(preferredId);
       userSearch.focus();
     },
   );
@@ -305,7 +309,7 @@ function updateUser(user, field, value) {
     }),
     result => {
       users = users.map(current => current.id === user.id ? { ...current, ...result.user } : current);
-      renderUserEditor();
+      renderUserPicker(user.id);
       feedback('users-feedback', 'Cambios guardados.');
     },
   );

@@ -11,11 +11,11 @@ import {
   SafeAreaView,
   ScrollView,
   StyleSheet,
-  Text,
   TextInput,
   useWindowDimensions,
   View,
 } from "react-native";
+import { I18nText as Text } from "@/src/i18n";
 import { Ionicons } from "@expo/vector-icons";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import { NodeScannerUtility, NodeStoresUtility } from "./NodeUtilityScreens";
