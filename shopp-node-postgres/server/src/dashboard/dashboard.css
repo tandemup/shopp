@@ -132,6 +132,20 @@ main {
   color: inherit;
   font: inherit;
 }
+/* Keep the native picker and align its indicator consistently inside the field. */
+@media (forced-colors: none) {
+  .user-fields select {
+    appearance: none;
+    -webkit-appearance: none;
+    padding-right: 2.5rem;
+    background-image:
+      linear-gradient(45deg, transparent 50%, currentColor 50%),
+      linear-gradient(135deg, currentColor 50%, transparent 50%);
+    background-position: right 1.5rem center, right 1rem center;
+    background-size: .5rem .5rem;
+    background-repeat: no-repeat;
+  }
+}
 .permission-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: .55rem; }
 .permission-options label { display: flex; align-items: center; gap: .45rem; }
 #user-management { margin-bottom: 1rem; }
