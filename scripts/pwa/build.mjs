@@ -1,7 +1,7 @@
 // Genera el identificador de compilación y el manifiesto público de versión.
 // Uso: npm run build (también desde Netlify).
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 
@@ -28,6 +28,18 @@ if (build.status !== 0) process.exit(build.status || 1);
 
 const dist = resolve(root, 'dist');
 mkdirSync(dist, { recursive: true });
+const indexPath = resolve(dist, 'index.html');
+let html = readFileSync(indexPath, 'utf8');
+for (const [name, content] of [
+  ['apple-mobile-web-app-capable', 'yes'],
+  ['apple-mobile-web-app-status-bar-style', 'default'],
+]) {
+  const tag = `<meta name="${name}" content="${content}">`;
+  const existing = new RegExp(`<meta\\b[^>]*\\bname=["']${name}["'][^>]*>`, 'i');
+  html = existing.test(html) ? html.replace(existing, tag) : html.replace(/<\/head>/i, `${tag}\n</head>`);
+}
+writeFileSync(indexPath, html);
+
 const version = {
   schema: 1,
   buildId,

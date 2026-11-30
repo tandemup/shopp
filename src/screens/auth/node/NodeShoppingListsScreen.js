@@ -13,6 +13,7 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
@@ -86,6 +87,8 @@ export const openNodeDashboard = async (user) => {
   };
 
 export default function NodeShoppingListsScreen({ section = "shopping", storePage, onBackFromStores, user, accessToken, onSignOut, onOpenProfile, onOpenMusic, onOpenClassical, onOpenChat, onOpenLibrary }) {
+  const { width } = useWindowDimensions();
+  const compactWeb = Platform.OS === "web" && width < 480;
   const isDashboardAdmin = user?.role === "admin";
   const openDashboard = () => openNodeDashboard(user);
   const canUseScanner = user?.role === "admin" || user?.permissions?.scanner === true;
@@ -539,7 +542,7 @@ export default function NodeShoppingListsScreen({ section = "shopping", storePag
 
   return (
     <SafeAreaView style={styles.safe}>
-      <View style={styles.header}>
+      <View style={[styles.header, compactWeb && styles.compactHeader]}>
         <View style={styles.brandRow}><View style={styles.logo}><Text style={styles.logoText}>S</Text></View><Text style={styles.brand}>Shopp</Text><View style={styles.mode}><Text style={styles.modeText}>NODE.JS</Text></View></View>
         <View style={styles.headerActions}>
           {isDashboardAdmin && (
@@ -553,11 +556,11 @@ export default function NodeShoppingListsScreen({ section = "shopping", storePag
             </Pressable>
           )}
           {onOpenChat ? <Pressable accessibilityRole="button" accessibilityLabel="Abrir chat" onPress={onOpenChat} style={styles.chatButton}><Ionicons name="chatbubbles-outline" size={20} color="#2563eb" /></Pressable> : null}<Pressable accessibilityRole="button" accessibilityLabel="Abrir mi perfil" onPress={onOpenProfile} style={styles.accountButton}>
-          <Ionicons name="person-circle-outline" size={19} color="#475569" /><Text style={styles.accountText} numberOfLines={1}>{user?.name || user?.email || "Cuenta"}</Text><Ionicons name="chevron-forward" size={16} color="#64748b" />
+          <Ionicons name="person-circle-outline" size={19} color="#475569" /><Text style={[styles.accountText, compactWeb && styles.compactAccountText]} numberOfLines={1}>{user?.name || user?.email || "Cuenta"}</Text><Ionicons name="chevron-forward" size={16} color="#64748b" />
         </Pressable><Pressable accessibilityRole="button" accessibilityLabel="Cerrar sesión" onPress={onSignOut} style={styles.chatButton}><Ionicons name="log-out-outline" size={19} color="#64748b" /></Pressable></View>
       </View>
 
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <ScrollView contentContainerStyle={[styles.content, compactWeb && styles.compactContent]} keyboardShouldPersistTaps="handled">
         {section === "stores" ? (
           <NodeStoresUtility key={storePage || "home"} initialPage={storePage} onBackFromEntry={onBackFromStores} accessToken={accessToken} stores={stores}
             storeLoading={storeLoading} storeError={storeError} loadStores={loadStores}
@@ -571,17 +574,17 @@ export default function NodeShoppingListsScreen({ section = "shopping", storePag
             }} />
         ) : (
           <>
-        <View style={styles.hero}>
+        <View style={[styles.hero, compactWeb && styles.compactHero]}>
           <View pointerEvents="none" style={styles.heroDecorativeCircleOne} />
           <View pointerEvents="none" style={styles.heroDecorativeCircleTwo} />
-          <View style={styles.heroContent}>
-            <View style={styles.heroLabelRow}>
+          <View style={[styles.heroContent, compactWeb && styles.compactHeroContent]}>
+            <View style={[styles.heroLabelRow, compactWeb && styles.compactHeroLabelRow]}>
               <View style={styles.heroIcon}><Ionicons name="basket" size={22} color="#fff" /></View>
               <Text style={styles.eyebrow}>Tu asistente de compras</Text>
             </View>
-            <Text style={styles.heroTitle}>Organiza mejor tus compras</Text>
-            <Text style={styles.heroSubtitle}>Crea listas, consulta productos y accede rápidamente a las principales herramientas.</Text>
-            <Pressable accessibilityRole="button" onPress={() => { setEditingListId(null); setNewListName(""); setCreateVisible(true); }} style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}>
+            <Text style={[styles.heroTitle, compactWeb && styles.compactHeroTitle]}>Organiza mejor tus compras</Text>
+            <Text style={[styles.heroSubtitle, compactWeb && styles.compactHeroSubtitle]}>Crea listas, consulta productos y accede rápidamente a las principales herramientas.</Text>
+            <Pressable accessibilityRole="button" onPress={() => { setEditingListId(null); setNewListName(""); setCreateVisible(true); }} style={({ pressed }) => [styles.primaryButton, compactWeb && styles.compactPrimaryButton, pressed && styles.pressed]}>
               <View style={styles.primaryButtonIcon}><Ionicons name="add" size={22} color="#2563eb" /></View>
               <Text style={styles.primaryButtonText}>Nueva lista</Text>
               <Ionicons name="arrow-forward" size={19} color="#fff" />
@@ -627,11 +630,11 @@ export default function NodeShoppingListsScreen({ section = "shopping", storePag
         ) : null}
 
         <View style={styles.statsRow}>
-          <View style={styles.statCard}><View style={[styles.statIcon, styles.statIconBlue]}><Ionicons name="list-outline" size={20} color="#2563eb" /></View><View style={styles.statCopy}><Text style={styles.statNumber}>{activeLists.length}</Text><Text style={styles.statLabel}>Listas activas</Text></View></View>
-          <View style={styles.statCard}><View style={[styles.statIcon, styles.statIconGreen]}><Ionicons name="archive-outline" size={20} color="#15803d" /></View><View style={styles.statCopy}><Text style={styles.statNumber}>{archivedLists.length}</Text><Text style={styles.statLabel}>Archivadas</Text></View></View>
+          <View style={[styles.statCard, compactWeb && styles.compactStatCard]}><View style={[styles.statIcon, compactWeb && styles.compactStatIcon, styles.statIconBlue]}><Ionicons name="list-outline" size={20} color="#2563eb" /></View><View style={styles.statCopy}><Text style={styles.statNumber}>{activeLists.length}</Text><Text style={styles.statLabel}>Listas activas</Text></View></View>
+          <View style={[styles.statCard, compactWeb && styles.compactStatCard]}><View style={[styles.statIcon, compactWeb && styles.compactStatIcon, styles.statIconGreen]}><Ionicons name="archive-outline" size={20} color="#15803d" /></View><View style={styles.statCopy}><Text style={styles.statNumber}>{archivedLists.length}</Text><Text style={styles.statLabel}>Archivadas</Text></View></View>
         </View>
 
-        <View style={styles.sectionHeader}>
+        <View style={[styles.sectionHeader, compactWeb && styles.compactSectionHeader]}>
           <View><Text style={styles.sectionTitle}>{showHistory ? "Historial de compras" : "Mis listas"}</Text><Text style={styles.sectionSubtitle}>{showHistory ? `${purchaseHistory.length} productos comprados` : showArchived ? "Listas archivadas" : `${activeLists.length} listas activas`}</Text></View>
           <View style={styles.sectionActions}>
             <Pressable accessibilityRole="button" onPress={() => { setShowHistory((value) => !value); setSelectedId(null); }} style={styles.switchButton}><Ionicons name={showHistory ? "basket-outline" : "receipt-outline"} size={18} color="#2563eb" /><Text style={styles.switchText}>{showHistory ? "Listas" : "Compras"}</Text></Pressable>
@@ -764,6 +767,19 @@ export default function NodeShoppingListsScreen({ section = "shopping", storePag
 }
 
 const styles = StyleSheet.create({
+  compactHeader: { minHeight: 58, paddingHorizontal: 12, columnGap: 8 },
+  compactAccountText: { maxWidth: 60 },
+  compactContent: { paddingHorizontal: 12, paddingTop: 12, paddingBottom: 24 },
+  compactHero: { minHeight: 0, borderRadius: 18 },
+  compactHeroContent: { padding: 16 },
+  compactHeroLabelRow: { marginBottom: 10 },
+  compactHeroTitle: { fontSize: 23, lineHeight: 28 },
+  compactHeroSubtitle: { marginTop: 6, fontSize: 14, lineHeight: 19 },
+  compactPrimaryButton: { marginTop: 12, minHeight: 44 },
+  compactStatCard: { minHeight: 64, paddingHorizontal: 9, paddingVertical: 8 },
+  compactStatIcon: { width: 36, height: 36, marginRight: 7 },
+  compactSectionHeader: { marginTop: 18, flexWrap: "wrap", gap: 8 },
+
   utilityLinks: { flexDirection: "row", flexWrap: "wrap", gap: 10, marginTop: 12 },
   utilityLink: { flexGrow: 1, flexBasis: 140, minHeight: 48, flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12, borderWidth: 1, borderColor: "#e2e8f0", borderRadius: 12, backgroundColor: "#fff" },
   utilityCopy: { flex: 1, minWidth: 0 },
