@@ -186,7 +186,7 @@ export default function NodeAppNavigator() {
       (activeScreen === "scanner" && (user.role === "admin" || user.permissions?.scanner === true))
     ) ? activeScreen : storePage ? "stores" : "shopping";
     return withTabs(
-      <NodeShoppingListsScreen section={section} storePage={storePage} onBackFromStores={storePage ? backToSettings : undefined} user={user} accessToken={accessToken} onSignOut={signOut} onOpenProfile={() => openProfile(activeScreen)} onOpenMusic={() => setActiveScreen("music")} onOpenClassical={canUseClassical ? () => setActiveScreen("classical") : null} onOpenChat={() => selectTab("chat")} onOpenLibrary={() => setActiveScreen("library")} />
+      <NodeShoppingListsScreen section={section} storePage={storePage} onBackFromStores={storePage ? backToSettings : undefined} user={user} accessToken={accessToken} onSignOut={signOut} onOpenProfile={() => openProfile(activeScreen)} onOpenMusic={() => setActiveScreen("music")} onOpenClassical={canUseClassical ? () => setActiveScreen("classical") : null} onOpenChat={() => selectTab("chat")} onOpenLibrary={() => setActiveScreen("library")} />,
       storePage ? "settings" : section,
     );
   }
