@@ -1,9 +1,11 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { useNodeAuth } from '@/src/context/NodeAuthContext';
 import { nodeChatApi, nodeChatMediaUrl } from './chat';
 
 const ChatContext = createContext(null);
 
 export function NodeChatProvider({ accessToken, children }) {
+  const { runWithSession } = useNodeAuth();
   const socketRef = useRef(null);
   const roomRef = useRef(null);
   const revisionTimer = useRef(null);
@@ -43,7 +45,7 @@ export function NodeChatProvider({ accessToken, children }) {
     };
     const connect = async () => {
       try {
-        socket = await nodeChatApi.connect(accessToken);
+        socket = await runWithSession(token => nodeChatApi.connect(token));
         if (!active) { socket.close(); return; }
         socketRef.current = socket;
         connectTimer = setTimeout(() => socket.close(), 12_000);
@@ -66,7 +68,9 @@ export function NodeChatProvider({ accessToken, children }) {
           if (socketRef.current === socket) socketRef.current = null;
           reconnect();
         };
-      } catch { reconnect(); }
+      } catch (error) {
+        if (error?.status !== 401 && error?.status !== 403) reconnect();
+      }
     };
     void connect();
     // Recupera el historial también si se pierde alguna notificación.
@@ -81,22 +85,22 @@ export function NodeChatProvider({ accessToken, children }) {
       socketRef.current = null;
       socket?.close();
     };
-  }, [accessToken, invalidate, watchRoom]);
+  }, [accessToken, invalidate, watchRoom, runWithSession]);
 
   const context = useMemo(() => ({
-    accessToken, revision, invalidate, watchRoom, historyError, setHistoryError,
-  }), [accessToken, revision, invalidate, watchRoom, historyError]);
+    accessToken, revision, invalidate, watchRoom, historyError, setHistoryError, runWithSession,
+  }), [accessToken, revision, invalidate, watchRoom, historyError, runWithSession]);
 
   return <ChatContext.Provider value={context}>{children}</ChatContext.Provider>;
 }
 
 function useChatResource(key, load, reportError) {
-  const { accessToken, revision } = useContext(ChatContext);
+  const { accessToken, revision, runWithSession } = useContext(ChatContext);
   const [snapshot, setSnapshot] = useState(null);
   useEffect(() => {
     if (!key || !accessToken) return;
     const controller = new AbortController();
-    load(accessToken, controller.signal).then(result => {
+    runWithSession(token => load(token, controller.signal)).then(result => {
       if (controller.signal.aborted) return;
       reportError?.(null);
       setSnapshot({ key, accessToken, result });
@@ -104,7 +108,7 @@ function useChatResource(key, load, reportError) {
       if (!controller.signal.aborted) reportError?.(error.message);
     });
     return () => controller.abort();
-  }, [key, load, reportError, accessToken, revision]);
+  }, [key, load, reportError, accessToken, revision, runWithSession]);
   return key && snapshot?.key === key && snapshot.accessToken === accessToken ? snapshot.result : undefined;
 }
 
@@ -151,10 +155,10 @@ export function useChatReadErrorBackend() {
 }
 
 function useActions() {
-  const { accessToken, invalidate } = useContext(ChatContext);
+  const { runWithSession, invalidate } = useContext(ChatContext);
   return useMemo(() => {
     const mutation = fn => async args => {
-      const result = await fn(accessToken, args);
+      const result = await runWithSession(token => fn(token, args));
       invalidate();
       return result;
     };
@@ -168,10 +172,10 @@ function useActions() {
       updateYouTubeAlbum: mutation(nodeChatApi.updateYouTubeAlbum),
       shareLocalPlaylist: mutation(nodeChatApi.sharePlaylist),
       refreshNewsYouTubePublishedDates: mutation(nodeChatApi.refreshNews),
-      getSharedPlaylist: messageId => nodeChatApi.getSharedPlaylist(accessToken, messageId),
-      generateImageUploadUrl: () => nodeChatApi.getUploadUrl(accessToken),
+      getSharedPlaylist: messageId => runWithSession(token => nodeChatApi.getSharedPlaylist(token, messageId)),
+      generateImageUploadUrl: () => runWithSession(token => nodeChatApi.getUploadUrl(token)),
     };
-  }, [accessToken, invalidate]);
+  }, [runWithSession, invalidate]);
 }
 
 export const useChatBasicActionsBackend = useActions;
