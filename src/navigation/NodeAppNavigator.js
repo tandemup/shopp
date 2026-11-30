@@ -201,8 +201,8 @@ export default function NodeAppNavigator() {
 
 const styles = StyleSheet.create({
   shell: { flex: 1, backgroundColor: "#fff" },
-  tabContent: { flex: 1 },
-  tabBar: { flexDirection: "row", borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: "#e2e8f0", backgroundColor: "#fff" },
+  tabContent: { flex: 1, minHeight: 0 },
+  tabBar: { flexShrink: 0, flexDirection: "row", borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: "#e2e8f0", backgroundColor: "#fff" },
   tab: { flex: 1, minWidth: 0, minHeight: 56, alignItems: "center", justifyContent: "center", gap: 3, paddingVertical: 5 },
   tabLabel: { fontSize: 11, fontWeight: "600", textAlign: "center" },
   center: { flex: 1, alignItems: "center", justifyContent: "center", padding: 28, backgroundColor: "#f8fafc" },
