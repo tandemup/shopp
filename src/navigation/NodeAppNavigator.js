@@ -35,8 +35,8 @@ function NodeTabs({ children, active, user, onSelect }) {
   const isAdmin = user.role === "admin";
   const tabs = [
     ["shopping", "Compras", "cart"],
-    ...(isAdmin || user.permissions?.stores === true ? [["stores", "Tiendas", "storefront"]] : []),
-    ...(isAdmin || user.permissions?.chat === true ? [["chat", "Chat", "chatbox-ellipses"]] : []),
+    ["stores", "Tiendas", "storefront"],
+    ["chat", "Chat", "chatbox-ellipses"],
     ...(isAdmin || user.permissions?.scanner === true ? [["scanner", "Escáner", "barcode"]] : []),
     ["settings", "Menú", "menu"],
   ];
@@ -85,9 +85,8 @@ export default function NodeAppNavigator() {
   const [activeScreen, setActiveScreen] = useState(() => Platform.OS === "web" && typeof window !== "undefined"
     && new URLSearchParams(window.location.search).get("shoppScreen") === "settings"
     ? "settings" : "shopping");
-  const [libraryOrigin, setLibraryOrigin] = useState("settings");
   const [profileOrigin, setProfileOrigin] = useState("shopping");
-  const [showChatAccessDialog, setShowChatAccessDialog] = useState(false);
+  const [accessDialog, setAccessDialog] = useState(null);
   const [signedOutAccessMode, setSignedOutAccessMode] = useState(DEFAULT_AUTH_ACCESS_MODE);
   const { status, user, accessToken, error, signOut, reloadSession, updateProfile, clearScanHistory, requestEmailChange, confirmEmailChange } = useNodeAuth();
 
@@ -98,36 +97,42 @@ export default function NodeAppNavigator() {
   if (status === "signed_in" && user) {
     const canUseChat = user.role === "admin" || user.permissions?.chat === true;
     const canUseClassical = user.role === "admin" || (user.permissions?.classicalMusic ?? true) === true;
-    const openChat = () => {
-      if (canUseChat) {
-        setActiveScreen("chat");
+    const canUseStores = user.role === "admin" || user.permissions?.stores === true;
+    const selectTab = (tab) => {
+      const dialog = tab === "chat" && !canUseChat ? CHAT_ACCESS_DIALOG
+        : tab === "stores" && !canUseStores ? {
+          type: "alert",
+          title: "Acceso a Tiendas",
+          message: "Un administrador puede activar el permiso Tiendas de tu cuenta en Gestionar usuarios.",
+        } : null;
+      if (!dialog) {
+        setActiveScreen(tab);
         return;
       }
       if (Platform.OS === "web") {
-        setShowChatAccessDialog(true);
-        return;
+        setAccessDialog(dialog);
+      } else {
+        safeAlert(dialog.title, dialog.message);
       }
-      safeAlert(CHAT_ACCESS_DIALOG.title, CHAT_ACCESS_DIALOG.message);
     };
+    const closeAccessDialog = () => setAccessDialog(null);
     const withTabs = (screen, active = activeScreen) => (
-      <NodeTabs user={user} active={active} onSelect={setActiveScreen}>{screen}</NodeTabs>
+      <NodeTabs user={user} active={active} onSelect={selectTab}>
+        {screen}
+        {accessDialog && (
+          <WebAlertModal dialog={accessDialog} onSelect={closeAccessDialog} onClose={closeAccessDialog} />
+        )}
+      </NodeTabs>
     );
     const openProfile = (origin) => {
       setProfileOrigin(origin);
       setActiveScreen("profile");
-    };
-    const openLibrary = (origin) => {
-      setLibraryOrigin(origin);
-      setActiveScreen("library");
     };
     const backToSettings = () => setActiveScreen("settings");
     if (activeScreen === "settings") {
       return withTabs(<NodeSettingsUtility user={user} onProfile={() => openProfile("settings")}
         onDashboard={() => openNodeDashboard(user)} onSignOut={() => { setActiveScreen("shopping"); signOut(); }}
         onStoreRequests={() => setActiveScreen("storeRequests")} onStoreCatalog={() => setActiveScreen("storeCatalog")}>
-        <UtilityCard icon="library-outline" title="Biblioteca de enlaces"
-          subtitle="Guarda y organiza enlaces en este dispositivo"
-          onPress={() => openLibrary("settings")} />
         <NodeSettingsSections user={user} accessToken={accessToken}
           openBarcodeSettings={() => setActiveScreen("barcodeSettings")}
           openSearchEngines={() => setActiveScreen("searchEngines")} />
@@ -136,10 +141,10 @@ export default function NodeAppNavigator() {
     if (activeScreen === "library") {
       return withTabs(
         <>
-          <LocalLibraryScreen onBack={() => setActiveScreen(libraryOrigin)} />
+          <LocalLibraryScreen onBack={() => setActiveScreen("shopping")} />
           <DialogHost />
         </>,
-        libraryOrigin,
+        "shopping",
       );
     }
     if (activeScreen === "barcodeSettings" || activeScreen === "searchEngines") {
@@ -175,23 +180,13 @@ export default function NodeAppNavigator() {
       return <NodeResetPasswordScreen route={{ params: { email: user.email } }} navigation={navigation} onPasswordResetComplete={() => { setSignedOutAccessMode("login"); signOut(); }} />;
     }
     if (activeScreen === "chat" && canUseChat) return withTabs(<NodeChatScreen user={user} accessToken={accessToken} onBack={() => setActiveScreen("shopping")} />);
-    const closeChatAccessDialog = () => setShowChatAccessDialog(false);
     const storePage = user.role === "admin" ? { storeRequests: "validate", storeCatalog: "catalog" }[activeScreen] : undefined;
     const section = (
-      (activeScreen === "stores" && (user.role === "admin" || user.permissions?.stores === true)) ||
+      (activeScreen === "stores" && canUseStores) ||
       (activeScreen === "scanner" && (user.role === "admin" || user.permissions?.scanner === true))
     ) ? activeScreen : storePage ? "stores" : "shopping";
     return withTabs(
-      <>
-        <NodeShoppingListsScreen section={section} storePage={storePage} onBackFromStores={storePage ? backToSettings : undefined} user={user} accessToken={accessToken} onSignOut={signOut} onOpenProfile={() => openProfile(activeScreen)} onOpenMusic={() => setActiveScreen("music")} onOpenClassical={canUseClassical ? () => setActiveScreen("classical") : null} onOpenChat={openChat} onOpenLibrary={() => openLibrary("shopping")} />
-        {showChatAccessDialog && !canUseChat && (
-          <WebAlertModal
-            dialog={CHAT_ACCESS_DIALOG}
-            onSelect={closeChatAccessDialog}
-            onClose={closeChatAccessDialog}
-          />
-        )}
-      </>,
+      <NodeShoppingListsScreen section={section} storePage={storePage} onBackFromStores={storePage ? backToSettings : undefined} user={user} accessToken={accessToken} onSignOut={signOut} onOpenProfile={() => openProfile(activeScreen)} onOpenMusic={() => setActiveScreen("music")} onOpenClassical={canUseClassical ? () => setActiveScreen("classical") : null} onOpenChat={() => selectTab("chat")} onOpenLibrary={() => setActiveScreen("library")} />
       storePage ? "settings" : section,
     );
   }

@@ -466,6 +466,13 @@ function getOpenSettingsButtons() {
   ];
 }
 
+function confirmDataAction(title, message, onContinue) {
+  safeAlert(title, message, [
+    { text: "Cancelar", style: "cancel" },
+    { text: "Continuar", onPress: onContinue },
+  ]);
+}
+
 function showDestructiveConfirm(title, message, confirmText, onConfirm) {
   safeAlert(title, message, [
     { text: "Cancelar", style: "cancel" },
@@ -1785,7 +1792,11 @@ export function SettingsContent({
               subtitle="Genera un fichero con datos del usuario, listas, historial de compras e historial de escaneos"
               badge={exportingUserData ? "..." : "JSON"}
               disabled={exportingUserData}
-              onPress={handleExportUserData}
+              onPress={() => confirmDataAction(
+                "Exportar datos a JSON",
+                "Se generará un archivo JSON con tus datos de usuario, listas e historiales de compras y escaneos. Después podrás guardarlo o compartirlo.",
+                handleExportUserData,
+              )}
             />
 
             <SettingsCard
@@ -1794,7 +1805,11 @@ export function SettingsContent({
               subtitle="Combinar o reemplazar listas, archivadas y escaneos de una exportación de usuario Shopp"
               badge={importingUserData ? "..." : "JSON"}
               disabled={importingUserData || exportingUserData}
-              onPress={handleImportUserData}
+              onPress={() => confirmDataAction(
+                "Importar datos desde JSON",
+                "Se abrirá el selector de archivos. Al elegir un JSON de Shopp podrás revisar su contenido y decidir si combinas o reemplazas los datos.",
+                handleImportUserData,
+              )}
             />
 
             <SettingsCard
@@ -1802,7 +1817,11 @@ export function SettingsContent({
               title="Copias JSON por utilidad"
               subtitle="Biblioteca, Música, Clásica, Tutoriales, Noticias, Escaneos, Listas e Historial de compras"
               badge="9 JSON"
-              onPress={() => setUtilityExportVisible(true)}
+              onPress={() => confirmDataAction(
+                "Copias JSON por utilidad",
+                "Se abrirá el selector de utilidades. Podrás elegir cuál exportar a un archivo JSON independiente.",
+                () => setUtilityExportVisible(true),
+              )}
             />
 
             <SettingsCard
@@ -1811,7 +1830,11 @@ export function SettingsContent({
               subtitle="Genera un ZIP con los datos locales, historial de escaneos e imágenes guardadas"
               badge={backupBusy ? "..." : "ZIP"}
               disabled={backupBusy}
-              onPress={handleExportCompleteBackup}
+              onPress={() => confirmDataAction(
+                "Crear copia de seguridad",
+                "Se preparará un ZIP con los datos locales, el historial de escaneos y las imágenes guardadas. Podrás elegir dónde guardarlo.",
+                handleExportCompleteBackup,
+              )}
             />
 
             <SettingsCard
@@ -1820,7 +1843,11 @@ export function SettingsContent({
               subtitle="Selecciona una copia ZIP de Shopp para combinarla o reescribir los datos locales"
               badge={backupBusy ? "..." : "ZIP"}
               disabled={backupBusy}
-              onPress={handleRestoreCompleteBackup}
+              onPress={() => confirmDataAction(
+                "Restaurar copia de seguridad",
+                "Se abrirá el selector de archivos. Al elegir un ZIP de Shopp podrás revisar la copia y decidir si combinas o reemplazas los datos locales.",
+                handleRestoreCompleteBackup,
+              )}
             />
           </View>
 
