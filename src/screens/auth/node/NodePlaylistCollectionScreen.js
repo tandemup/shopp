@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import ClassicalTrackOrder, { ClassicalTrackOrderButton, moveClassicalTrack } from "@/src/screens/playlist/ClassicalTrackOrder";
 import { ActivityIndicator, BackHandler, FlatList, Image, Modal, Platform, Pressable, SafeAreaView, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
@@ -47,6 +48,44 @@ async function savePlaylistJson(name, data) {
 
 const trackKey = track => String(track.kind === 'album' ? track.playlistId || '' : track.videoId || '').trim();
 const emptyWork = { title: '', trackKeys: [] };
+
+const collectionOrderKey = collection => `shopp:node:${collection}-collection-order:v1`;
+const collectionId = item => String(item.id || item._id);
+
+function collectionScrollStep(pointer, bounds) {
+  if (pointer.x < bounds.left || pointer.x > bounds.right ||
+      pointer.y < bounds.top || pointer.y > bounds.bottom) return 0;
+
+  const edge = Math.min(80, (bounds.bottom - bounds.top) / 3);
+  if (!edge) return 0;
+  const fromTop = pointer.y - bounds.top;
+  const fromBottom = bounds.bottom - pointer.y;
+  if (fromTop < edge) return -Math.ceil(18 * (1 - fromTop / edge));
+  if (fromBottom < edge) return Math.ceil(18 * (1 - fromBottom / edge));
+  return 0;
+}
+
+function readCollectionOrder(orderKey) {
+  try {
+    const saved = JSON.parse(window.localStorage.getItem(orderKey));
+    return Array.isArray(saved) ? saved.filter(id => typeof id === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+function applyCollectionOrder(items, order) {
+  const ranks = new Map(order.map((id, index) => [id, index]));
+  return [...items].sort((a, b) =>
+    (ranks.get(collectionId(a)) ?? order.length) - (ranks.get(collectionId(b)) ?? order.length));
+}
+
+function reorderCollections(ids, source, target, after) {
+  if (source === target || !ids.includes(source) || !ids.includes(target)) return ids;
+  const next = ids.filter(id => id !== source);
+  next.splice(next.indexOf(target) + Number(after), 0, source);
+  return next;
+}
 
 const MAX_LRC_BYTES = 512 * 1024;
 const CLASSICAL_FIELDS = [
@@ -204,6 +243,10 @@ export default function NodePlaylistCollectionScreen({ accessToken, onBack, coll
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [editorVisible, setEditorVisible] = useState(false);
+  const [orderingTracks, setOrderingTracks] = useState(false);
+  useEffect(() => {
+    if (!editorVisible) setOrderingTracks(false);
+  }, [editorVisible]);
   const [editingId, setEditingId] = useState(null);
   const [title, setTitle] = useState('');
   const [tracksDraft, setTracksDraft] = useState(() => [makeDraft()]);
@@ -222,11 +265,111 @@ export default function NodePlaylistCollectionScreen({ accessToken, onBack, coll
   const editorBusy = busy || picking;
   const catalog = local.find(item => String(item.id || item._id) === catalogId);
 
-  const searchIndex = useMemo(() => local.map(item => ({ item, text: playlistSearchText(item) })), [local]);
+  const sortable = Platform.OS === 'web';
+  const orderKey = collectionOrderKey(collection);
+  const [savedCollectionOrder, setSavedCollectionOrder] = useState(() => sortable ? readCollectionOrder(orderKey) : []);
+  const [draftCollectionOrder, setDraftCollectionOrder] = useState(null);
+  const reordering = draftCollectionOrder !== null;
+  const collectionList = React.useRef(null);
+  const draggingCollection = React.useRef(null);
+  const [dropTarget, setDropTarget] = useState(null);
+  const orderedPlaylists = useMemo(() => sortable
+    ? applyCollectionOrder(local, draftCollectionOrder ?? savedCollectionOrder)
+    : local, [local, savedCollectionOrder, draftCollectionOrder, sortable]);
+  const searchIndex = useMemo(() => orderedPlaylists.map(item => ({ item, text: playlistSearchText(item) })), [orderedPlaylists]);
   const searchTerms = useMemo(() => normalizeSearch(searchText).split(/\s+/).filter(Boolean), [searchText]);
   const visiblePlaylists = useMemo(() => searchTerms.length
     ? searchIndex.filter(({ text }) => searchTerms.every(term => text.includes(term))).map(({ item }) => item)
-    : local, [local, searchIndex, searchTerms]);
+    : orderedPlaylists, [orderedPlaylists, searchIndex, searchTerms]);
+  const canReorder = sortable && reordering && !searchTerms.length && orderedPlaylists.length > 1;
+
+  const resetCollectionDrag = useCallback(() => {
+    draggingCollection.current = null;
+    setDropTarget(null);
+  }, []);
+
+  useEffect(() => {
+    if (!canReorder) {
+      resetCollectionDrag();
+      return;
+    }
+
+    let frame = null;
+    let pointer = null;
+    const scrollAtEdge = () => {
+      frame = null;
+      const scrollNode = collectionList.current?.getScrollableNode?.();
+      if (!draggingCollection.current || !pointer || !scrollNode) return;
+
+      const step = collectionScrollStep(pointer, scrollNode.getBoundingClientRect());
+      const limit = Math.max(0, scrollNode.scrollHeight - scrollNode.clientHeight);
+      const next = Math.max(0, Math.min(limit, scrollNode.scrollTop + step));
+      if (!step || next === scrollNode.scrollTop) return;
+      scrollNode.scrollTop = next;
+      frame = window.requestAnimationFrame(scrollAtEdge);
+    };
+
+    const trackPointer = event => {
+      if (!draggingCollection.current) return;
+      pointer = { x: event.clientX, y: event.clientY };
+      if (frame === null) frame = window.requestAnimationFrame(scrollAtEdge);
+    };
+    const stopScrolling = () => {
+      if (frame !== null) window.cancelAnimationFrame(frame);
+      frame = null;
+      pointer = null;
+    };
+    const finishDrag = () => {
+      stopScrolling();
+      if (draggingCollection.current) resetCollectionDrag();
+    };
+    const leaveWindow = event => {
+      if (!event.relatedTarget) stopScrolling();
+    };
+
+    document.addEventListener('dragover', trackPointer, true);
+    document.addEventListener('dragleave', leaveWindow);
+    document.addEventListener('dragend', finishDrag);
+    document.addEventListener('drop', finishDrag);
+    return () => {
+      stopScrolling();
+      document.removeEventListener('dragover', trackPointer, true);
+      document.removeEventListener('dragleave', leaveWindow);
+      document.removeEventListener('dragend', finishDrag);
+      document.removeEventListener('drop', finishDrag);
+    };
+  }, [canReorder, resetCollectionDrag]);
+
+  const startCollectionReorder = () => {
+    setSearchText('');
+    setDraftCollectionOrder(orderedPlaylists.map(collectionId));
+  };
+
+  const cancelCollectionReorder = () => {
+    resetCollectionDrag();
+    setDraftCollectionOrder(null);
+  };
+
+  const moveCollection = (source, target, after) => {
+    if (!canReorder) return;
+    setDraftCollectionOrder(current => {
+      if (current === null) return null;
+      const ids = applyCollectionOrder(local, current).map(collectionId);
+      return reorderCollections(ids, source, target, after);
+    });
+  };
+
+  const saveCollectionReorder = () => {
+    if (!reordering) return;
+    const ids = orderedPlaylists.map(collectionId);
+    try {
+      window.localStorage.setItem(orderKey, JSON.stringify(ids));
+      setSavedCollectionOrder(ids);
+      cancelCollectionReorder();
+    } catch {
+      setError('No se pudo guardar el orden en este navegador.');
+    }
+  };
 
   // A cover truncated by an older server should use the regular video thumbnail.
   const playablePlaylists = useMemo(() => new Map(local.map(item => [item, {
@@ -564,29 +707,91 @@ export default function NodePlaylistCollectionScreen({ accessToken, onBack, coll
     return updateCard(catalog, { works: next });
   };
 
-  const renderItem = ({ item }) => (
-    <CustomYouTubePlaylistPlayer
-      playlist={playablePlaylists.get(item)}
-      style={styles.playlistCard}
-      userName={item.title}
-      dateLabel={new Date(item.updatedAt || Date.now()).toLocaleDateString('es-ES')}
-      referenceLayout
-      isClassical={isClassical}
-      showItemCount
-      canEdit
-      canDelete
-      onEdit={() => openEdit(item)}
-      onDelete={() => deletePlaylist(item)}
-      deleting={busy}
-      shareable={item.shareable === true}
-      shareDescription="Marca la lista para compartirla. La sincronización de Node es privada."
-      onToggleShareable={shareable => updateCard(item, { shareable })}
-      worksCount={item.works?.length || 0}
-      onOpenCatalog={isClassical ? () => { setCatalogId(String(item.id || item._id)); setWorkDraft(null); setError(''); } : undefined}
-      onExport={() => exportPlaylist(item)}
-      onCreateCard={() => setPrintPlaylist(playablePlaylists.get(item))}
-    />
-  );
+  const renderItem = ({ item, index }) => {
+    const card = (
+        <CustomYouTubePlaylistPlayer
+          playlist={playablePlaylists.get(item)}
+          style={styles.playlistCard}
+          userName={item.title}
+          dateLabel={new Date(item.updatedAt || Date.now()).toLocaleDateString('es-ES')}
+          referenceLayout
+          isClassical={isClassical}
+          showItemCount
+          canEdit
+          canDelete
+          onEdit={() => openEdit(item)}
+          onDelete={() => deletePlaylist(item)}
+          deleting={busy}
+          shareable={item.shareable === true}
+          shareDescription="Marca la lista para compartirla. La sincronización de Node es privada."
+          onToggleShareable={shareable => updateCard(item, { shareable })}
+          worksCount={item.works?.length || 0}
+          onOpenCatalog={isClassical ? () => { setCatalogId(String(item.id || item._id)); setWorkDraft(null); setError(''); } : undefined}
+          onExport={() => exportPlaylist(item)}
+          onCreateCard={() => setPrintPlaylist(playablePlaylists.get(item))}
+        />
+    );
+    if (!canReorder) return card;
+    const id = collectionId(item);
+    const targetSide = dropTarget?.id === id ? dropTarget.side : null;
+    const sideOf = event => {
+      const row = event.currentTarget.getBoundingClientRect();
+      return event.clientY < row.top + row.height / 2 ? 'top' : 'bottom';
+    };
+
+    return (
+      <div
+        style={{ display: 'flex', position: 'relative', alignItems: 'stretch' }}
+        onDragOver={event => {
+          if (!draggingCollection.current || draggingCollection.current === id) return;
+          event.preventDefault();
+          event.dataTransfer.dropEffect = 'move';
+          const side = sideOf(event);
+          setDropTarget(current => current?.id === id && current.side === side ? current : { id, side });
+        }}
+        onDragLeave={event => {
+          if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return;
+          setDropTarget(current => current?.id === id ? null : current);
+        }}
+        onDrop={event => {
+          const source = draggingCollection.current;
+          if (!source) return;
+          event.preventDefault();
+          moveCollection(source, id, sideOf(event) === 'bottom');
+          resetCollectionDrag();
+        }}
+      >
+        <button
+          type="button"
+          draggable
+          aria-label={`Reordenar ${item.title}`}
+          title="Arrastra para reordenar o usa las flechas del teclado"
+          style={{ flex: '0 0 36px', cursor: 'grab', border: '1px solid #dbe2ea', background: '#f8fafc', color: '#475569' }}
+          onDragStart={event => {
+            draggingCollection.current = id;
+            event.dataTransfer.effectAllowed = 'move';
+            event.dataTransfer.setData('text/plain', id);
+            event.dataTransfer.setDragImage(event.currentTarget.parentElement, 18, 24);
+          }}
+          onDragEnd={resetCollectionDrag}
+          onKeyDown={event => {
+            if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+            event.preventDefault();
+            const down = event.key === 'ArrowDown';
+            const adjacent = orderedPlaylists[index + (down ? 1 : -1)];
+            if (adjacent) moveCollection(id, collectionId(adjacent), down);
+          }}
+        >
+          <Ionicons name="reorder-three-outline" size={23} color="#475569" />
+        </button>
+        <div style={{ flex: 1, minWidth: 0 }}>{card}</div>
+        {targetSide && <div style={{
+          position: 'absolute', [targetSide]: -2, left: 0, right: 0,
+          height: 3, background: '#2563eb', pointerEvents: 'none',
+        }} />}
+      </div>
+    );
+  };
 
   const searchHeader = (
     <View>
@@ -594,6 +799,7 @@ export default function NodePlaylistCollectionScreen({ accessToken, onBack, coll
         <View style={styles.searchIcon}><Ionicons name="search-outline" size={21} color="#64748b" /></View>
         <TextInput
           value={searchText}
+          editable={!reordering}
           onChangeText={setSearchText}
           onFocus={() => setSearchFocused(true)}
           onBlur={() => setSearchFocused(false)}
@@ -620,6 +826,9 @@ export default function NodePlaylistCollectionScreen({ accessToken, onBack, coll
           {isClassical ? (visiblePlaylists.length === 1 ? 'colección' : 'colecciones') : (visiblePlaylists.length === 1 ? 'playlist' : 'playlists')}
         </Text>
       )}
+      {canReorder && <Text style={styles.searchHelp}>
+        Arrastra por el asa. Acércate al borde de la lista para desplazarla.
+      </Text>}
     </View>
   );
 
@@ -649,6 +858,24 @@ export default function NodePlaylistCollectionScreen({ accessToken, onBack, coll
         </Text>
       </View>
       <View style={styles.collectionActions}>
+        {sortable && (reordering ? (
+          <>
+            <Pressable accessibilityRole="button" onPress={cancelCollectionReorder} style={styles.collectionButton}>
+              <Text style={styles.secondaryText}>Cancelar reordenación</Text>
+            </Pressable>
+            <Pressable accessibilityRole="button" onPress={saveCollectionReorder} style={styles.collectionButton}>
+              <Ionicons name="checkmark-outline" size={19} color="#2563eb" />
+              <Text style={styles.secondaryText}>Guardar orden</Text>
+            </Pressable>
+          </>
+        ) : (
+          <Pressable accessibilityRole="button" onPress={startCollectionReorder}
+            disabled={local.length < 2}
+            style={[styles.collectionButton, local.length < 2 && styles.disabled]}>
+            <Ionicons name="reorder-three-outline" size={19} color="#2563eb" />
+            <Text style={styles.secondaryText}>{isClassical ? 'Reordenar colecciones' : 'Reordenar playlists'}</Text>
+          </Pressable>
+        ))}
         <Pressable accessibilityRole="button" disabled={busy || local.length === 0} onPress={() => setChoosingCard(true)} style={[styles.collectionButton, local.length === 0 && styles.disabled]}>
           <Ionicons name="albums-outline" size={19} color="#2563eb" /><Text style={styles.secondaryText}>Music Cards</Text>
         </Pressable>
@@ -670,6 +897,7 @@ export default function NodePlaylistCollectionScreen({ accessToken, onBack, coll
     {message ? <Text style={styles.notice}>{message}</Text> : null}
     {error ? <Text style={styles.error}>{error}</Text> : null}
     <FlatList
+      ref={collectionList}
       data={visiblePlaylists}
       keyExtractor={item => String(item.id || item._id)}
       renderItem={renderItem}
@@ -806,7 +1034,7 @@ export default function NodePlaylistCollectionScreen({ accessToken, onBack, coll
         </View>
       </Modal>
     ) : null}
-    <Modal visible={editorVisible} transparent animationType="fade" onRequestClose={() => !editorBusy && setEditorVisible(false)}>
+    <Modal visible={editorVisible} transparent animationType="fade" onRequestClose={() => !editorBusy && (orderingTracks ? setOrderingTracks(false) : setEditorVisible(false))}>
       <View style={styles.modalBackdrop}><View style={[styles.modal, styles.collectionEditor]}>
         <View style={styles.modalHeader}>
           <View style={styles.modalHeading}>
@@ -818,6 +1046,17 @@ export default function NodePlaylistCollectionScreen({ accessToken, onBack, coll
           <Pressable accessibilityRole="button" accessibilityLabel="Cerrar editor" disabled={editorBusy} onPress={() => setEditorVisible(false)} style={styles.closeButton}><Ionicons name="close" size={22} color="#475569" /></Pressable>
         </View>
         {editorError ? <Text accessibilityRole="alert" style={styles.error}>{editorError}</Text> : null}
+        {isClassical && orderingTracks ? (
+          <ClassicalTrackOrder tracks={tracksDraft}
+            onMove={(from, to) => setTracksDraft(current => moveClassicalTrack(current, from, to))}
+            onDone={() => setOrderingTracks(false)}
+          />
+        ) : (
+          <>
+            {isClassical ? <ClassicalTrackOrderButton
+              disabled={editorBusy || tracksDraft.length < 2}
+              onPress={() => setOrderingTracks(true)}
+            /> : null}
         <ScrollView style={styles.editorScroll} contentContainerStyle={styles.editorContent} keyboardShouldPersistTaps="handled">
           <View style={styles.kindRow}>
             {trackKinds.map(([kind, label, hint]) => (
@@ -951,6 +1190,8 @@ export default function NodePlaylistCollectionScreen({ accessToken, onBack, coll
           })}
           {tracksDraft.length < 20 ? <Pressable accessibilityRole="button" onPress={() => setTracksDraft(current => [...current, makeDraft()])} disabled={editorBusy} style={styles.addTrackButton}><Ionicons name="add-circle-outline" size={20} color="#2563eb" /><Text style={styles.addTrackText}>Añadir elemento</Text></Pressable> : null}
         </ScrollView>
+          </>
+        )}
         <View style={styles.modalActions}><Pressable disabled={editorBusy} onPress={() => setEditorVisible(false)} style={styles.secondary}><Text style={styles.secondaryText}>Cancelar</Text></Pressable><Pressable disabled={editorBusy} onPress={savePlaylist} style={[styles.primary, styles.collectionCreate, editorBusy && styles.disabled]}><Ionicons name="checkmark" size={18} color="#fff" /><Text style={styles.primaryText}>{busy ? 'Guardando…' : 'Guardar cambios'}</Text></Pressable></View>
       </View></View>
     </Modal>
@@ -970,7 +1211,7 @@ const styles = StyleSheet.create({
   importReplaceTitle: { color: '#b91c1c', fontWeight: '700' },
   classicalDetails: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
   classicalField: { flexBasis: 210, flexGrow: 1, minWidth: 0 },
-  searchBar: { width: '100%', maxWidth: 440, alignSelf: 'center', flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderColor: '#cbd5e1', backgroundColor: '#fff' },
+  searchBar: { width: '100%', alignSelf: 'center', flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderColor: '#cbd5e1', backgroundColor: '#fff' },
   searchBarFocused: { borderColor: '#475569' },
   searchInput: {
     flex: 1,
