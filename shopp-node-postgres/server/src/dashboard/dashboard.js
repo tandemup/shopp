@@ -144,6 +144,7 @@ async function closeSession(message) {
   token = null;
   signedInUserId = null;
   clearProductReviews();
+  clearStoreRequests();
   users = [];
   userSearch.value = '';
   userSelect.replaceChildren();
@@ -534,3 +535,123 @@ reviewDialog.addEventListener('close', () => {
   pendingReviewAction = null;
   if (reviewDialog.returnValue === 'confirm' && action) void runReviewRequest(action);
 });
+
+const storeRequestsPath = '/api/v1/stores/requests';
+const storeRequestsPanel = byId('store-requests');
+const storeRequestList = byId('store-request-list');
+const storeRequestControls = byId('store-request-controls');
+const reloadStoreRequests = byId('reload-store-requests');
+
+function setStoreRequestsBusy(busy) {
+  storeRequestControls.disabled = busy;
+  reloadStoreRequests.disabled = busy;
+}
+
+function clearStoreRequests() {
+  storeRequestsPanel.hidden = true;
+  storeRequestList.replaceChildren();
+  feedback('store-requests-feedback', '');
+  setStoreRequestsBusy(false);
+}
+
+function renderStoreRequests(items) {
+  const cards = items.map(item => {
+    const form = document.createElement('form');
+    form.className = 'review-card';
+    const title = document.createElement('h3');
+    title.textContent = item.name;
+    const address = document.createElement('p');
+    address.className = 'muted';
+    address.textContent = [item.address, item.city, item.provincia, item.zipcode].filter(Boolean).join(' · ');
+    const coordinates = document.createElement('div');
+    coordinates.className = 'store-coordinates';
+    for (const [name, labelText, bound] of [['latitude', 'Latitud', 90], ['longitude', 'Longitud', 180]]) {
+      const label = document.createElement('label');
+      label.textContent = labelText;
+      const input = document.createElement('input');
+      input.name = name;
+      input.type = 'number';
+      input.step = 'any';
+      input.min = String(-bound);
+      input.max = String(bound);
+      input.required = true;
+      input.value = item[name] ?? '';
+      label.append(input);
+      coordinates.append(label);
+    }
+    const actions = document.createElement('div');
+    actions.className = 'user-actions';
+    const approve = document.createElement('button');
+    approve.type = 'submit';
+    approve.className = 'button button-primary';
+    approve.textContent = 'Validar y publicar';
+    const reject = document.createElement('button');
+    reject.type = 'button';
+    reject.className = 'button button-secondary';
+    reject.textContent = 'Rechazar propuesta';
+    actions.append(approve, reject);
+    form.append(title, address, coordinates, actions);
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      const { latitude, longitude } = form.elements;
+      if (!form.reportValidity()) return;
+      void runStoreRequests({
+        id: item.id, action: 'approve', body: { latitude: latitude.valueAsNumber, longitude: longitude.valueAsNumber }, form,
+      });
+    });
+    reject.addEventListener('click', () => {
+      void runStoreRequests({ id: item.id, action: 'reject', body: {}, form });
+    });
+    return form;
+  });
+  if (!cards.length) {
+    const empty = document.createElement('p');
+    empty.textContent = 'No hay propuestas pendientes.';
+    cards.push(empty);
+  }
+  storeRequestList.replaceChildren(...cards);
+}
+
+async function runStoreRequests(decision) {
+  if (!token || storeRequestControls.disabled) return;
+  const authorization = token;
+  setStoreRequestsBusy(true);
+  feedback('store-requests-feedback', 'Consultando solicitudes…');
+  try {
+    if (decision) {
+      const path = storeRequestsPath + '/' + encodeURIComponent(decision.id) + '/' + decision.action;
+      await request(path, { method: 'POST', authorization, body: decision.body });
+      if (token !== authorization) return;
+      decision.form.remove();
+      if (!storeRequestList.childElementCount) renderStoreRequests([]);
+      feedback('store-requests-feedback', decision.action === 'approve' ? 'Tienda publicada.' : 'Solicitud rechazada.');
+      void refresh();
+    } else {
+      const result = await request(storeRequestsPath + '/pending', { authorization });
+      if (token !== authorization) return;
+      renderStoreRequests(result.requests);
+      feedback('store-requests-feedback', '');
+    }
+  } catch (error) {
+    if (token !== authorization) return;
+    if (error.status === 401 || ['forbidden', 'account_blocked'].includes(error.code)) {
+      void closeSession(error.message);
+      return;
+    }
+    if (decision && error.code === 'not_pending') {
+      decision.form.remove();
+      if (!storeRequestList.childElementCount) renderStoreRequests([]);
+      void refresh();
+    }
+    feedback('store-requests-feedback', error.message);
+  } finally {
+    if (token === authorization) setStoreRequestsBusy(false);
+  }
+}
+
+byId('open-store-requests').addEventListener('click', () => {
+  storeRequestsPanel.hidden = false;
+  storeRequestsPanel.scrollIntoView({ block: 'nearest' });
+  void runStoreRequests();
+});
+reloadStoreRequests.addEventListener('click', () => void runStoreRequests());

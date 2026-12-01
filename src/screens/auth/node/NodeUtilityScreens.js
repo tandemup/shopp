@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { Linking, Platform, Pressable, ScrollView, Share, StyleSheet, TextInput, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import * as DocumentPicker from "expo-document-picker";
@@ -14,15 +14,18 @@ import { openSearchEngine } from "@/src/constants/searchEngines";
 import { getSearchSettings } from "@/src/storage/settingsStorage";
 import { nodeScanHistoryApi } from "@/src/api/providers/node/scanHistory";
 
-export function UtilityCard({ icon, title, subtitle, onPress, disabled }) {
+import { safeAlert } from "@/src/components/ui/alert/safeAlert";
+
+export function UtilityCard({ icon, title, subtitle, onPress, disabled, destructive = false }) {
+  const iconColor = destructive ? "#b91c1c" : "#172033";
   return (
-    <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress} style={styles.card}>
-      <View style={styles.icon}><Ionicons name={icon} size={24} color="#172033" /></View>
+    <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress} style={[styles.card, destructive && styles.destructiveCard]}>
+      <View style={styles.icon}><Ionicons name={icon} size={24} color={iconColor} /></View>
       <View style={styles.copy}>
-        <Text style={styles.label}>{title}</Text>
+        <Text style={[styles.label, destructive && styles.destructiveText]}>{title}</Text>
         {subtitle ? <Text style={styles.description}>{subtitle}</Text> : null}
       </View>
-      <Ionicons name="chevron-forward" size={19} color="#64748b" />
+      <Ionicons name="chevron-forward" size={19} color={destructive ? "#b91c1c" : "#64748b"} />
     </Pressable>
   );
 }
@@ -167,14 +170,10 @@ export function NodeStoresUtility({ accessToken, stores, storeError, storeLoadin
   const [page, setPage] = useState(initialPage);
   const [detailId, setDetailId] = useState(null);
   const backToSettings = page === initialPage ? onBackFromEntry : undefined;
-  const canManage = isAdmin && ["management", "catalog", "validate"].includes(page);
+  const canManage = isAdmin && ["management", "catalog"].includes(page);
   const [filter, setFilter] = useState("");
   const [position, setPosition] = useState(null);
   const [draft, setDraft] = useState(emptyStore);
-  const [pending, setPending] = useState([]);
-  const [selected, setSelected] = useState(null);
-  const [latitude, setLatitude] = useState("");
-  const [longitude, setLongitude] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -190,7 +189,6 @@ export function NodeStoresUtility({ accessToken, stores, storeError, storeLoadin
   function openPage(next) {
     setMessage("");
     setFilter("");
-    setSelected(null);
     setPage(next);
 
     if (next === "nearby") void run(async () => {
@@ -198,42 +196,6 @@ export function NodeStoresUtility({ accessToken, stores, storeError, storeLoadin
       if (!permission.granted) throw new Error("Concede permiso de ubicación para ordenar las tiendas por distancia.");
       const { coords } = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
       setPosition({ lat: coords.latitude, lng: coords.longitude });
-    });
-  }
-
-  useEffect(() => {
-    if (page !== "validate" || !isAdmin) return;
-    let active = true;
-    setBusy(true);
-    setPending([]);
-    nodeStoresApi.listPendingRequests(accessToken)
-      .then(items => { if (active) setPending(items); })
-      .catch(error => { if (active) setMessage(error.message); })
-      .finally(() => { if (active) setBusy(false); });
-    return () => { active = false; };
-  }, [accessToken, isAdmin, page]);
-
-  async function moderate(approve) {
-    if (!isAdmin || !selected) return;
-    let coords;
-    if (approve) {
-      coords = { latitude: Number(latitude), longitude: Number(longitude) };
-      if (!latitude.trim() || !longitude.trim() || !Number.isFinite(coords.latitude) || !Number.isFinite(coords.longitude)
-        || Math.abs(coords.latitude) > 90 || Math.abs(coords.longitude) > 180) {
-        setMessage("Introduce una latitud y una longitud válidas.");
-        return;
-      }
-    }
-    await run(async () => {
-      if (approve) {
-        await nodeStoresApi.approveRequest(accessToken, selected.id, coords);
-        void loadStores();
-      } else {
-        await nodeStoresApi.rejectRequest(accessToken, selected.id);
-      }
-      setPending(current => current.filter(item => item.id !== selected.id));
-      setSelected(null);
-      setMessage(approve ? "Tienda publicada." : "Solicitud rechazada.");
     });
   }
 
@@ -255,7 +217,7 @@ export function NodeStoresUtility({ accessToken, stores, storeError, storeLoadin
     <View style={styles.screen}>
       <UtilityHeader
         title={canManage
-          ? { management: "Gestión de tiendas", catalog: "Catálogo de supermercados", validate: "Validar tiendas" }[page]
+          ? { management: "Gestión de tiendas", catalog: "Catálogo de supermercados" }[page]
           : storeViews.find(([id]) => id === page)?.[2] || "Tiendas"}
         subtitle={page === "home" ? "Explora tiendas, consulta tus favoritas o busca establecimientos cercanos." : ""}
         busy={busy}
@@ -276,12 +238,10 @@ export function NodeStoresUtility({ accessToken, stores, storeError, storeLoadin
       {message ? <Text accessibilityLiveRegion="polite" style={styles.description}>{message}</Text> : null}
       {page === "home" && isAdmin && (
         <UtilityCard icon="shield-checkmark-outline" title="Gestión de tiendas"
-          subtitle="Revisar solicitudes y administrar el catálogo" onPress={() => openPage("management")} disabled={busy} />
+          subtitle="Administrar el catálogo" onPress={() => openPage("management")} disabled={busy} />
       )}
       {page === "management" && isAdmin && (
         <>
-          <UtilityCard icon="storefront-outline" title="Validar tiendas" subtitle="Revisar y publicar propuestas"
-            onPress={() => openPage("validate")} disabled={busy} />
           <UtilityCard icon="document-text-outline" title="Catálogo de supermercados" subtitle="Importar y exportar el catálogo en JSON"
             onPress={() => openPage("catalog")} disabled={busy} />
         </>
@@ -300,28 +260,6 @@ export function NodeStoresUtility({ accessToken, stores, storeError, storeLoadin
             setPage("home");
             setMessage("Propuesta enviada para su revisión.");
           })} />
-        </View>
-      )}
-      {page === "validate" && isAdmin && (
-        <View style={styles.screen}>
-          {!pending.length && !busy && <Text>No hay propuestas pendientes.</Text>}
-          {pending.map(item => (
-            <UtilityCard key={item.id} icon="storefront-outline" title={item.name} subtitle={item.address} disabled={busy} onPress={() => {
-              setSelected(item);
-              setLatitude(String(item.latitude ?? ""));
-              setLongitude(String(item.longitude ?? ""));
-              setMessage("");
-            }} />
-          ))}
-          {selected && (
-            <View style={styles.screen}>
-              <Text style={styles.label}>{selected.name}</Text>
-              <TextInput accessibilityLabel="Latitud" placeholder="Latitud" style={styles.input} value={latitude} onChangeText={setLatitude} />
-              <TextInput accessibilityLabel="Longitud" placeholder="Longitud" style={styles.input} value={longitude} onChangeText={setLongitude} />
-              <UtilityCard icon="checkmark-outline" title="Validar y publicar" disabled={busy} onPress={() => moderate(true)} />
-              <UtilityCard icon="close-outline" title="Rechazar propuesta" disabled={busy} onPress={() => moderate(false)} />
-            </View>
-          )}
         </View>
       )}
       {(["browse", "favorites", "nearby", "info"].includes(page) || (isAdmin && page === "catalog")) && (
@@ -433,9 +371,14 @@ export function NodeScannerUtility({ accessToken, onCamera, onLookup, hint, isAd
   );
 }
 
-export function NodeSettingsUtility({ user, onProfile, onDashboard, onStoreCatalog, onStoreRequests, onSignOut, children }) {
+export function NodeSettingsUtility({ user, onProfile, onDashboard, onStoreCatalog, onSignOut, children }) {
   const { language, setLanguage } = useI18n();
-  const [confirmSignOut, setConfirmSignOut] = useState(false);
+  const confirmSignOut = () => {
+    safeAlert("¿Cerrar sesión?", "", [
+      { text: "Cancelar", style: "cancel" },
+      { text: "Cerrar sesión", style: "destructive", onPress: onSignOut },
+    ]);
+  };
   return (
     <ScrollView style={styles.settings} contentContainerStyle={styles.settingsContent}>
       <UtilityHeader title="Ajustes" subtitle="Cuenta y configuración de Shopp" />
@@ -444,21 +387,11 @@ export function NodeSettingsUtility({ user, onProfile, onDashboard, onStoreCatal
       {user.role === "admin" && <UtilityCard icon="speedometer-outline" title="Panel del servidor" subtitle="Gestión de usuarios y revisión de productos" onPress={onDashboard} />}
       {user.role === "admin" && (
         <>
-          <UtilityCard icon="storefront-outline" title="Peticiones de creación de tiendas" subtitle="Revisar solicitudes pendientes" onPress={onStoreRequests} />
           <UtilityCard icon="document-text-outline" title="Catálogo de supermercados" subtitle="Importar y exportar supermercados en JSON" onPress={onStoreCatalog} />
         </>
       )}
       <UtilityCard icon="language-outline" title="Idioma de la aplicación" subtitle={language === "en" ? "English · Cambiar a Español" : "Español · Cambiar a English"} onPress={() => setLanguage(language === "en" ? "es" : "en")} />
-      {confirmSignOut ? (
-        <View style={styles.manual}>
-          <Text accessibilityLiveRegion="polite" style={styles.label}>¿Cerrar sesión?</Text>
-          <UtilityCard icon="arrow-back" title="Cancelar" onPress={() => setConfirmSignOut(false)} />
-          <UtilityCard icon="log-out-outline" title="Confirmar cierre de sesión"
-            onPress={() => { setConfirmSignOut(false); onSignOut(); }} />
-        </View>
-      ) : (
-        <UtilityCard icon="log-out-outline" title="Cerrar sesión" onPress={() => setConfirmSignOut(true)} />
-      )}
+      <UtilityCard icon="log-out-outline" title="Cerrar sesión" onPress={confirmSignOut} destructive />
       {children}
     </ScrollView>
   );
@@ -482,6 +415,8 @@ const styles = StyleSheet.create({
   header: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 12, paddingBottom: 16, borderBottomWidth: 1, borderBottomColor: "#e2e8f0" },
   title: { color: "#172033", fontSize: 29, fontWeight: "800" },
   card: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 72, padding: 14, backgroundColor: "#fff", borderWidth: 1, borderColor: "#e2e8f0", borderRadius: 17 },
+  destructiveCard: { borderColor: "#b91c1c" },
+  destructiveText: { color: "#b91c1c" },
   copy: { flexGrow: 1, flexShrink: 1, minWidth: 0 },
   icon: { width: 44, height: 44, borderRadius: 14, alignItems: "center", justifyContent: "center", backgroundColor: "#eef2f6" },
   label: { color: "#172033", fontSize: 16, fontWeight: "800" },

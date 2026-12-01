@@ -73,6 +73,7 @@
         </div>
         <div class="user-actions">
           <button id="open-users" class="button button-secondary" type="button">Gestión de usuarios</button>
+          <button id="open-store-requests" class="button button-secondary" type="button">Peticiones de creación de tiendas</button>
           <button id="open-reviews" class="button button-secondary" type="button">Revisión de productos</button>
           <button id="refresh" class="button button-secondary" type="button">Actualizar</button>
         </div>
@@ -112,6 +113,17 @@
             </fieldset>
           </fieldset>
         </form>
+      </section>
+
+      <section id="store-requests" class="panel module" hidden aria-labelledby="store-requests-heading">
+        <div class="section-header">
+          <h2 id="store-requests-heading">Peticiones de creación de tiendas</h2>
+          <button id="reload-store-requests" class="button button-secondary" type="button">Recargar solicitudes</button>
+        </div>
+        <p id="store-requests-feedback" class="feedback" role="status" hidden></p>
+        <fieldset id="store-request-controls" class="user-fields" aria-label="Solicitudes pendientes">
+          <div id="store-request-list"></div>
+        </fieldset>
       </section>
 
       <section id="product-reviews" class="panel module" hidden aria-labelledby="review-heading">

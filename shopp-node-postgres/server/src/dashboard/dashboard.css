@@ -143,8 +143,8 @@ main {
   .metric-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
-#product-reviews { margin-bottom: 1rem; }
-#review-list { display: grid; gap: .75rem; overflow-wrap: anywhere; }
+#product-reviews, #store-requests { margin-bottom: 1rem; }
+#review-list, #store-request-list { display: grid; gap: .75rem; overflow-wrap: anywhere; }
 .review-card { border: 1px solid var(--border); border-radius: .65rem; padding: 1rem; }
 .review-card .user-actions, #confirm-review .user-actions { margin-top: .8rem; }
 #confirm-review { width: min(28rem, calc(100% - 2rem)); border: 1px solid var(--border); border-radius: .85rem; padding: 1.25rem; }
@@ -167,3 +167,7 @@ main {
 @media (min-width: 81rem) {
   .back-to-shopp { position: absolute; inset-inline-start: 1rem; }
 }
+
+.store-coordinates { display: flex; flex-wrap: wrap; gap: .75rem; margin-top: .75rem; }
+.store-coordinates label { display: grid; gap: .25rem; }
+.store-coordinates input { max-width: 100%; padding: .45rem; font: inherit; border: 1px solid var(--border); border-radius: .4rem; }

@@ -142,6 +142,18 @@ export function NodeAuthProvider({ children }) {
     }
   }, []);
 
+  const reloadAccount = useCallback(async () => {
+    const token = activeTokenRef.current;
+    if (!token) return null;
+    const { user } = await nodeAuthApi.me(token);
+    if (activeTokenRef.current !== token) return null;
+    if (!user?.id) throw new Error("No se pudo comprobar la cuenta.");
+    setState(current => current.session?.token === token
+      ? { ...current, session: { ...current.session, user } }
+      : current);
+    return user;
+  }, []);
+
   const login = useCallback(async ({ email, password }) => {
     const payload = await nodeAuthApi.login({ email, password });
     return acceptSession(payload);
@@ -211,8 +223,9 @@ export function NodeAuthProvider({ children }) {
     confirmEmailChange,
     signOut,
     reloadSession: restoreSession,
+    reloadAccount,
     runWithSession,
-  }), [state, login, register, verifyEmail, requestPasswordReset, resetPassword, updateProfile, clearScanHistory, requestEmailChange, confirmEmailChange, signOut, restoreSession, runWithSession]);
+  }), [state, login, register, verifyEmail, requestPasswordReset, resetPassword, updateProfile, clearScanHistory, requestEmailChange, confirmEmailChange, signOut, restoreSession, reloadAccount, runWithSession]);
 
   return <NodeAuthContext.Provider value={value}>{children}</NodeAuthContext.Provider>;
 }

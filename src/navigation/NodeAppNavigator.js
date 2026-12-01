@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import {
   ActivityIndicator,
   Platform,
@@ -42,15 +42,26 @@ const ACCESS_MODE = String(process.env.EXPO_PUBLIC_ACCESS_MODE || "landing")
 const DEFAULT_AUTH_ACCESS_MODE =
   APP_MODE === "development" ? "development" : ACCESS_MODE;
 
-function NodeTabs({ children, active, user, onSelect }) {
-  const isAdmin = user.role === "admin";
+const utilityAccess = {
+  stores: { label: "Tiendas", permission: "stores" },
+  scanner: { label: "Escáner", permission: "scanner" },
+  chat: { label: "Chat" },
+  music: { label: "Música", permission: "musicPlaylist" },
+  classical: { label: "Música clásica", permission: "classicalMusic", defaultEnabled: true },
+  library: { label: "Biblioteca de enlaces", permission: "library" },
+};
+
+function canAccessUtility(user, { permission, defaultEnabled = false }) {
+  return !permission || user.role === "admin" ||
+    (user.permissions?.[permission] ?? defaultEnabled) === true;
+}
+
+function NodeTabs({ children, active, onSelect }) {
   const tabs = [
     ["shopping", "Compras", "cart"],
     ["stores", "Tiendas", "storefront"],
     ["chat", "Chat", "chatbox-ellipses"],
-    ...(isAdmin || user.permissions?.scanner === true
-      ? [["scanner", "Escáner", "barcode"]]
-      : []),
+    ["scanner", "Escáner", "barcode"],
     ["settings", "Menú", "menu"],
   ];
 
@@ -105,7 +116,7 @@ function SessionRestoreError({ error, onRetry, onSignOut }) {
 }
 
 export default function NodeAppNavigator() {
-  const [activeScreen, setActiveScreen] = useState(() =>
+  const [activeScreen, updateActiveScreen] = useState(() =>
     Platform.OS === "web" &&
     typeof window !== "undefined" &&
     new URLSearchParams(window.location.search).get("shoppScreen") ===
@@ -118,6 +129,11 @@ export default function NodeAppNavigator() {
   const [signedOutAccessMode, setSignedOutAccessMode] = useState(
     DEFAULT_AUTH_ACCESS_MODE,
   );
+  const navigationRequest = useRef(0);
+  const setActiveScreen = (screen) => {
+    navigationRequest.current += 1;
+    updateActiveScreen(screen);
+  };
   const {
     status,
     user,
@@ -125,6 +141,7 @@ export default function NodeAppNavigator() {
     error,
     signOut,
     reloadSession,
+    reloadAccount,
     updateProfile,
     clearScanHistory,
     requestEmailChange,
@@ -148,39 +165,53 @@ export default function NodeAppNavigator() {
       />
     );
   if (status === "signed_in" && user) {
-    const canUseClassical =
-      user.role === "admin" ||
-      (user.permissions?.classicalMusic ?? true) === true;
-    const canUseStores =
-      user.role === "admin" || user.permissions?.stores === true;
-    const selectTab = (tab) => {
-      const dialog =
-        tab === "stores" && !canUseStores
-          ? {
-              type: "alert",
-              title: "Acceso a Tiendas",
-              message:
-                "Un administrador puede activar el permiso Tiendas de tu cuenta en Gestionar usuarios.",
-            }
-          : null;
-      if (!dialog) {
+    const showAccessAlert = (title, message, buttons) => {
+      if (Platform.OS === "web") {
+        setAccessDialog({ type: "alert", title, message, buttons });
+      } else {
+        safeAlert(title, message, buttons);
+      }
+    };
+    const selectTab = async (tab) => {
+      const utility = utilityAccess[tab];
+      if (!utility) {
         setActiveScreen(tab);
         return;
       }
-      if (Platform.OS === "web") {
-        setAccessDialog(dialog);
-      } else {
-        safeAlert(dialog.title, dialog.message);
+
+      const request = ++navigationRequest.current;
+      try {
+        const account = await reloadAccount();
+        if (request !== navigationRequest.current) return;
+        if (!account || account.id !== user.id) return;
+        if (canAccessUtility(account, utility)) {
+          setActiveScreen(tab);
+          return;
+        }
+        showAccessAlert(utility.label, "Un administrador puede activar este permiso en Gestión de usuarios.");
+      } catch (error) {
+        if (request !== navigationRequest.current) return;
+        if (error?.status === 401 || error?.status === 403) {
+          showAccessAlert(utility.label, error.message);
+          return;
+        }
+        showAccessAlert(utility.label, "No se pudieron comprobar los permisos.", [
+          { text: "Cancelar", style: "cancel" },
+          { text: "Reintentar", onPress: () => selectTab(tab) },
+        ]);
       }
     };
     const closeAccessDialog = () => setAccessDialog(null);
     const withTabs = (screen, active = activeScreen) => (
-      <NodeTabs user={user} active={active} onSelect={selectTab}>
+      <NodeTabs active={active} onSelect={selectTab}>
         {screen}
         {accessDialog && (
           <WebAlertModal
             dialog={accessDialog}
-            onSelect={closeAccessDialog}
+            onSelect={(index) => {
+              closeAccessDialog();
+              accessDialog.buttons?.[index]?.onPress?.();
+            }}
             onClose={closeAccessDialog}
           />
         )}
@@ -201,7 +232,6 @@ export default function NodeAppNavigator() {
             setActiveScreen("shopping");
             signOut();
           }}
-          onStoreRequests={() => setActiveScreen("storeRequests")}
           onStoreCatalog={() => setActiveScreen("storeCatalog")}
         >
           <NodeSettingsSections
@@ -213,7 +243,7 @@ export default function NodeAppNavigator() {
         </NodeSettingsUtility>,
       );
     }
-    if (activeScreen === "library") {
+    if (activeScreen === "library" && canAccessUtility(user, utilityAccess.library)) {
       return withTabs(
         <>
           <LocalLibraryScreen onBack={() => setActiveScreen("shopping")} />
@@ -248,13 +278,13 @@ export default function NodeAppNavigator() {
           key={user.id}
           user={user}
           accessToken={accessToken}
-          onBack={() => setActiveScreen(profileOrigin)}
+          onBack={() => selectTab(profileOrigin)}
           onUpdateProfile={updateProfile}
           onClearScanHistory={clearScanHistory}
           onChangePassword={() => setActiveScreen("password")}
           onChangeEmail={() => setActiveScreen("email")}
         />,
-        ["storeRequests", "storeCatalog"].includes(profileOrigin)
+        profileOrigin === "storeCatalog"
           ? "settings"
           : profileOrigin,
       );
@@ -271,7 +301,7 @@ export default function NodeAppNavigator() {
           }}
         />
       );
-    if (activeScreen === "music")
+    if (activeScreen === "music" && canAccessUtility(user, utilityAccess.music))
       return withTabs(
         <PlaybackProvider key="music">
           <NodeMusicPlaylistsScreen
@@ -281,7 +311,7 @@ export default function NodeAppNavigator() {
         </PlaybackProvider>,
         "shopping",
       );
-    if (activeScreen === "classical" && canUseClassical) {
+    if (activeScreen === "classical" && canAccessUtility(user, utilityAccess.classical)) {
       return withTabs(
         <PlaybackProvider key="classical">
           <NodeClassicalPlaylistsScreen
@@ -323,12 +353,11 @@ export default function NodeAppNavigator() {
       );
     const storePage =
       user.role === "admin"
-        ? { storeRequests: "validate", storeCatalog: "catalog" }[activeScreen]
+        ? { storeCatalog: "catalog" }[activeScreen]
         : undefined;
     const section =
-      (activeScreen === "stores" && canUseStores) ||
-      (activeScreen === "scanner" &&
-        (user.role === "admin" || user.permissions?.scanner === true))
+      (activeScreen === "stores" || activeScreen === "scanner") &&
+      canAccessUtility(user, utilityAccess[activeScreen])
         ? activeScreen
         : storePage
           ? "stores"
@@ -342,12 +371,9 @@ export default function NodeAppNavigator() {
         accessToken={accessToken}
         onSignOut={signOut}
         onOpenProfile={() => openProfile(activeScreen)}
-        onOpenMusic={() => setActiveScreen("music")}
-        onOpenClassical={
-          canUseClassical ? () => setActiveScreen("classical") : null
-        }
-        onOpenChat={() => selectTab("chat")}
-        onOpenLibrary={() => setActiveScreen("library")}
+        onOpenMusic={() => selectTab("music")}
+        onOpenClassical={() => selectTab("classical")}
+        onOpenLibrary={() => selectTab("library")}
       />,
       storePage ? "settings" : section,
     );
