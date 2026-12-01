@@ -47,7 +47,7 @@ function verifyGrant(scope, value) {
 
 const activeSession = `FROM auth_sessions s JOIN app_users u ON u.id = s.user_id
   WHERE s.id = $1 AND s.revoked_at IS NULL AND s.expires_at > NOW()
-    AND u.status <> 'blocked' AND (u.role = 'admin' OR u.permissions->>'chat' = 'true')`;
+    AND u.status <> 'blocked'`;
 const unavailable = () => new ChatError('Adjunto no disponible.', 404, 'attachment_not_found');
 
 export function createUploadPath(sessionId) {

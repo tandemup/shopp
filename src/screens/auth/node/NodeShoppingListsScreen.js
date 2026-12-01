@@ -86,11 +86,10 @@ export const openNodeDashboard = async (user) => {
     }
   };
 
-export default function NodeShoppingListsScreen({ section = "shopping", storePage, onBackFromStores, user, accessToken, onSignOut, onOpenProfile, onOpenMusic, onOpenClassical, onOpenChat, onOpenLibrary }) {
+export default function NodeShoppingListsScreen({ section = "shopping", storePage, onBackFromStores, user, accessToken, onSignOut, onOpenProfile, onOpenMusic, onOpenClassical, onOpenLibrary }) {
   const { width } = useWindowDimensions();
   const compactWeb = Platform.OS === "web" && width < 480;
   const isDashboardAdmin = user?.role === "admin";
-  const openDashboard = () => openNodeDashboard(user);
   const canUseScanner = user?.role === "admin" || user?.permissions?.scanner === true;
   const canUseStores = user?.role === "admin" || user?.permissions?.stores === true;
   const [cameraPermission, requestCameraPermission] = useCameraPermissions();
@@ -545,19 +544,9 @@ export default function NodeShoppingListsScreen({ section = "shopping", storePag
       <View style={[styles.header, compactWeb && styles.compactHeader]}>
         <View style={styles.brandRow}><View style={styles.logo}><Text style={styles.logoText}>S</Text></View><Text style={styles.brand}>Shopp</Text><View style={styles.mode}><Text style={styles.modeText}>NODE.JS</Text></View></View>
         <View style={styles.headerActions}>
-          {isDashboardAdmin && (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Abrir panel del servidor"
-              onPress={openDashboard}
-              style={styles.chatButton}
-            >
-              <Ionicons name="speedometer-outline" size={20} color="#2563eb" />
-            </Pressable>
-          )}
-          {onOpenChat ? <Pressable accessibilityRole="button" accessibilityLabel="Abrir chat" onPress={onOpenChat} style={styles.chatButton}><Ionicons name="chatbubbles-outline" size={20} color="#2563eb" /></Pressable> : null}<Pressable accessibilityRole="button" accessibilityLabel="Abrir mi perfil" onPress={onOpenProfile} style={styles.accountButton}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Abrir mi perfil" onPress={onOpenProfile} style={styles.accountButton}>
           <Ionicons name="person-circle-outline" size={19} color="#475569" /><Text style={[styles.accountText, compactWeb && styles.compactAccountText]} numberOfLines={1}>{user?.name || user?.email || "Cuenta"}</Text><Ionicons name="chevron-forward" size={16} color="#64748b" />
-        </Pressable><Pressable accessibilityRole="button" accessibilityLabel="Cerrar sesión" onPress={onSignOut} style={styles.chatButton}><Ionicons name="log-out-outline" size={19} color="#64748b" /></Pressable></View>
+        </Pressable><Pressable accessibilityRole="button" accessibilityLabel="Cerrar sesión" onPress={onSignOut} style={styles.headerIconButton}><Ionicons name="log-out-outline" size={19} color="#64748b" /></Pressable></View>
       </View>
 
       <ScrollView contentContainerStyle={[styles.content, compactWeb && styles.compactContent]} keyboardShouldPersistTaps="handled">
@@ -788,7 +777,7 @@ const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: "#f4f7fc" },
   header: { minHeight: 66, paddingHorizontal: 20, paddingVertical: 8, flexDirection: "row", flexWrap: "wrap", rowGap: 6, alignItems: "center", justifyContent: "space-between", backgroundColor: "#fff", borderBottomWidth: 1, borderBottomColor: "#e2e8f0" },
   brandRow: { flexDirection: "row", alignItems: "center" }, logo: { width: 36, height: 36, borderRadius: 11, backgroundColor: "#2563eb", alignItems: "center", justifyContent: "center" }, logoText: { color: "#fff", fontSize: 21, fontWeight: "900" }, brand: { marginLeft: 10, color: "#0f172a", fontSize: 22, fontWeight: "800" }, mode: { marginLeft: 11, borderRadius: 999, backgroundColor: "#eff6ff", paddingHorizontal: 10, paddingVertical: 6 }, modeText: { color: "#1d4ed8", fontSize: 10, fontWeight: "800", letterSpacing: 0.5 },
-  headerActions: { flexDirection: "row", alignItems: "center", gap: 2 }, chatButton: { width: 38, height: 38, alignItems: "center", justifyContent: "center", borderRadius: 11, backgroundColor: "#eff6ff" }, accountButton: { flexDirection: "row", alignItems: "center", gap: 7, paddingVertical: 8, paddingLeft: 8 }, accountText: { maxWidth: 100, color: "#475569", fontSize: 12, fontWeight: "600" },
+  headerActions: { flexDirection: "row", alignItems: "center", gap: 2 }, headerIconButton: { width: 38, height: 38, alignItems: "center", justifyContent: "center", borderRadius: 11, backgroundColor: "#eff6ff" }, accountButton: { flexDirection: "row", alignItems: "center", gap: 7, paddingVertical: 8, paddingLeft: 8 }, accountText: { maxWidth: 100, color: "#475569", fontSize: 12, fontWeight: "600" },
   content: { width: "100%", maxWidth: 920, alignSelf: "center", padding: 22, paddingBottom: 40 },
   hero: { minHeight: 260, overflow: "hidden", borderRadius: 24, backgroundColor: "#2563eb" }, heroContent: { zIndex: 2, padding: 22 }, heroDecorativeCircleOne: { position: "absolute", top: -80, right: -55, width: 210, height: 210, borderRadius: 105, backgroundColor: "rgba(255,255,255,0.10)" }, heroDecorativeCircleTwo: { position: "absolute", right: 35, bottom: -105, width: 190, height: 190, borderRadius: 95, backgroundColor: "rgba(255,255,255,0.08)" }, heroLabelRow: { flexDirection: "row", alignItems: "center", marginBottom: 18 }, heroIcon: { width: 40, height: 40, marginRight: 11, borderRadius: 13, borderWidth: 1, borderColor: "rgba(255,255,255,0.24)", backgroundColor: "rgba(255,255,255,0.18)", alignItems: "center", justifyContent: "center" }, eyebrow: { color: "rgba(255,255,255,0.88)", fontSize: 14, fontWeight: "700" }, heroTitle: { maxWidth: 400, color: "#fff", fontSize: 28, fontWeight: "800", lineHeight: 34, letterSpacing: -0.5 }, heroSubtitle: { marginTop: 10, maxWidth: 500, color: "rgba(255,255,255,0.82)", fontSize: 15, lineHeight: 22 }, primaryButton: { minHeight: 50, marginTop: 22, alignSelf: "flex-start", flexDirection: "row", alignItems: "center", borderRadius: 15, borderWidth: 1, borderColor: "rgba(255,255,255,0.20)", paddingHorizontal: 14, backgroundColor: "#1d4ed8" }, primaryButtonIcon: { width: 30, height: 30, marginRight: 10, borderRadius: 10, backgroundColor: "#fff", alignItems: "center", justifyContent: "center" }, primaryButtonText: { marginRight: 18, color: "#fff", fontSize: 15, fontWeight: "800" },
   statsRow: { flexDirection: "row", gap: 10, marginTop: 12 }, statCard: { flex: 1, minWidth: 0, minHeight: 80, paddingHorizontal: 13, paddingVertical: 13, flexDirection: "row", alignItems: "center", borderRadius: 18, backgroundColor: "#fff", borderWidth: 1, borderColor: "#e4e7ec" }, statIcon: { width: 42, height: 42, marginRight: 11, borderRadius: 13, alignItems: "center", justifyContent: "center" }, statIconBlue: { backgroundColor: "#eaf2ff" }, statIconGreen: { backgroundColor: "#ecfdf3" }, statCopy: { flex: 1 }, statNumber: { color: "#172033", fontSize: 25, fontWeight: "800" }, statLabel: { marginTop: 3, color: "#667085", fontSize: 13, fontWeight: "600" },
