@@ -5,6 +5,7 @@ import React, {
   useRef,
   useState,
 } from "react";
+import ClassicalTrackOrder, { ClassicalTrackOrderButton, moveClassicalTrack } from "@/src/screens/playlist/ClassicalTrackOrder";
 import {
   ActivityIndicator,
   Image,
@@ -824,6 +825,10 @@ export default function PlayListScreen({ guestMode = false }) {
     );
   };
   const [editorVisible, setEditorVisible] = useState(false);
+  const [orderingTracks, setOrderingTracks] = useState(false);
+  useEffect(() => {
+    if (!editorVisible) setOrderingTracks(false);
+  }, [editorVisible]);
   const canEditLyricsLocally = Platform.OS === "web" && !isTutorialStyle;
   const [lyricsEditorIndex, setLyricsEditorIndex] = useState(null);
   const [lyricsDraft, setLyricsDraft] = useState("");
@@ -2819,7 +2824,7 @@ export default function PlayListScreen({ guestMode = false }) {
         visible={editorVisible}
         transparent
         animationType="fade"
-        onRequestClose={() => !saving && setEditorVisible(false)}
+        onRequestClose={() => !saving && (orderingTracks ? setOrderingTracks(false) : setEditorVisible(false))}
       >
         <View style={styles.backdrop}>
           <View style={styles.editorCard}>
@@ -2851,6 +2856,23 @@ export default function PlayListScreen({ guestMode = false }) {
                 <Ionicons name="close" size={24} color="#475569" />
               </Pressable>
             </View>
+            {isClassical && orderingTracks ? (
+              <ClassicalTrackOrder
+                tracks={tracks}
+                onMove={(from, to) => setTracks((current) => moveClassicalTrack(current, from, to))}
+                onDone={() => setOrderingTracks(false)}
+              />
+            ) : (
+              <>
+                {isClassical ? (
+                  <ClassicalTrackOrderButton
+                    disabled={saving || tracks.length < 2}
+                    onPress={() => {
+                      setPreviewKey(null);
+                      setOrderingTracks(true);
+                    }}
+                  />
+                ) : null}
             {!isNews ? (
               <View style={styles.tutorialTypeHelp}>
                 <View style={styles.tutorialTypeHelpItem}>
@@ -3377,6 +3399,8 @@ export default function PlayListScreen({ guestMode = false }) {
                 {tracks.length} / {maximumTracks} elementos
               </Text>
             ) : null}
+              </>
+            )}
             <View style={styles.actions}>
               <Pressable
                 onPress={() => setEditorVisible(false)}
