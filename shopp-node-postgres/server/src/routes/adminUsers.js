@@ -19,7 +19,7 @@ function parsePermissions(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   if (Object.keys(value).some((key) => !FEATURE_KEYS.includes(key))) return null;
   if (Object.values(value).some((enabled) => typeof enabled !== 'boolean')) return null;
-  return Object.fromEntries(FEATURE_KEYS.map((key) => [key, value[key] === true]));
+  return value;
 }
 
 adminUsersRouter.get('/', async (_req, res, next) => {
@@ -95,7 +95,7 @@ adminUsersRouter.patch('/:userId/permissions', async (req, res, next) => {
   if (!permissions) return invalid(res, 'El mapa de permisos contiene campos desconocidos o valores no booleanos.');
   try {
     const result = await pool.query(
-      `UPDATE app_users SET permissions = $1::jsonb, updated_at = NOW()
+      `UPDATE app_users SET permissions = permissions || $1::jsonb, updated_at = NOW()
        WHERE id = $2 AND role <> 'admin'
        RETURNING id, email, name, role, status, permissions, email_verified_at`,
       [JSON.stringify(permissions), userId],

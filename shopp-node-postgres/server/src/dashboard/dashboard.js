@@ -37,7 +37,7 @@ const toggleUserStatus = byId('toggle-user-status');
 const editUser = byId('edit-user');
 const permissionsField = byId('user-permissions');
 const permissions = [
-  ['scanner', 'Escáner'], ['stores', 'Tiendas'], ['chat', 'Chat'], ['parking', 'Aparcamiento'],
+  ['scanner', 'Escáner'], ['stores', 'Tiendas'], ['parking', 'Aparcamiento'],
   ['englishTutor', 'Tutor de inglés'], ['library', 'Biblioteca'], ['musicPlaylist', 'Música'],
   ['classicalMusic', 'Música clásica'], ['tutorials', 'Tutoriales'], ['news', 'Noticias'],
   ['shoppLive', 'Shopp en directo'], ['p2pPlaylistExchange', 'Intercambio P2P'],
@@ -219,6 +219,10 @@ for (const [key, title] of permissions) {
   permissionInputs.set(key, input);
 }
 
+function permissionEnabled(user, key) {
+  return (user.permissions?.[key] ?? (key === 'classicalMusic')) === true;
+}
+
 function selectedUser() {
   return users.find(user => user.id === userSelect.value);
 }
@@ -241,7 +245,7 @@ function renderUserEditor() {
   toggleUserStatus.textContent = blocked ? 'Desbloquear cuenta' : 'Bloquear cuenta';
   permissionsField.hidden = user.role === 'admin';
   for (const [key, input] of permissionInputs) {
-    input.checked = user.permissions?.[key] === true;
+    input.checked = permissionEnabled(user, key);
   }
 }
 
@@ -343,8 +347,12 @@ editUser.addEventListener('submit', event => {
   event.preventDefault();
   const user = selectedUser();
   if (user && user.role !== 'admin') {
-    const values = Object.fromEntries([...permissionInputs].map(([key, input]) => [key, input.checked]));
-    void updateUser(user, 'permissions', values);
+    const changes = Object.fromEntries(
+      [...permissionInputs]
+        .filter(([key, input]) => input.checked !== permissionEnabled(user, key))
+        .map(([key, input]) => [key, input.checked]),
+    );
+    if (Object.keys(changes).length) void updateUser(user, 'permissions', changes);
   }
 });
 setUsersBusy(false);
