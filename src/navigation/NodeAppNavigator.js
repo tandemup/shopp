@@ -45,14 +45,13 @@ const DEFAULT_AUTH_ACCESS_MODE =
 const utilityAccess = {
   stores: { label: "Tiendas", permission: "stores" },
   scanner: { label: "Escáner", permission: "scanner" },
-  chat: { label: "Chat" },
   music: { label: "Música", permission: "musicPlaylist" },
   classical: { label: "Música clásica", permission: "classicalMusic", defaultEnabled: true },
   library: { label: "Biblioteca de enlaces", permission: "library" },
 };
 
 function canAccessUtility(user, { permission, defaultEnabled = false }) {
-  return !permission || user.role === "admin" ||
+  return user.role === "admin" ||
     (user.permissions?.[permission] ?? defaultEnabled) === true;
 }
 
