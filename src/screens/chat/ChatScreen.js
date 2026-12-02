@@ -34,6 +34,7 @@ import {
   useChatMessages,
   useChatRoomSummaries,
   useChatReadError,
+  useChatRetry,
   useChatBasicActions,
   useChatMediaActions,
   useChatExtendedActions,
@@ -763,6 +764,7 @@ function ComputerLinkLibrary({ clientId, language }) {
 export default function ChatScreen({ onBack, initialAlias } = {}) {
   const listRef = useRef(null);
   const refreshedNewsDatesRef = useRef(false);
+  const scrollPosition = useRef({ room: null, nearEnd: true });
   const { language } = useI18n();
   const { shareLocalPlaylist, getSharedPlaylist,
     createRoom, deleteRoomMutation, createCustomYouTubePlaylist,
@@ -775,6 +777,7 @@ export default function ChatScreen({ onBack, initialAlias } = {}) {
   const [shareBusy, setShareBusy] = useState(false);
   const [alias, setAlias] = useState(() => createDefaultAlias(initialAlias));
   const historyError = useChatReadError();
+  const retryHistory = useChatRetry();
   const nodeMode = Boolean(createRoom);
   const openSharePicker = useCallback(async () => {
     try {
@@ -2462,10 +2465,20 @@ export default function ChatScreen({ onBack, initialAlias } = {}) {
           </View>
         ) : null}
 
+        {historyError && retryHistory ? (
+          <View style={styles.historyError} accessibilityLiveRegion="polite">
+            <Text style={styles.historyErrorText}>{historyError}</Text>
+            <Pressable accessibilityRole="button" onPress={retryHistory} hitSlop={8}>
+              <Text style={styles.historyRetry}>Reintentar</Text>
+            </Pressable>
+          </View>
+        ) : null}
+
         {room === "informatica" && computerMode === "library" ? (
           <ComputerLinkLibrary clientId={chatClientId} language={language} />
         ) : (
           <FlatList
+            key={room}
             ref={listRef}
             data={listItems}
             keyExtractor={(item) =>
@@ -2500,10 +2513,20 @@ export default function ChatScreen({ onBack, initialAlias } = {}) {
               visibleMessages.length === 0 && styles.listEmpty,
             ]}
             keyboardShouldPersistTaps="handled"
-            onContentSizeChange={() =>
-              listRef.current?.scrollToEnd?.({ animated: false })
-            }
-            ListEmptyComponent={
+            scrollEventThrottle={32}
+            onScroll={({ nativeEvent }) => {
+              const { contentOffset, contentSize, layoutMeasurement } = nativeEvent;
+              const remaining = contentSize.height - layoutMeasurement.height - contentOffset.y;
+              scrollPosition.current = { room, nearEnd: remaining <= 80 };
+            }}
+            onContentSizeChange={() => {
+              const position = scrollPosition.current;
+              if (position.room !== room || position.nearEnd) {
+                scrollPosition.current = { room, nearEnd: true };
+                listRef.current?.scrollToEnd?.({ animated: false });
+              }
+            }}
+            ListEmptyComponent={historyError ? null : (
               <View style={styles.empty}>
                 <Ionicons
                   name={
@@ -2515,11 +2538,11 @@ export default function ChatScreen({ onBack, initialAlias } = {}) {
                   color={room === "youtube" ? "#dc2626" : "#94a3b8"}
                 />
                 <Text style={styles.emptyTitle}>
-                  {historyError || (messages === undefined
+                  {messages === undefined
                     ? "Cargando mensajes…"
                     : room === "youtube"
                       ? "Comparte el primer vídeo o playlist"
-                      : "Todavía no hay mensajes")}
+                      : "Todavía no hay mensajes"}
                 </Text>
                 <Text style={styles.emptyText}>
                   {room === "youtube"
@@ -2527,7 +2550,7 @@ export default function ChatScreen({ onBack, initialAlias } = {}) {
                     : "Abre Shopp en otro dispositivo y usa un alias diferente para probar la conversación en tiempo real."}
                 </Text>
               </View>
-            }
+            )}
           />
         )}
 
@@ -3458,6 +3481,16 @@ const styles = StyleSheet.create({
   folderModalItemText: { fontSize: 14, fontWeight: "700", color: "#334155" },
   list: { flex: 1 },
   listContent: { paddingHorizontal: 12, paddingVertical: 12 },
+  historyError: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    backgroundColor: "#fff7ed",
+  },
+  historyErrorText: { flex: 1, color: "#9a3412" },
+  historyRetry: { color: "#1d4ed8", fontWeight: "700" },
   listEmpty: { flexGrow: 1, justifyContent: "center" },
   empty: { alignItems: "center", paddingHorizontal: 28 },
   emptyTitle: {

@@ -10,3 +10,4 @@ export const useChatBasicActions = provider.useChatBasicActionsBackend;
 export const useChatMediaActions = provider.useChatMediaActionsBackend;
 export const useChatExtendedActions = provider.useChatExtendedActionsBackend;
 export const useChatReadError = isNodeBackend ? node.useChatReadErrorBackend : () => null;
+export const useChatRetry = isNodeBackend ? node.useChatRetryBackend : () => null;
