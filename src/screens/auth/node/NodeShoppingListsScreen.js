@@ -18,7 +18,8 @@ import {
 import { I18nText as Text } from "@/src/i18n";
 import { Ionicons } from "@expo/vector-icons";
 import { CameraView, useCameraPermissions } from "expo-camera";
-import UnifiedBarcodeScanner from "@/src/components/features/scanner/UnifiedBarcodeScanner";
+import QuickEan13Scanner from "@/src/components/features/scanner/QuickEan13Scanner";
+import { DEFAULT_SCANNER_ZOOM, getNextScannerZoom, getScannerZoomLabel } from "@/src/utils/scannerZoomStorage";
 import { NodeScannerUtility, NodeStoresUtility } from "./NodeUtilityScreens";
 import { parseYouTubeUrl } from "@/src/services/urlSafety";
 import { API_BASE_URL } from "@/src/api/config";
@@ -114,6 +115,7 @@ export default function NodeShoppingListsScreen({ section = "shopping", storePag
   const [scannerVisible, setScannerVisible] = useState(false);
   const [scannerLocked, setScannerLocked] = useState(false);
   const [torchEnabled, setTorchEnabled] = useState(false);
+  const [itemScannerZoom, setItemScannerZoom] = useState(DEFAULT_SCANNER_ZOOM);
   const [itemScannerVisible, setItemScannerVisible] = useState(false);
   const [scanHint, setScanHint] = useState("");
   const [scannerTabHint, setScannerTabHint] = useState("");
@@ -284,13 +286,15 @@ export default function NodeShoppingListsScreen({ section = "shopping", storePag
     setItemScannerVisible(true);
   };
 
-  const closeItemScanner = () => setItemScannerVisible(false);
+  const closeItemScanner = useCallback(() => {
+    setTorchEnabled(false);
+    setItemScannerVisible(false);
+  }, []);
 
-  const handleItemBarcode = ({ data }) => {
-    if (!/^\d{8,14}$/.test(data)) return;
-    setItemDraft((draft) => ({ ...draft, barcode: data }));
+  const handleItemBarcode = useCallback((barcode) => {
+    setItemDraft((draft) => ({ ...draft, barcode }));
     closeItemScanner();
-  };
+  }, [closeItemScanner]);
 
   const showScanHint = section === "scanner" ? setScannerTabHint : setScanHint;
 
@@ -704,9 +708,13 @@ export default function NodeShoppingListsScreen({ section = "shopping", storePag
       <Modal visible={itemEditorVisible} transparent animationType="fade" onRequestClose={itemScannerVisible ? closeItemScanner : () => setItemEditorVisible(false)}>
         {itemScannerVisible ? (
           <SafeAreaView style={styles.scannerSafe}>
-            <UnifiedBarcodeScanner
-              mode="auto"
-              continuous
+            <QuickEan13Scanner
+              ean13Only
+              zoom={itemScannerZoom}
+              zoomLabel={getScannerZoomLabel(itemScannerZoom)}
+              torchEnabled={torchEnabled}
+              onChangeZoom={() => setItemScannerZoom(getNextScannerZoom)}
+              onToggleTorch={() => setTorchEnabled((enabled) => !enabled)}
               onDetected={handleItemBarcode}
               onCancel={closeItemScanner}
             />

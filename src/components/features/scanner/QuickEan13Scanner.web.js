@@ -238,6 +238,7 @@ export default function QuickEan13ScannerWeb({
   showControls = true,
   simplified = false,
   musicQrOnly = false,
+  ean13Only = false,
 }) {
   const isFocused = useIsFocused();
 
@@ -357,6 +358,7 @@ export default function QuickEan13ScannerWeb({
 
   const notifyDetectedBarcode = useCallback(
     async (decodedText, decodedFormat) => {
+      if (ean13Only && decodedFormat !== BarcodeFormat.EAN_13) return;
       if (!isProbablyValidBarcode(decodedText, decodedFormat)) return;
 
       const barcode = getNormalizedValueForFormat(decodedText, decodedFormat);
@@ -398,7 +400,7 @@ export default function QuickEan13ScannerWeb({
 
       onBarcodeScanned?.(result);
     },
-    [onBarcodeScanned, onDetected, stopCamera],
+    [ean13Only, onBarcodeScanned, onDetected, stopCamera],
   );
 
   const configureCameraCapabilities = useCallback(async () => {
@@ -479,11 +481,16 @@ export default function QuickEan13ScannerWeb({
     setErrorMessage("");
 
     try {
-      const enabledFormats = musicQrOnly
-        ? [BarcodeFormat.QR_CODE]
-        : (await getEnabledZxingFormats()).filter(
-            (format) => format !== BarcodeFormat.QR_CODE,
-          );
+      let enabledFormats;
+      if (musicQrOnly) {
+        enabledFormats = [BarcodeFormat.QR_CODE];
+      } else if (ean13Only) {
+        enabledFormats = [BarcodeFormat.EAN_13];
+      } else {
+        enabledFormats = (await getEnabledZxingFormats()).filter(
+          (format) => format !== BarcodeFormat.QR_CODE,
+        );
+      }
       if (!enabledFormats.length) enabledFormats.push(BarcodeFormat.EAN_13);
 
       const stream = await navigator.mediaDevices.getUserMedia(
@@ -577,7 +584,7 @@ export default function QuickEan13ScannerWeb({
         setCameraStarting(false);
       }
     }
-  }, [configureCameraCapabilities, notifyDetectedBarcode, stopCamera, musicQrOnly]);
+  }, [configureCameraCapabilities, ean13Only, musicQrOnly, notifyDetectedBarcode, stopCamera]);
 
   const applyZoomIndex = useCallback(
     async (nextZoomIndex) => {
