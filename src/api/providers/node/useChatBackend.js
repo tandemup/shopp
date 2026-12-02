@@ -154,6 +154,10 @@ export function useChatReadErrorBackend() {
   return useContext(ChatContext).historyError;
 }
 
+export function useChatRetryBackend() {
+  return useContext(ChatContext).invalidate;
+}
+
 function useActions() {
   const { runWithSession, invalidate } = useContext(ChatContext);
   return useMemo(() => {
