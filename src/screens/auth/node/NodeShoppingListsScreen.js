@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   FlatList,
   Keyboard,
   Linking,
@@ -18,11 +17,13 @@ import {
 import { I18nText as Text } from "@/src/i18n";
 import { Ionicons } from "@expo/vector-icons";
 import { CameraView, useCameraPermissions } from "expo-camera";
-import UnifiedBarcodeScanner from "@/src/components/features/scanner/UnifiedBarcodeScanner";
+import QuickEan13Scanner from "@/src/components/features/scanner/QuickEan13Scanner";
+import { DEFAULT_SCANNER_ZOOM, getNextScannerZoom, getScannerZoomLabel } from "@/src/utils/scannerZoomStorage";
 import { NodeScannerUtility, NodeStoresUtility } from "./NodeUtilityScreens";
 import { parseYouTubeUrl } from "@/src/services/urlSafety";
 import { API_BASE_URL } from "@/src/api/config";
-import { safeAlert } from "@/src/components/ui/alert/safeAlert";
+import DialogHost from "@/src/components/ui/alert/DialogHost";
+import { safeAlert, safeConfirm } from "@/src/components/ui/alert/safeAlert";
 import { getEnabledBarcodeFormats } from "@/src/storage/barcodeSettingsStorage";
 import { nodeShoppingListsApi } from "@/src/api/providers/node/shoppingLists";
 import { nodeProductsApi } from "@/src/api/providers/node/products";
@@ -53,15 +54,11 @@ function formatMoney(value, currency = "EUR") {
   }
 }
 
-function confirmAction(title, message, onConfirm) {
-  if (Platform.OS === "web" && typeof window !== "undefined") {
-    if (window.confirm(`${title}\n\n${message}`)) onConfirm();
-    return;
-  }
-  Alert.alert(title, message, [
-    { text: "Cancelar", style: "cancel" },
-    { text: "Continuar", style: "destructive", onPress: onConfirm },
-  ]);
+function confirmDeletion(title, message, onConfirm) {
+  safeConfirm(title, message, onConfirm, {
+    confirmText: "Eliminar",
+    destructive: true,
+  });
 }
 
 function ActionButton({ icon, label, onPress, danger = false }) {
@@ -114,6 +111,7 @@ export default function NodeShoppingListsScreen({ section = "shopping", storePag
   const [scannerVisible, setScannerVisible] = useState(false);
   const [scannerLocked, setScannerLocked] = useState(false);
   const [torchEnabled, setTorchEnabled] = useState(false);
+  const [itemScannerZoom, setItemScannerZoom] = useState(DEFAULT_SCANNER_ZOOM);
   const [itemScannerVisible, setItemScannerVisible] = useState(false);
   const [scanHint, setScanHint] = useState("");
   const [scannerTabHint, setScannerTabHint] = useState("");
@@ -284,13 +282,15 @@ export default function NodeShoppingListsScreen({ section = "shopping", storePag
     setItemScannerVisible(true);
   };
 
-  const closeItemScanner = () => setItemScannerVisible(false);
+  const closeItemScanner = useCallback(() => {
+    setTorchEnabled(false);
+    setItemScannerVisible(false);
+  }, []);
 
-  const handleItemBarcode = ({ data }) => {
-    if (!/^\d{8,14}$/.test(data)) return;
-    setItemDraft((draft) => ({ ...draft, barcode: data }));
+  const handleItemBarcode = useCallback((barcode) => {
+    setItemDraft((draft) => ({ ...draft, barcode }));
     closeItemScanner();
-  };
+  }, [closeItemScanner]);
 
   const showScanHint = section === "scanner" ? setScannerTabHint : setScanHint;
 
@@ -456,7 +456,7 @@ export default function NodeShoppingListsScreen({ section = "shopping", storePag
   };
 
   const toggleItem = (item) => run(() => nodeShoppingListsApi.updateItem(accessToken, selectedList.id, item.id, { checked: !item.checked }));
-  const deleteItem = (item) => confirmAction("Eliminar producto", `¿Quieres quitar «${item.name}» de la lista?`, () => run(() => nodeShoppingListsApi.removeItem(accessToken, selectedList.id, item.id)));
+  const deleteItem = (item) => confirmDeletion("Eliminar producto", `¿Quieres quitar «${item.name}» de la lista?`, () => run(() => nodeShoppingListsApi.removeItem(accessToken, selectedList.id, item.id)));
   const archiveList = (list) => run(() => nodeShoppingListsApi.update(accessToken, list.id, { archived: true, archivedAt: Date.now() }));
   const restoreList = (list) => run(() => nodeShoppingListsApi.update(accessToken, list.id, { archived: false, archivedAt: null }));
   const chooseStore = async (store) => {
@@ -541,7 +541,7 @@ export default function NodeShoppingListsScreen({ section = "shopping", storePag
       setOfferSubmitting(false);
     }
   };
-  const deleteList = (list) => confirmAction("Eliminar lista", `Se eliminará «${list.name}» y sus productos.`, () => run(async () => {
+  const deleteList = (list) => confirmDeletion("Eliminar lista", `Se eliminará «${list.name}» y sus productos.`, () => run(async () => {
     await nodeShoppingListsApi.remove(accessToken, list.id);
     if (selectedId === list.id) setSelectedId(null);
   }));
@@ -559,6 +559,7 @@ export default function NodeShoppingListsScreen({ section = "shopping", storePag
 
   return (
     <SafeAreaView style={styles.safe}>
+      <DialogHost />
       <View style={[styles.header, compactWeb && styles.compactHeader]}>
         <View style={styles.brandRow}><View style={styles.logo}><Text style={styles.logoText}>S</Text></View><Text style={styles.brand}>Shopp</Text><View style={styles.mode}><Text style={styles.modeText}>NODE.JS</Text></View></View>
         <View style={styles.headerActions}>
@@ -704,9 +705,13 @@ export default function NodeShoppingListsScreen({ section = "shopping", storePag
       <Modal visible={itemEditorVisible} transparent animationType="fade" onRequestClose={itemScannerVisible ? closeItemScanner : () => setItemEditorVisible(false)}>
         {itemScannerVisible ? (
           <SafeAreaView style={styles.scannerSafe}>
-            <UnifiedBarcodeScanner
-              mode="auto"
-              continuous
+            <QuickEan13Scanner
+              ean13Only
+              zoom={itemScannerZoom}
+              zoomLabel={getScannerZoomLabel(itemScannerZoom)}
+              torchEnabled={torchEnabled}
+              onChangeZoom={() => setItemScannerZoom(getNextScannerZoom)}
+              onToggleTorch={() => setTorchEnabled((enabled) => !enabled)}
               onDetected={handleItemBarcode}
               onCancel={closeItemScanner}
             />
