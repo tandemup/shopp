@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   FlatList,
   Keyboard,
   Linking,
@@ -23,7 +22,8 @@ import { DEFAULT_SCANNER_ZOOM, getNextScannerZoom, getScannerZoomLabel } from "@
 import { NodeScannerUtility, NodeStoresUtility } from "./NodeUtilityScreens";
 import { parseYouTubeUrl } from "@/src/services/urlSafety";
 import { API_BASE_URL } from "@/src/api/config";
-import { safeAlert } from "@/src/components/ui/alert/safeAlert";
+import DialogHost from "@/src/components/ui/alert/DialogHost";
+import { safeAlert, safeConfirm } from "@/src/components/ui/alert/safeAlert";
 import { getEnabledBarcodeFormats } from "@/src/storage/barcodeSettingsStorage";
 import { nodeShoppingListsApi } from "@/src/api/providers/node/shoppingLists";
 import { nodeProductsApi } from "@/src/api/providers/node/products";
@@ -54,15 +54,11 @@ function formatMoney(value, currency = "EUR") {
   }
 }
 
-function confirmAction(title, message, onConfirm) {
-  if (Platform.OS === "web" && typeof window !== "undefined") {
-    if (window.confirm(`${title}\n\n${message}`)) onConfirm();
-    return;
-  }
-  Alert.alert(title, message, [
-    { text: "Cancelar", style: "cancel" },
-    { text: "Continuar", style: "destructive", onPress: onConfirm },
-  ]);
+function confirmDeletion(title, message, onConfirm) {
+  safeConfirm(title, message, onConfirm, {
+    confirmText: "Eliminar",
+    destructive: true,
+  });
 }
 
 function ActionButton({ icon, label, onPress, danger = false }) {
@@ -460,7 +456,7 @@ export default function NodeShoppingListsScreen({ section = "shopping", storePag
   };
 
   const toggleItem = (item) => run(() => nodeShoppingListsApi.updateItem(accessToken, selectedList.id, item.id, { checked: !item.checked }));
-  const deleteItem = (item) => confirmAction("Eliminar producto", `¿Quieres quitar «${item.name}» de la lista?`, () => run(() => nodeShoppingListsApi.removeItem(accessToken, selectedList.id, item.id)));
+  const deleteItem = (item) => confirmDeletion("Eliminar producto", `¿Quieres quitar «${item.name}» de la lista?`, () => run(() => nodeShoppingListsApi.removeItem(accessToken, selectedList.id, item.id)));
   const archiveList = (list) => run(() => nodeShoppingListsApi.update(accessToken, list.id, { archived: true, archivedAt: Date.now() }));
   const restoreList = (list) => run(() => nodeShoppingListsApi.update(accessToken, list.id, { archived: false, archivedAt: null }));
   const chooseStore = async (store) => {
@@ -545,7 +541,7 @@ export default function NodeShoppingListsScreen({ section = "shopping", storePag
       setOfferSubmitting(false);
     }
   };
-  const deleteList = (list) => confirmAction("Eliminar lista", `Se eliminará «${list.name}» y sus productos.`, () => run(async () => {
+  const deleteList = (list) => confirmDeletion("Eliminar lista", `Se eliminará «${list.name}» y sus productos.`, () => run(async () => {
     await nodeShoppingListsApi.remove(accessToken, list.id);
     if (selectedId === list.id) setSelectedId(null);
   }));
@@ -563,6 +559,7 @@ export default function NodeShoppingListsScreen({ section = "shopping", storePag
 
   return (
     <SafeAreaView style={styles.safe}>
+      <DialogHost />
       <View style={[styles.header, compactWeb && styles.compactHeader]}>
         <View style={styles.brandRow}><View style={styles.logo}><Text style={styles.logoText}>S</Text></View><Text style={styles.brand}>Shopp</Text><View style={styles.mode}><Text style={styles.modeText}>NODE.JS</Text></View></View>
         <View style={styles.headerActions}>
