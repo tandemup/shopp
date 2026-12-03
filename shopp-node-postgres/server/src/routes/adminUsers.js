@@ -44,14 +44,14 @@ adminUsersRouter.delete('/:userId', async (req, res, next) => {
     const result = await pool.query(
       `DELETE FROM app_users
        WHERE id = $1 AND email = $2 AND id <> $3
-         AND role <> 'admin' AND email_verified_at IS NULL`,
+         AND role <> 'admin' AND (status = 'blocked' OR email_verified_at IS NULL)`,
       [userId, email, req.auth.user.id],
     );
     if (!result.rowCount) {
       return res.status(409).json({
         error: {
           code: 'account_not_deletable',
-          message: 'Solo se pueden eliminar cuentas de usuarios con correo pendiente de verificar. Recarga la lista para comprobar su estado.',
+          message: 'Solo se pueden eliminar cuentas de usuarios bloqueadas o con correo pendiente de verificar. Recarga la lista para comprobar su estado.',
         },
       });
     }
