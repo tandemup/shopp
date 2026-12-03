@@ -73,6 +73,7 @@
         </div>
         <div class="user-actions">
           <button id="open-users" class="button button-secondary" type="button">Gestión de usuarios</button>
+          <button id="open-chat" class="button button-secondary" type="button">Chat</button>
           <button id="open-store-requests" class="button button-secondary" type="button">Peticiones de creación de tiendas</button>
           <button id="open-reviews" class="button button-secondary" type="button">Revisión de productos</button>
           <button id="refresh" class="button button-secondary" type="button">Actualizar</button>
@@ -105,10 +106,11 @@
             <div class="user-actions">
               <button id="save-role" class="button button-secondary" type="button">Guardar rol</button>
               <button id="toggle-user-status" class="button button-secondary" type="button"></button>
+              <button id="delete-user" class="button button-danger" type="button" hidden>Eliminar cuenta</button>
             </div>
             <fieldset id="user-permissions" class="user-fields">
               <legend>Permisos por utilidad</legend>
-              <p>Chat está disponible para todas las cuentas autenticadas.</p>
+              <p>Activa el permiso Chat y guarda los cambios para dar acceso a esta cuenta.</p>
               <p>Tiendas habilita la utilidad, los favoritos y el envío de solicitudes y ofertas. El catálogo es público.</p>
               <p>Escáner habilita la utilidad y la sincronización del historial. Las cuentas autenticadas pueden consultar fichas de productos.</p>
               <div id="permission-options" class="permission-options"></div>
@@ -116,6 +118,34 @@
             </fieldset>
           </fieldset>
         </form>
+        <dialog id="confirm-delete-user" aria-labelledby="confirm-delete-user-title" aria-describedby="confirm-delete-user-copy">
+          <form method="dialog">
+            <h2 id="confirm-delete-user-title">Eliminar cuenta</h2>
+            <p id="confirm-delete-user-copy"></p>
+            <div class="user-actions">
+              <button class="button button-secondary" value="cancel" autofocus>Cancelar</button>
+              <button class="button button-danger" value="confirm">Eliminar definitivamente</button>
+            </div>
+          </form>
+        </dialog>
+      </section>
+
+      <section id="dashboard-chat" class="panel module" hidden aria-labelledby="dashboard-chat-title">
+        <div class="section-header">
+          <h2 id="dashboard-chat-title">Chat</h2>
+          <button id="reload-chat" class="button button-secondary" type="button">Actualizar chat</button>
+        </div>
+        <p id="dashboard-chat-feedback" class="feedback" role="status" hidden></p>
+        <fieldset id="chat-controls" class="user-fields" disabled>
+          <label for="chat-room">Sala</label>
+          <select id="chat-room"></select>
+          <ol id="chat-history" class="chat-history" aria-label="Mensajes de la sala"></ol>
+          <form id="chat-compose">
+            <label for="chat-text">Mensaje</label>
+            <textarea id="chat-text" rows="2" maxlength="280" required></textarea>
+            <button type="submit" class="button button-primary">Enviar</button>
+          </form>
+        </fieldset>
       </section>
 
       <section id="store-requests" class="panel module" hidden aria-labelledby="store-requests-heading">

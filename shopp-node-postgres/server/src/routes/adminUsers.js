@@ -34,6 +34,31 @@ adminUsersRouter.get('/', async (_req, res, next) => {
   } catch (error) { next(error); }
 });
 
+adminUsersRouter.delete('/:userId', async (req, res, next) => {
+  const userId = String(req.params.userId || '').trim();
+  const email = req.body?.email;
+  if (!userId || userId.length > 160 || typeof email !== 'string') {
+    return invalid(res, 'Selecciona la cuenta y confirma su correo.');
+  }
+  try {
+    const result = await pool.query(
+      `DELETE FROM app_users
+       WHERE id = $1 AND email = $2 AND id <> $3
+         AND role <> 'admin' AND email_verified_at IS NULL`,
+      [userId, email, req.auth.user.id],
+    );
+    if (!result.rowCount) {
+      return res.status(409).json({
+        error: {
+          code: 'account_not_deletable',
+          message: 'Solo se pueden eliminar cuentas de usuarios con correo pendiente de verificar. Recarga la lista para comprobar su estado.',
+        },
+      });
+    }
+    res.status(204).end();
+  } catch (error) { next(error); }
+});
+
 adminUsersRouter.patch('/:userId/role', async (req, res, next) => {
   const userId = String(req.params.userId || '').trim();
   const role = req.body?.role;

@@ -42,6 +42,9 @@ export function requireFeature(feature, { defaultEnabled = false } = {}) {
   };
 }
 
+export const requireChat = requireFeature('chat');
+export const chatAccessCondition = `(u.role = 'admin' OR u.permissions->'chat' = 'true'::jsonb)`;
+
 export function publicUser(user) {
   return {
     id: user.id, email: user.email, name: user.name,
