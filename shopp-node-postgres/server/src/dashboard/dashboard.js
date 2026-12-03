@@ -23,7 +23,6 @@ const refreshButton = byId('refresh');
 const signOutButton = byId('sign-out');
 let token = null;
 let signedInUserId = null;
-let signedInAlias = null;
 let refreshing = false;
 const usersPath = '/api/v1/admin/users';
 const userPanel = byId('user-management');
@@ -37,6 +36,7 @@ const userRoleLabels = new Map(Array.from(userRole.options, option => [option.va
 const toggleUserStatus = byId('toggle-user-status');
 const editUser = byId('edit-user');
 const deleteUserButton = byId('delete-user');
+const deleteUserHelp = byId('delete-user-help');
 const deleteUserDialog = byId('confirm-delete-user');
 let pendingUserDeletion = null;
 const permissionsField = byId('user-permissions');
@@ -147,8 +147,6 @@ async function closeSession(message) {
   const current = token;
   token = null;
   signedInUserId = null;
-  signedInAlias = null;
-  clearDashboardChat();
   pendingUserDeletion = null;
   if (deleteUserDialog.open) deleteUserDialog.close();
   clearProductReviews();
@@ -202,7 +200,6 @@ login.addEventListener('submit', async event => {
     if (result.user?.role !== 'admin') throw new Error('El panel requiere una cuenta de administrador.');
     token = authorization;
     signedInUserId = result.user.id;
-    signedInAlias = result.user.alias || result.user.name;
     byId('sign-in').hidden = true;
     byId('dashboard').hidden = false;
     signOutButton.hidden = false;
@@ -257,7 +254,11 @@ function renderUserEditor() {
   byId('save-role').disabled = ownAccount;
   toggleUserStatus.disabled = ownAccount;
   toggleUserStatus.textContent = blocked ? 'Desbloquear cuenta' : 'Bloquear cuenta';
-  deleteUserButton.hidden = !canDeleteUser(user);
+  deleteUserButton.disabled = !canDeleteUser(user);
+  deleteUserHelp.hidden = !deleteUserButton.disabled;
+  deleteUserHelp.textContent = user.role === 'admin'
+    ? 'Las cuentas de administrador están protegidas.'
+    : 'Para eliminar una cuenta con correo verificado, bloquéala primero.';
   permissionsField.hidden = user.role === 'admin';
   for (const [key, input] of permissionInputs) {
     input.checked = permissionEnabled(user, key);
@@ -702,111 +703,3 @@ byId('open-store-requests').addEventListener('click', () => {
   void runStoreRequests();
 });
 reloadStoreRequests.addEventListener('click', () => void runStoreRequests());
-
-const dashboardChatPath = '/api/v1/chat';
-const chatPanel = byId('dashboard-chat');
-const chatControls = byId('chat-controls');
-const chatRoom = byId('chat-room');
-const chatHistory = byId('chat-history');
-const chatCompose = byId('chat-compose');
-const chatText = byId('chat-text');
-const reloadChat = byId('reload-chat');
-
-function clearDashboardChat() {
-  chatPanel.hidden = true;
-  chatControls.disabled = true;
-  reloadChat.disabled = false;
-  chatRoom.replaceChildren();
-  chatHistory.replaceChildren();
-  chatCompose.reset();
-  feedback('dashboard-chat-feedback', '');
-}
-
-async function runDashboardChat(action) {
-  if (!token || reloadChat.disabled) return;
-  const authorization = token;
-  reloadChat.disabled = true;
-  chatControls.disabled = true;
-  feedback('dashboard-chat-feedback', '');
-  try {
-    await action(authorization);
-  } catch (error) {
-    if (token !== authorization) return;
-    if (error.status === 401 || error.status === 403) {
-      void closeSession(error.message);
-      return;
-    }
-    feedback('dashboard-chat-feedback', error.message);
-  } finally {
-    if (token === authorization) {
-      reloadChat.disabled = false;
-      chatControls.disabled = !chatRoom.value;
-    }
-  }
-}
-
-async function loadDashboardChatHistory(authorization) {
-  const room = chatRoom.value;
-  chatHistory.replaceChildren();
-  if (!room) return;
-  chatText.maxLength = room === 'youtube' ? 2048 : 280;
-  const params = new URLSearchParams({ room, limit: '100' });
-  const result = await request(dashboardChatPath + '/messages?' + params, { authorization });
-  if (token !== authorization) return;
-  const messages = result.messages.map(message => {
-    const item = document.createElement('li');
-    item.classList.toggle('chat-message-own', message.isOwnMessage === true);
-    const title = document.createElement('strong');
-    title.textContent = message.username;
-    const time = document.createElement('time');
-    time.dateTime = new Date(message.createdAt).toISOString();
-    time.textContent = timestamp.format(new Date(message.createdAt));
-    const text = document.createElement('p');
-    text.textContent = message.isDeletedByUser ? 'Mensaje retirado' : message.text || 'Mensaje con adjuntos';
-    item.append(title, time, text);
-    return item;
-  });
-  if (!messages.length) {
-    const empty = document.createElement('li');
-    empty.textContent = 'Todavía no hay mensajes en esta sala.';
-    messages.push(empty);
-  }
-  chatHistory.replaceChildren(...messages);
-  chatHistory.scrollTop = chatHistory.scrollHeight;
-}
-
-function reloadDashboardChat() {
-  return runDashboardChat(async authorization => {
-    const selected = chatRoom.value;
-    const { rooms } = await request(dashboardChatPath + '/rooms', { authorization });
-    if (token !== authorization) return;
-    chatRoom.replaceChildren(...rooms.map(room => new Option(room.label, room.id)));
-    if (rooms.some(room => room.id === selected)) chatRoom.value = selected;
-    await loadDashboardChatHistory(authorization);
-  });
-}
-
-byId('open-chat').addEventListener('click', () => {
-  chatPanel.hidden = false;
-  chatPanel.scrollIntoView({ block: 'nearest' });
-  void reloadDashboardChat();
-});
-reloadChat.addEventListener('click', () => void reloadDashboardChat());
-chatRoom.addEventListener('change', () => {
-  chatCompose.reset();
-  void runDashboardChat(loadDashboardChatHistory);
-});
-chatCompose.addEventListener('submit', event => {
-  event.preventDefault();
-  const room = chatRoom.value;
-  const text = chatText.value.trim();
-  if (!room || !text) return;
-  void runDashboardChat(async authorization => {
-    await request(dashboardChatPath + '/messages', {
-      method: 'POST', authorization, body: { room, text, username: signedInAlias },
-    });
-    if (token !== authorization) return;
-    chatCompose.reset();
-    await loadDashboardChatHistory(authorization);
-  });
-});
