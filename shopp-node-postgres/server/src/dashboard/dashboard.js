@@ -229,7 +229,7 @@ for (const [key, title] of permissions) {
 }
 
 function permissionEnabled(user, key) {
-  return (user.permissions?.[key] ?? (key === 'classicalMusic')) === true;
+  return (user.permissions?.[key] ?? (key === 'chat' || key === 'classicalMusic')) === true;
 }
 
 function selectedUser() {
@@ -237,7 +237,8 @@ function selectedUser() {
 }
 
 function canDeleteUser(user) {
-  return user && user.id !== signedInUserId && user.role !== 'admin' && user.emailVerified === false;
+  return user && user.id !== signedInUserId && user.role !== 'admin' &&
+    (user.status === 'blocked' || user.emailVerified === false);
 }
 
 function renderUserEditor() {

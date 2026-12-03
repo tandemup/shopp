@@ -43,7 +43,7 @@ const DEFAULT_AUTH_ACCESS_MODE =
   APP_MODE === "development" ? "development" : ACCESS_MODE;
 
 const utilityAccess = {
-  chat: { label: "Chat", permission: "chat" },
+  chat: { label: "Chat", permission: "chat", defaultEnabled: true },
   stores: { label: "Tiendas", permission: "stores" },
   scanner: { label: "Escáner", permission: "scanner" },
   music: { label: "Música", permission: "musicPlaylist" },
