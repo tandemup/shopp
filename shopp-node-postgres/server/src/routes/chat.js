@@ -11,21 +11,24 @@ chatRouter.use(requireAuth);
 const cleanRoom = value => String(value || 'compras').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '-').slice(0, 50) || 'compras';
 const cleanUsername = (value, user) => String(value || user.public_alias || user.name || 'anonymous').trim().slice(0, 40) || 'anonymous';
 const isAdmin = req => req.auth.user.role === 'admin';
-const messageColumns = 'id, user_id, room, username, text, created_at, expires_at, status, details';
+const normalizeEmail = value => String(value ?? '').trim().toLowerCase();
+const messageColumns = 'id, user_id, author_email, room, username, text, created_at, expires_at, status, details';
 const unexpired = "(expires_at IS NULL OR expires_at > NOW())";
 const missingRoom = () => new ChatError('La sala no existe o ya fue eliminada.', 404, 'room_not_found');
 const missingMessage = () => new ChatError('Mensaje no encontrado o sin permiso para modificarlo.', 404, 'not_found');
 const validMessageId = value => /^\d{1,18}$/.test(String(value));
 
 function mapMessage(row, req) {
-  const own = row.user_id === req.auth.user.id;
+  const ownsRecord = row.user_id === req.auth.user.id;
+  const viewerEmail = normalizeEmail(req.auth.user.email);
+  const own = viewerEmail !== '' && normalizeEmail(row.author_email) === viewerEmail;
   const hidden = row.status === 'hidden';
   const admin = isAdmin(req);
   return {
     id: String(row.id), _id: String(row.id), room: row.room, username: row.username, text: row.text,
     userId: row.user_id, createdAt: new Date(row.created_at).getTime(),
     expiresAt: row.expires_at ? new Date(row.expires_at).getTime() : null,
-    canDelete: admin || (own && !hidden), canEditYouTubeAlbum: !hidden && (own || admin),
+    canDelete: admin || (ownsRecord && !hidden), canEditYouTubeAlbum: !hidden && (ownsRecord || admin),
     isOwnMessage: own, isAdminViewer: admin, isDeletedByUser: hidden,
     ...addMediaUrls(row.details, req.auth.sessionId),
     sharedPlaylist: row.shared_playlist,
@@ -134,10 +137,13 @@ async function insertMessage(client, req, { room, text, details = {}, shared = n
   const exists = await client.query('SELECT id FROM chat_rooms WHERE id = $1 FOR SHARE', [room]);
   if (!exists.rowCount) throw missingRoom();
   const { rows: [row] } = await client.query(
-    `INSERT INTO chat_messages (user_id, room, username, text, expires_at, details, shared_playlist)
-     VALUES ($1, $2, $3, $4, CASE WHEN $5 THEN NULL ELSE NOW() + INTERVAL '24 hours' END, $6::jsonb, $7::jsonb)
+    `INSERT INTO chat_messages (user_id, room, username, text, expires_at, details, shared_playlist, author_email)
+     VALUES ($1, $2, $3, $4, CASE WHEN $5 THEN NULL ELSE NOW() + INTERVAL '24 hours' END, $6::jsonb, $7::jsonb, $8)
      RETURNING ${messageColumns}`,
-    [req.auth.user.id, room, cleanUsername(req.body?.username, req.auth.user), text, keep, JSON.stringify(details), shared && JSON.stringify(shared)],
+    [
+      req.auth.user.id, room, cleanUsername(req.body?.username, req.auth.user), text,
+      keep, JSON.stringify(details), shared && JSON.stringify(shared), req.auth.user.email,
+    ],
   );
   await attachMedia(client, req.auth.user.id, row.id, attachments);
   return row;

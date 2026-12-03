@@ -5,8 +5,9 @@ import { config } from '../config.js';
 export function authRateLimit({ limit = 12, windowMs = 15 * 60 * 1000 } = {}) {
   return async (req, res, next) => {
     const address = req.ip || req.socket.remoteAddress || 'unknown';
+    const scope = req.auth?.user?.id ? `account:${req.auth.user.id}` : address;
     const bucketHash = createHmac('sha256', config.challengeSecret || 'shopp-rate-limit')
-      .update(`${address}:${req.path}`).digest('hex');
+      .update(`${scope}:${req.path}`).digest('hex');
     try {
       const { rows } = await pool.query(
         `INSERT INTO api_rate_limit_buckets

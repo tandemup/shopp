@@ -14,6 +14,12 @@ import {
 export const authRouter = Router();
 const genericMessage = 'Si la solicitud puede completarse, recibirás un correo con instrucciones.';
 authRouter.use((_req, res, next) => { res.setHeader('Cache-Control', 'no-store'); next(); });
+authRouter.get('/me', requireAuth, authRateLimit({ limit: 120 }), (req, res) => {
+  res.json({
+    user: accountUser(req.auth.user),
+    expiresAt: new Date(req.auth.claims.exp * 1000),
+  });
+});
 authRouter.use(authRateLimit());
 authRouter.use('/me/avatar', profileAvatarRouter);
 
@@ -240,13 +246,6 @@ authRouter.post('/login', async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
-authRouter.get('/me', requireAuth, (req, res) => {
-  res.set('Cache-Control', 'no-store');
-  res.json({
-    user: accountUser(req.auth.user),
-    expiresAt: new Date(req.auth.claims.exp * 1000),
-  });
-});
 authRouter.patch('/me', requireAuth, async (req, res, next) => {
   const name = typeof req.body?.name === 'string' ? req.body.name.trim() : null;
   const alias = typeof req.body?.alias === 'string' ? req.body.alias.trim() : null;
