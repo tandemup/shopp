@@ -7,6 +7,8 @@ const MAX_BYTES = 10 * 1024 * 1024;
 const MAX_LRC_BYTES = 512 * 1024;
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const mimeTypes = new Set(['image/jpeg', 'application/zip', 'application/json', 'text/plain']);
+import { chatAccessCondition } from '../middleware/auth.js';
+
 const prefix = '/api/v1/chat/media';
 
 export class ChatError extends Error {
@@ -47,7 +49,7 @@ function verifyGrant(scope, value) {
 
 const activeSession = `FROM auth_sessions s JOIN app_users u ON u.id = s.user_id
   WHERE s.id = $1 AND s.revoked_at IS NULL AND s.expires_at > NOW()
-    AND u.status <> 'blocked'`;
+    AND u.status <> 'blocked' AND ${chatAccessCondition}`;
 const unavailable = () => new ChatError('Adjunto no disponible.', 404, 'attachment_not_found');
 
 export function createUploadPath(sessionId) {

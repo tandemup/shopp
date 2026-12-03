@@ -1,12 +1,12 @@
 import { Router } from 'express';
 import { pool } from '../db.js';
-import { requireAdmin, requireAuth } from '../middleware/auth.js';
+import { requireAdmin, requireAuth, requireChat } from '../middleware/auth.js';
 import { publishChatEvent } from '../realtime.js';
 import { addMediaUrls, attachMedia, attachment, ChatError, chatErrorHandler, createUploadPath } from './chatMedia.js';
 import { chatPlaylist, refreshNewsDates, sharedPlaylist } from './chatContent.js';
 
 export const chatRouter = Router();
-chatRouter.use(requireAuth);
+chatRouter.use(requireAuth, requireChat);
 
 const cleanRoom = value => String(value || 'compras').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '-').slice(0, 50) || 'compras';
 const cleanUsername = (value, user) => String(value || user.public_alias || user.name || 'anonymous').trim().slice(0, 40) || 'anonymous';

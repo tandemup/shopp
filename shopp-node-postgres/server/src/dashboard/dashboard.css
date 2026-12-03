@@ -63,6 +63,9 @@ main {
 .button-primary:hover { background: var(--accent-dark); }
 .button-secondary { background: var(--surface); color: var(--accent-dark); border: 1px solid var(--border); }
 .button-secondary:hover { background: #eef7f4; }
+.button-danger { background: var(--surface); color: #a32129; border: 1px solid #a32129; }
+.button-danger:hover { background: #fff1f2; }
+#confirm-delete-user { max-width: min(28rem, calc(100vw - 2rem)); overflow-wrap: anywhere; }
 .button:disabled { opacity: .65; cursor: wait; }
 
 .login-card, .panel, .metric {
@@ -171,3 +174,12 @@ main {
 .store-coordinates { display: flex; flex-wrap: wrap; gap: .75rem; margin-top: .75rem; }
 .store-coordinates label { display: grid; gap: .25rem; }
 .store-coordinates input { max-width: 100%; padding: .45rem; font: inherit; border: 1px solid var(--border); border-radius: .4rem; }
+
+.chat-history { display: grid; gap: .5rem; max-height: 22rem; overflow: auto; padding: 0; list-style: none; }
+.chat-history li { justify-self: start; max-width: 90%; padding: .65rem .8rem; border: 1px solid var(--border); border-radius: .65rem; }
+.chat-history li.chat-message-own { justify-self: end; background: #eef7f4; }
+.chat-history time { margin-inline-start: .5rem; font-size: .85rem; }
+.chat-history p { margin: .25rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+#chat-compose { display: grid; gap: .5rem; }
+#chat-text { width: 100%; font: inherit; resize: vertical; }
+#chat-compose button { justify-self: start; }

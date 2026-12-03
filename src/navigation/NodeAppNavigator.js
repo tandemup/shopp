@@ -43,6 +43,7 @@ const DEFAULT_AUTH_ACCESS_MODE =
   APP_MODE === "development" ? "development" : ACCESS_MODE;
 
 const utilityAccess = {
+  chat: { label: "Chat", permission: "chat" },
   stores: { label: "Tiendas", permission: "stores" },
   scanner: { label: "Escáner", permission: "scanner" },
   music: { label: "Música", permission: "musicPlaylist" },
@@ -342,7 +343,7 @@ export default function NodeAppNavigator() {
         />
       );
     }
-    if (activeScreen === "chat")
+    if (activeScreen === "chat" && canAccessUtility(user, utilityAccess.chat))
       return withTabs(
         <NodeChatScreen
           user={user}

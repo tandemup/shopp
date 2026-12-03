@@ -3,6 +3,7 @@ import { URL } from 'node:url';
 import { pool } from './db.js';
 import { digestToken } from './security.js';
 import { config } from './config.js';
+import { chatAccessCondition } from './middleware/auth.js';
 
 const HEARTBEAT_MS = 30_000;
 const MAX_PAYLOAD = 8 * 1024;
@@ -18,14 +19,30 @@ export async function publishChatEvent(room, event) {
   }
 }
 
+async function activeChatSessions(sockets) {
+  const sessionIds = sockets.map((ws) => ws.sessionId);
+  const { rows } = await pool.query(
+    `SELECT s.id FROM auth_sessions s JOIN app_users u ON u.id = s.user_id
+     WHERE s.id = ANY($1::bigint[]) AND s.revoked_at IS NULL AND s.expires_at > NOW()
+       AND u.status <> 'blocked' AND ${chatAccessCondition}`,
+    [sessionIds],
+  );
+  return new Set(rows.map((row) => String(row.id)));
+}
+
 export async function attachRealtime(server) {
   const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_PAYLOAD, perMessageDeflate: false });
   let closing = false;
   const realtimeApi = {
-    publishChatEvent(room, event) {
+    async publishChatEvent(room, event) {
+      const subscribers = [...wss.clients].filter(ws => ws.readyState === WebSocket.OPEN && ws.rooms.has(room));
+      if (!subscribers.length) return;
+      const valid = await activeChatSessions(subscribers);
       const payload = JSON.stringify(event);
-      for (const ws of wss.clients) {
-        if (ws.readyState === WebSocket.OPEN && ws.rooms?.has(room)) ws.send(payload);
+      for (const ws of subscribers) {
+        if (ws.readyState !== WebSocket.OPEN) continue;
+        if (!valid.has(String(ws.sessionId))) ws.terminate();
+        else if (ws.rooms.has(room)) ws.send(payload);
       }
     },
   };
@@ -58,7 +75,11 @@ export async function attachRealtime(server) {
         return;
       }
     }
-    realtimeApi.publishChatEvent(event.room, event);
+    try {
+      await realtimeApi.publishChatEvent(event.room, event);
+    } catch (error) {
+      console.error('No se pudo enviar el aviso de chat:', error.message);
+    }
   };
 
   const connectListener = async () => {
@@ -119,7 +140,7 @@ export async function attachRealtime(server) {
          USING auth_sessions s, app_users u
          WHERE t.token_hash = $1 AND t.session_id = s.id AND s.user_id = u.id
            AND t.expires_at > NOW() AND s.revoked_at IS NULL AND s.expires_at > NOW()
-           AND u.status <> 'blocked'
+           AND u.status <> 'blocked' AND ${chatAccessCondition}
          RETURNING s.id AS session_id, u.id, u.email, u.name, u.role`,
         [digestToken(ticket)],
       );
@@ -162,14 +183,7 @@ export async function attachRealtime(server) {
     const sockets = [...wss.clients].filter((ws) => ws.readyState === WebSocket.OPEN);
     if (!sockets.length) return;
     try {
-      const sessionIds = sockets.map((ws) => ws.sessionId);
-      const { rows } = await pool.query(
-        `SELECT s.id FROM auth_sessions s JOIN app_users u ON u.id = s.user_id
-         WHERE s.id = ANY($1::bigint[]) AND s.revoked_at IS NULL AND s.expires_at > NOW()
-           AND u.status <> 'blocked'`,
-        [sessionIds],
-      );
-      const valid = new Set(rows.map((row) => String(row.id)));
+      const valid = await activeChatSessions(sockets);
       for (const ws of sockets) {
         if (!valid.has(String(ws.sessionId)) || !ws.isAlive) { ws.terminate(); continue; }
         ws.isAlive = false;

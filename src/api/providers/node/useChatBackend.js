@@ -105,7 +105,9 @@ function useChatResource(key, load, reportError) {
       reportError?.(null);
       setSnapshot({ key, accessToken, result });
     }).catch(error => {
-      if (!controller.signal.aborted) reportError?.(error.message);
+      if (controller.signal.aborted) return;
+      if (error?.status === 403) setSnapshot(null);
+      reportError?.(error.message);
     });
     return () => controller.abort();
   }, [key, load, reportError, accessToken, revision, runWithSession]);
