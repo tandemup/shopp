@@ -3532,10 +3532,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: 11,
     paddingVertical: 8,
     borderWidth: 1,
-    borderColor: "#e5e7eb",
-    backgroundColor: "#fff",
+    borderColor: "#bfdbfe",
+    backgroundColor: "#dbeafe",
   },
-  bubbleMine: { backgroundColor: "#dbeafe", borderColor: "#bfdbfe" },
+  bubbleMine: { backgroundColor: "#fff", borderColor: "#e5e7eb" },
   bubbleYouTube: {
     paddingHorizontal: 0,
     paddingVertical: 0,
