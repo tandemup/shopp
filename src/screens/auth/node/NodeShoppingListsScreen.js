@@ -1,10 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Animated,
   FlatList,
   Keyboard,
   Linking,
   Modal,
+  PanResponder,
   Platform,
   Pressable,
   SafeAreaView,
@@ -33,9 +35,22 @@ import { nodeStoresApi } from "@/src/api/providers/node/stores";
 import { nodeStoreOffersApi } from "@/src/api/providers/node/storeOffers";
 import { DEFAULT_CURRENCY } from "@/src/constants/currency";
 import { PRODUCT_CATEGORIES } from "@/src/constants/categories";
+import { buildSearchEngineUrl } from "@/src/constants/searchEngines";
+import { openExternalUrl } from "@/src/utils/openExternalUrl";
 import { buildPurchaseHistoryFromArchivedLists } from "@/src/utils/buildPurchaseHistoryFromArchivedLists";
 import { findBestCategoryMatch } from "@/src/utils/categoryMatcher";
 import { normalizeBarcode, isSupportedRetailBarcode } from "@/src/utils/barcodeNormalization";
+
+function getPurchasedItems(list) {
+  return (list?.items || []).filter((item) => item?.checked === true);
+}
+
+function getItemSubtotal(item) {
+  const quantity = Number(item.quantity ?? item.priceInfo?.qty ?? 1);
+  const unitPrice = Number(item.unitPrice ?? item.priceInfo?.unitPrice ?? 0);
+  const total = Number(item.priceInfo?.total ?? item.total ?? quantity * unitPrice);
+  return Number.isFinite(total) ? total : 0;
+}
 
 function explain(error) {
   return error?.message || "No se pudo completar la operación con el servidor.";
@@ -70,6 +85,79 @@ function ActionButton({ icon, label, onPress, danger = false }) {
   );
 }
 
+const PRODUCT_ACTION_WIDTH = 72;
+const PRODUCT_ACTIONS_WIDTH = PRODUCT_ACTION_WIDTH * 2;
+
+function SwipeableProductRow({ children, editable, expanded, onExpandedChange, onEdit, onDelete }) {
+  const offset = useRef(new Animated.Value(0)).current;
+  const restingOffset = editable && expanded ? -PRODUCT_ACTIONS_WIDTH : 0;
+  const settle = useCallback((target) => {
+    Animated.timing(offset, {
+      toValue: target,
+      duration: 160,
+      useNativeDriver: Platform.OS !== "web",
+    }).start();
+  }, [offset]);
+
+  useEffect(() => {
+    settle(restingOffset);
+  }, [restingOffset, settle]);
+
+  const swipe = useMemo(() => PanResponder.create({
+    onMoveShouldSetPanResponderCapture: (_, { dx, dy, numberActiveTouches }) =>
+      editable && numberActiveTouches === 1 && Math.abs(dx) > 12 &&
+      Math.abs(dx) > 1.5 * Math.abs(dy) && (expanded ? dx > 0 : dx < 0),
+    onPanResponderMove: (_, { dx }) => {
+      offset.setValue(Math.min(0, Math.max(-PRODUCT_ACTIONS_WIDTH, restingOffset + dx)));
+    },
+    onPanResponderRelease: (_, { dx, dy }) => {
+      const next = Math.abs(dx) >= 36 && Math.abs(dx) > Math.abs(dy) ? dx < 0 : expanded;
+      if (next === expanded) settle(restingOffset);
+      else onExpandedChange(next);
+    },
+    onPanResponderTerminate: () => settle(restingOffset),
+  }), [editable, expanded, offset, onExpandedChange, restingOffset, settle]);
+
+  return (
+    <View {...swipe.panHandlers} style={[styles.productSwipeFrame, editable && styles.swipeProductRow]}>
+      {editable ? (
+        <View
+          style={styles.productActions}
+          pointerEvents={expanded ? "auto" : "none"}
+          accessibilityElementsHidden={!expanded}
+          importantForAccessibility={expanded ? "auto" : "no-hide-descendants"}
+        >
+          <Pressable
+            accessibilityRole="button"
+            disabled={!expanded}
+            onPress={() => {
+              onExpandedChange(false);
+              onEdit();
+            }}
+            style={[styles.productSwipeAction, styles.productSwipeEdit]}
+          >
+            <Text style={styles.productSwipeActionText}>Editar</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            disabled={!expanded}
+            onPress={() => {
+              onExpandedChange(false);
+              onDelete();
+            }}
+            style={[styles.productSwipeAction, styles.productSwipeDelete]}
+          >
+            <Text style={styles.productSwipeActionText}>Borrar</Text>
+          </Pressable>
+        </View>
+      ) : null}
+      <Animated.View style={[styles.itemRow, styles.productSwipeContent, { transform: [{ translateX: offset }] }]}>
+        {children}
+      </Animated.View>
+    </View>
+  );
+}
+
 export const openNodeDashboard = async (user) => {
     if (user?.role !== "admin") return;
 
@@ -100,6 +188,8 @@ export default function NodeShoppingListsScreen({ section = "shopping", storePag
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [selectedId, setSelectedId] = useState(null);
+  const [expandedProduct, setExpandedProduct] = useState(null);
+  useEffect(() => setExpandedProduct(null), [selectedId]);
   const [showArchived, setShowArchived] = useState(false);
   const [newListName, setNewListName] = useState("");
   const [itemEditorVisible, setItemEditorVisible] = useState(false);
@@ -197,6 +287,8 @@ export default function NodeShoppingListsScreen({ section = "shopping", storePag
   const archivedLists = useMemo(() => lists.filter((list) => list.archived === true), [lists]);
   const visibleLists = showArchived ? archivedLists : activeLists;
   const selectedList = lists.find((list) => list.id === selectedId) || null;
+  const purchasedItems = getPurchasedItems(selectedList);
+  const detailItems = selectedList?.archived ? purchasedItems : selectedList?.items || [];
   const storeOffers = selectedList?.storeId ? offers.filter((offer) => {
     if (offer.storeId !== selectedList.storeId) return false;
     const now = Date.now();
@@ -205,7 +297,7 @@ export default function NodeShoppingListsScreen({ section = "shopping", storePag
   const purchaseHistory = useMemo(() => buildPurchaseHistoryFromArchivedLists(
     archivedLists.map((list) => ({
       ...list,
-      items: (list.items || []).filter((item) => item?.checked === true),
+      items: getPurchasedItems(list),
     })),
   ), [archivedLists]);
 
@@ -274,6 +366,24 @@ export default function NodeShoppingListsScreen({ section = "shopping", storePag
     }));
     Keyboard.dismiss();
     setProductSearchResults([]);
+  };
+
+  const searchItemBarcode = async () => {
+    if (busy || !itemDraft.barcode.trim()) return;
+    const barcode = normalizeBarcode(itemDraft.barcode);
+    if (!isSupportedRetailBarcode(barcode)) {
+      setScanHint("Introduce un código de barras válido.");
+      return;
+    }
+
+    setScanHint("");
+    const query = `Identifica el producto con código de barras "${barcode}". Indica su nombre, marca y formato si puedes confirmarlos.`;
+    const result = await openExternalUrl(buildSearchEngineUrl("google_ai", query));
+    if (!result.ok) {
+      setScanHint(result.reason === "popup-blocked"
+        ? "Permite las ventanas emergentes para abrir Google Modo IA."
+        : "No se pudo abrir Google Modo IA.");
+    }
   };
 
   const openItemScanner = () => {
@@ -440,7 +550,7 @@ export default function NodeShoppingListsScreen({ section = "shopping", storePag
       if (editingItemId) {
         await nodeShoppingListsApi.updateItem(accessToken, selectedList.id, editingItemId, patch);
       } else {
-        await nodeShoppingListsApi.addItem(accessToken, selectedList.id, { ...patch, checked: false });
+        await nodeShoppingListsApi.addItem(accessToken, selectedList.id, { ...patch, checked: true });
       }
       if (/^\d{8,14}$/.test(patch.barcode)) {
         await nodeProductReviewsApi.submit(accessToken, {
@@ -457,7 +567,12 @@ export default function NodeShoppingListsScreen({ section = "shopping", storePag
 
   const toggleItem = (item) => run(() => nodeShoppingListsApi.updateItem(accessToken, selectedList.id, item.id, { checked: !item.checked }));
   const deleteItem = (item) => confirmDeletion("Eliminar producto", `¿Quieres quitar «${item.name}» de la lista?`, () => run(() => nodeShoppingListsApi.removeItem(accessToken, selectedList.id, item.id)));
-  const archiveList = (list) => run(() => nodeShoppingListsApi.update(accessToken, list.id, { archived: true, archivedAt: Date.now() }));
+  const archiveList = (list) => safeConfirm(
+    "Archivar lista",
+    `¿Quieres archivar «${list.name}»? Solo los productos marcados se incluirán en el historial de compras.`,
+    () => run(() => nodeShoppingListsApi.update(accessToken, list.id, { archived: true, archivedAt: Date.now() })),
+    { confirmText: "Archivar" },
+  );
   const restoreList = (list) => run(() => nodeShoppingListsApi.update(accessToken, list.id, { archived: false, archivedAt: null }));
   const chooseStore = async (store) => {
     if (!selectedList) return;
@@ -513,7 +628,7 @@ export default function NodeShoppingListsScreen({ section = "shopping", storePag
       quantity: 1,
       unit: "u",
       unitPrice: 0,
-      checked: false,
+      checked: true,
       priceInfo: { currency, qty: 1, unit: "u", unitPrice: 0, subtotal: 0, total: 0, promo: "offer", promoLabel: offer.offerText, summary: offer.offerText, valid: true },
     }));
     if (saved) setOffersVisible(false);
@@ -551,7 +666,7 @@ export default function NodeShoppingListsScreen({ section = "shopping", storePag
       <View style={styles.listIcon}><Ionicons name={item.archived ? "archive-outline" : "basket-outline"} size={22} color="#2563eb" /></View>
       <View style={styles.listCopy}>
         <Text style={styles.listName} numberOfLines={1}>{item.name}</Text>
-        <Text style={styles.listMeta}>{item.items?.length || 0} productos · {typeof item.currency === "string" ? item.currency : item.currency?.code || DEFAULT_CURRENCY.code}</Text>
+        <Text style={styles.listMeta}>{(item.archived ? getPurchasedItems(item) : item.items || []).length} productos · {typeof item.currency === "string" ? item.currency : item.currency?.code || DEFAULT_CURRENCY.code}</Text>
       </View>
       <Ionicons name="chevron-forward" size={18} color="#94a3b8" />
     </Pressable>
@@ -661,7 +776,7 @@ export default function NodeShoppingListsScreen({ section = "shopping", storePag
         {selectedList ? (
           <View style={styles.detailCard}>
             <View style={styles.detailHeader}>
-              <View style={{ flex: 1 }}><Text style={styles.detailTitle}>{selectedList.name}</Text><Text style={styles.detailMeta}>{selectedList.items?.filter((item) => item.checked).length || 0} de {selectedList.items?.length || 0} productos marcados</Text></View>
+              <View style={{ flex: 1 }}><Text style={styles.detailTitle}>{selectedList.name}</Text><Text style={styles.detailMeta}>{selectedList.archived ? `${purchasedItems.length} productos comprados` : `${purchasedItems.length} de ${detailItems.length} productos marcados`}</Text></View>
               <Pressable accessibilityRole="button" onPress={() => setSelectedId(null)} style={styles.closeButton}><Ionicons name="close" size={20} color="#64748b" /></Pressable>
             </View>
             {canUseStores ? <View style={styles.storeSection}>
@@ -671,21 +786,38 @@ export default function NodeShoppingListsScreen({ section = "shopping", storePag
             {offerSubmitted ? <View style={styles.offerSubmitted}><Ionicons name="checkmark-circle-outline" size={19} color="#15803d" /><Text style={styles.offerSubmittedText}>Solicitud de oferta enviada; queda pendiente de revisión.</Text><Pressable onPress={() => setOfferSubmitted(false)}><Ionicons name="close" size={18} color="#64748b" /></Pressable></View> : null}
             {!selectedList.archived ? <Pressable accessibilityRole="button" onPress={() => openItemEditor()} style={styles.addProductButton}><Ionicons name="add-circle-outline" size={20} color="#2563eb" /><Text style={styles.addProductText}>Añadir producto</Text></Pressable> : null}
             {(() => {
-              const selectedTotal = (selectedList.items || []).filter((item) => item.checked).reduce((sum, item) => {
-                const total = Number(item.priceInfo?.total ?? item.total ?? (Number(item.unitPrice ?? item.priceInfo?.unitPrice ?? 0) * Number(item.quantity ?? item.priceInfo?.qty ?? 1)));
-                return sum + (Number.isFinite(total) ? total : 0);
-              }, 0);
+              const selectedTotal = purchasedItems.reduce((sum, item) => sum + getItemSubtotal(item), 0);
               const currency = typeof selectedList.currency === "string" ? selectedList.currency : selectedList.currency?.code || DEFAULT_CURRENCY.code;
-              return <View style={styles.subtotalRow}><Text style={styles.subtotalLabel}>Subtotal marcado</Text><Text style={styles.subtotalValue}>{formatMoney(selectedTotal, currency)}</Text></View>;
+              return <View style={styles.subtotalRow}><Text style={styles.subtotalLabel}>{selectedList.archived ? "Total de la compra" : "Total a pagar"}</Text><Text style={styles.subtotalValue}>{formatMoney(selectedTotal, currency)}</Text></View>;
             })()}
-            {selectedList.items?.length ? selectedList.items.map((item) => (
-              <View key={item.id} style={styles.itemRow}>
-                {!selectedList.archived ? <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: !!item.checked }} onPress={() => toggleItem(item)} style={[styles.checkbox, item.checked && styles.checkboxChecked]}>{item.checked ? <Ionicons name="checkmark" size={15} color="#fff" /> : null}</Pressable> : null}
-                <Pressable disabled={!!selectedList.archived} onPress={() => openItemEditor(item)} style={styles.itemCopy}><Text style={[styles.itemName, item.checked && styles.itemChecked]}>{item.name}</Text><Text style={styles.itemMeta}>{Number(item.quantity ?? item.priceInfo?.qty ?? 1)} {item.unit || item.priceInfo?.unit || "u"} · {formatMoney(Number(item.unitPrice ?? item.priceInfo?.unitPrice ?? 0), typeof selectedList.currency === "string" ? selectedList.currency : selectedList.currency?.code || DEFAULT_CURRENCY.code)}{item.categoryName ? ` · ${item.categoryName}` : ""}</Text></Pressable>
-                {!selectedList.archived ? <Pressable accessibilityRole="button" onPress={() => openItemEditor(item)} style={styles.deleteItem}><Ionicons name="create-outline" size={18} color="#64748b" /></Pressable> : null}
-                {!selectedList.archived ? <Pressable accessibilityRole="button" onPress={() => deleteItem(item)} style={styles.deleteItem}><Ionicons name="trash-outline" size={18} color="#94a3b8" /></Pressable> : null}
-              </View>
-            )) : <Text style={styles.noItems}>Esta lista todavía no tiene productos.</Text>}
+            {detailItems.length ? detailItems.map((item) => {
+              const unit = item.unit || item.priceInfo?.unit || "u";
+              const currency = typeof selectedList.currency === "string" ? selectedList.currency : selectedList.currency?.code || DEFAULT_CURRENCY.code;
+              const unitPrice = formatMoney(Number(item.unitPrice ?? item.priceInfo?.unitPrice ?? 0), currency);
+              return (
+                <SwipeableProductRow
+                  key={item.id}
+                  editable={!selectedList.archived}
+                  expanded={expandedProduct === item.id}
+                  onExpandedChange={(expanded) => setExpandedProduct(expanded ? item.id : null)}
+                  onEdit={() => openItemEditor(item)}
+                  onDelete={() => deleteItem(item)}
+                >
+                  {!selectedList.archived ? <Pressable accessibilityRole="checkbox" accessibilityLabel={`${item.name}, disponible para comprar`} accessibilityState={{ checked: item.checked === true, disabled: busy }} disabled={busy} onPress={() => toggleItem(item)} style={[styles.checkbox, item.checked === true && styles.checkboxChecked]}>{item.checked === true ? <Ionicons name="checkmark" size={15} color="#fff" /> : null}</Pressable> : null}
+                  <Pressable disabled={!!selectedList.archived} onPress={() => openItemEditor(item)} style={styles.itemCopy}>
+                    <Text style={[styles.itemName, item.checked !== true && styles.itemUnavailable]}>{item.name}</Text>
+                    <View style={styles.itemPriceRow}>
+                      <Text style={[styles.itemMeta, styles.itemPriceDetails]}>
+                        {Number(item.quantity ?? item.priceInfo?.qty ?? 1)} {unit} · {unitPrice}/{unit}{item.categoryName ? ` · ${item.categoryName}` : ""}
+                      </Text>
+                      {item.checked === true ? (
+                        <Text style={styles.itemSubtotal}>→ {formatMoney(getItemSubtotal(item), currency)}</Text>
+                      ) : null}
+                    </View>
+                  </Pressable>
+                </SwipeableProductRow>
+              );
+            }) : <Text style={styles.noItems}>{selectedList.archived ? "Esta compra no tiene productos marcados." : "Esta lista todavía no tiene productos."}</Text>}
             <View style={styles.detailActions}>
               <ActionButton icon="create-outline" label="Renombrar" onPress={() => openRename(selectedList)} />
               {selectedList.archived ? <ActionButton icon="refresh-outline" label="Restaurar" onPress={() => restoreList(selectedList)} /> : <ActionButton icon="archive-outline" label="Archivar" onPress={() => archiveList(selectedList)} />}
@@ -700,7 +832,7 @@ export default function NodeShoppingListsScreen({ section = "shopping", storePag
       </ScrollView>
 
       <Modal visible={createVisible} transparent animationType="fade" onRequestClose={() => { setCreateVisible(false); setNewListName(""); setEditingListId(null); }}>
-        <View style={styles.modalBackdrop}><View style={styles.modalCard}><Text style={styles.modalTitle}>{editingListId ? "Cambiar nombre" : "Crear lista"}</Text><Text style={styles.modalSubtitle}>{editingListId ? "Actualiza el nombre de la lista." : "Elige un nombre para tu lista de compra."}</Text><TextInput autoFocus value={newListName} onChangeText={setNewListName} placeholder="Por ejemplo, Compra semanal" placeholderTextColor="#94a3b8" style={styles.modalInput} returnKeyType="done" onSubmitEditing={createList} /><View style={styles.modalActions}><Pressable onPress={() => { setCreateVisible(false); setNewListName(""); setEditingListId(null); }} style={styles.cancelButton}><Text style={styles.cancelText}>Cancelar</Text></Pressable><Pressable disabled={!newListName.trim() || busy} onPress={createList} style={[styles.createButton, (!newListName.trim() || busy) && styles.disabled]}><Text style={styles.createText}>{editingListId ? "Guardar" : "Crear"}</Text></Pressable></View></View></View>
+        <View style={styles.modalBackdrop}><View style={[styles.modalCard, styles.squareCorners]}><Text style={styles.modalTitle}>{editingListId ? "Cambiar nombre" : "Crear lista"}</Text><Text style={styles.modalSubtitle}>{editingListId ? "Actualiza el nombre de la lista." : "Elige un nombre para tu lista de compra."}</Text><TextInput autoFocus value={newListName} onChangeText={setNewListName} placeholder="Por ejemplo, Compra semanal" placeholderTextColor="#94a3b8" style={[styles.modalInput, styles.squareCorners]} returnKeyType="done" onSubmitEditing={createList} /><View style={styles.modalActions}><Pressable onPress={() => { setCreateVisible(false); setNewListName(""); setEditingListId(null); }} style={styles.cancelButton}><Text style={styles.cancelText}>Cancelar</Text></Pressable><Pressable disabled={!newListName.trim() || busy} onPress={createList} style={[styles.createButton, styles.squareCorners, (!newListName.trim() || busy) && styles.disabled]}><Text style={styles.createText}>{editingListId ? "Guardar" : "Crear"}</Text></Pressable></View></View></View>
       </Modal>
       <Modal visible={itemEditorVisible} transparent animationType="fade" onRequestClose={itemScannerVisible ? closeItemScanner : () => setItemEditorVisible(false)}>
         {itemScannerVisible ? (
@@ -717,31 +849,58 @@ export default function NodeShoppingListsScreen({ section = "shopping", storePag
             />
           </SafeAreaView>
         ) : null}
-        <View style={[styles.modalBackdrop, itemScannerVisible && styles.hiddenItemEditor]}><View style={styles.modalCard}><Text style={styles.modalTitle}>{editingItemId ? "Editar producto" : "Añadir producto"}</Text><Text style={styles.modalSubtitle}>Guarda cantidades, precios y código de barras en la lista.</Text>
-          <TextInput autoFocus value={itemDraft.name} onChangeText={(value) => setItemDraft((draft) => ({ ...draft, name: value }))} placeholder="Busca o escribe el producto" placeholderTextColor="#94a3b8" style={styles.modalInput} />
+        <View style={[styles.modalBackdrop, itemScannerVisible && styles.hiddenItemEditor]}><View style={[styles.modalCard, styles.squareCorners]}><Text style={styles.modalTitle}>{editingItemId ? "Editar producto" : "Añadir producto"}</Text><Text style={styles.modalSubtitle}>Guarda cantidades, precios y código de barras en la lista.</Text>
+          <TextInput autoFocus value={itemDraft.name} onChangeText={(value) => setItemDraft((draft) => ({ ...draft, name: value }))} placeholder="Busca o escribe el producto" placeholderTextColor="#94a3b8" style={[styles.modalInput, styles.squareCorners]} />
           {productSearchLoading ? <ActivityIndicator style={styles.searchSpinner} size="small" color="#2563eb" /> : null}
           {productSearchError ? <Text style={styles.searchError}>No se pudo consultar el catálogo; puedes escribir el producto manualmente.</Text> : null}
-          {productSearchResults.length ? <View style={styles.suggestions}><Text style={styles.suggestionsTitle}>Coincidencias del catálogo</Text>{productSearchResults.map((product) => <Pressable key={product.barcode} onPress={() => chooseCatalogProduct(product)} style={styles.suggestionRow}><Ionicons name="pricetag-outline" size={17} color="#2563eb" /><View style={styles.suggestionCopy}><Text style={styles.suggestionName} numberOfLines={1}>{product.name}</Text><Text style={styles.suggestionMeta}>{product.brand ? `${product.brand} · ` : ""}{product.category || "Producto"}{product.barcode ? ` · ${product.barcode}` : ""}</Text></View></Pressable>)}</View> : null}
-          <View style={styles.formRow}><View style={styles.formField}><Text style={styles.fieldLabel}>Cantidad</Text><TextInput value={itemDraft.quantity} onChangeText={(value) => setItemDraft((draft) => ({ ...draft, quantity: value }))} keyboardType="decimal-pad" style={styles.modalInput} /></View><View style={styles.formField}><Text style={styles.fieldLabel}>Unidad</Text><TextInput value={itemDraft.unit} onChangeText={(value) => setItemDraft((draft) => ({ ...draft, unit: value }))} placeholder="u, kg, l…" style={styles.modalInput} /></View></View>
-          <Text style={styles.fieldLabel}>Precio por unidad (€)</Text><TextInput value={itemDraft.unitPrice} onChangeText={(value) => setItemDraft((draft) => ({ ...draft, unitPrice: value }))} keyboardType="decimal-pad" style={styles.modalInput} />
+          {productSearchResults.length ? <View style={[styles.suggestions, styles.squareCorners]}><Text style={styles.suggestionsTitle}>Coincidencias del catálogo</Text>{productSearchResults.map((product) => <Pressable key={product.barcode} onPress={() => chooseCatalogProduct(product)} style={styles.suggestionRow}><Ionicons name="pricetag-outline" size={17} color="#2563eb" /><View style={styles.suggestionCopy}><Text style={styles.suggestionName} numberOfLines={1}>{product.name}</Text><Text style={styles.suggestionMeta}>{product.brand ? `${product.brand} · ` : ""}{product.category || "Producto"}{product.barcode ? ` · ${product.barcode}` : ""}</Text></View></Pressable>)}</View> : null}
+          <View style={styles.formRow}><View style={styles.formField}><Text style={styles.fieldLabel}>Cantidad</Text><TextInput value={itemDraft.quantity} onChangeText={(value) => setItemDraft((draft) => ({ ...draft, quantity: value }))} keyboardType="decimal-pad" style={[styles.modalInput, styles.squareCorners]} /></View><View style={styles.formField}><Text style={styles.fieldLabel}>Unidad</Text><TextInput value={itemDraft.unit} onChangeText={(value) => setItemDraft((draft) => ({ ...draft, unit: value }))} placeholder="u, kg, l…" style={[styles.modalInput, styles.squareCorners]} /></View></View>
+          <Text style={styles.fieldLabel}>Precio por unidad (€)</Text><TextInput value={itemDraft.unitPrice} onChangeText={(value) => setItemDraft((draft) => ({ ...draft, unitPrice: value }))} keyboardType="decimal-pad" style={[styles.modalInput, styles.squareCorners]} />
           <Text style={styles.fieldLabel}>Código de barras (opcional)</Text>
-          <View style={styles.barcodeRow}>
-            <TextInput value={itemDraft.barcode} onChangeText={(value) => setItemDraft((draft) => ({ ...draft, barcode: value }))} keyboardType="numeric" style={[styles.modalInput, styles.barcodeInput]} />
-            <Pressable accessibilityRole="button" accessibilityLabel="Leer código de barras" disabled={busy} onPress={openItemScanner} style={[styles.scanButton, busy && styles.disabled]}>
-              <Ionicons name="barcode-outline" size={20} color="#fff" />
-              <Text style={styles.scanButtonText}>Escanear</Text>
-            </Pressable>
+          <View style={styles.barcodeField}>
+            <TextInput
+              accessibilityLabel="Código de barras"
+              value={itemDraft.barcode}
+              onChangeText={(value) => {
+                setScanHint("");
+                setItemDraft((draft) => ({ ...draft, barcode: value }));
+              }}
+              keyboardType="numeric"
+              returnKeyType="search"
+              onSubmitEditing={searchItemBarcode}
+              style={[styles.modalInput, styles.squareCorners, styles.barcodeInput]}
+            />
+            <View style={styles.barcodeActions}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Escanear código de barras"
+                disabled={busy}
+                onPress={openItemScanner}
+                style={[styles.barcodeAction, (busy) && styles.disabled]}
+              >
+                <Ionicons name="barcode-outline" size={20} color="#2563eb" />
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Buscar código de barras en Google Modo IA"
+                disabled={busy || !itemDraft.barcode.trim()}
+                onPress={searchItemBarcode}
+                style={styles.barcodeAction}
+              >
+                <Ionicons name="search-outline" size={20} color={itemDraft.barcode.trim() ? "#2563eb" : "#64748b"} />
+              </Pressable>
+            </View>
           </View>
           {scanHint ? <Text style={styles.scanHint}>{scanHint}</Text> : null}
-          <Text style={styles.fieldLabel}>Categoría (opcional)</Text><TextInput value={itemDraft.categoryName} onChangeText={(value) => setItemDraft((draft) => ({ ...draft, categoryName: value }))} style={styles.modalInput} />
+          <Text style={styles.fieldLabel}>Categoría (opcional)</Text><TextInput value={itemDraft.categoryName} onChangeText={(value) => setItemDraft((draft) => ({ ...draft, categoryName: value }))} style={[styles.modalInput, styles.squareCorners]} />
           <Text style={styles.formTotal}>Total estimado: {formatMoney(parseAmount(itemDraft.quantity, 1) * parseAmount(itemDraft.unitPrice, 0), typeof selectedList?.currency === "string" ? selectedList.currency : selectedList?.currency?.code || DEFAULT_CURRENCY.code)}</Text>
-          <View style={styles.modalActions}><Pressable onPress={() => { setItemEditorVisible(false); setEditingItemId(null); }} style={styles.cancelButton}><Text style={styles.cancelText}>Cancelar</Text></Pressable><Pressable disabled={!itemDraft.name.trim() || parseAmount(itemDraft.quantity, 0) <= 0 || parseAmount(itemDraft.unitPrice, -1) < 0 || busy} onPress={saveItem} style={[styles.createButton, (!itemDraft.name.trim() || parseAmount(itemDraft.quantity, 0) <= 0 || parseAmount(itemDraft.unitPrice, -1) < 0 || busy) && styles.disabled]}><Text style={styles.createText}>Guardar</Text></Pressable></View>
+          <View style={styles.modalActions}><Pressable onPress={() => { setItemEditorVisible(false); setEditingItemId(null); }} style={styles.cancelButton}><Text style={styles.cancelText}>Cancelar</Text></Pressable><Pressable disabled={!itemDraft.name.trim() || parseAmount(itemDraft.quantity, 0) <= 0 || parseAmount(itemDraft.unitPrice, -1) < 0 || busy} onPress={saveItem} style={[styles.createButton, styles.squareCorners, (!itemDraft.name.trim() || parseAmount(itemDraft.quantity, 0) <= 0 || parseAmount(itemDraft.unitPrice, -1) < 0 || busy) && styles.disabled]}><Text style={styles.createText}>Guardar</Text></Pressable></View>
         </View></View>
       </Modal>
       <Modal visible={canUseStores && storePickerVisible} transparent animationType="fade" onRequestClose={() => setStorePickerVisible(false)}>
-        <View style={styles.modalBackdrop}><View style={styles.storeModalCard}>
-          <View style={styles.storeModalHeader}><View><Text style={styles.modalTitle}>Elegir tienda</Text><Text style={styles.modalSubtitle}>Asocia esta lista a una tienda del catálogo.</Text></View><Pressable onPress={() => setStorePickerVisible(false)} style={styles.closeButton}><Ionicons name="close" size={20} color="#64748b" /></Pressable></View>
-          {storeError ? <View style={styles.storeError}><Text style={styles.storeErrorText}>{storeError}</Text><Pressable onPress={loadStores}><Text style={styles.retry}>Reintentar</Text></Pressable></View> : null}
+        <View style={styles.modalBackdrop}><View style={[styles.storeModalCard, styles.squareCorners]}>
+          <View style={styles.storeModalHeader}><View><Text style={styles.modalTitle}>Elegir tienda</Text><Text style={styles.modalSubtitle}>Asocia esta lista a una tienda del catálogo.</Text></View><Pressable onPress={() => setStorePickerVisible(false)} style={[styles.closeButton, styles.squareCorners]}><Ionicons name="close" size={20} color="#64748b" /></Pressable></View>
+          {storeError ? <View style={[styles.storeError, styles.squareCorners]}><Text style={styles.storeErrorText}>{storeError}</Text><Pressable onPress={loadStores}><Text style={styles.retry}>Reintentar</Text></Pressable></View> : null}
           <Pressable accessibilityRole="button" onPress={() => chooseStore(null)} style={styles.storeOption}><Ionicons name="remove-circle-outline" size={19} color="#64748b" /><Text style={styles.storeOptionName}>Sin tienda asignada</Text></Pressable>
           {storeLoading ? <ActivityIndicator style={styles.loader} size="large" color="#2563eb" /> : stores.length ? [...stores].sort((a, b) => Number(b.favorite) - Number(a.favorite) || String(a.name).localeCompare(String(b.name), "es")).map((store) => (
             <View key={store.id} style={styles.storeOptionRow}>
@@ -752,23 +911,23 @@ export default function NodeShoppingListsScreen({ section = "shopping", storePag
         </View></View>
       </Modal>
       <Modal visible={offersVisible} transparent animationType="fade" onRequestClose={() => setOffersVisible(false)}>
-        <View style={styles.modalBackdrop}><View style={styles.storeModalCard}>
-          <View style={styles.storeModalHeader}><View><Text style={styles.modalTitle}>{offerTab === "mine" ? "Mis solicitudes" : `Ofertas de ${stores.find((store) => store.id === selectedList?.storeId)?.name || "la tienda"}`}</Text><Text style={styles.modalSubtitle}>{offerTab === "mine" ? "Estado de las ofertas que has comunicado." : "Ofertas aprobadas vigentes para esta tienda."}</Text></View><Pressable onPress={() => setOffersVisible(false)} style={styles.closeButton}><Ionicons name="close" size={20} color="#64748b" /></Pressable></View>
-          <View style={styles.offerTabs}><Pressable accessibilityRole="button" onPress={openStoreOffers} style={[styles.offerTab, offerTab === "store" && styles.offerTabSelected]}><Text style={[styles.offerTabText, offerTab === "store" && styles.offerTabTextSelected]}>De la tienda</Text></Pressable><Pressable accessibilityRole="button" onPress={loadMyOffers} style={[styles.offerTab, offerTab === "mine" && styles.offerTabSelected]}><Text style={[styles.offerTabText, offerTab === "mine" && styles.offerTabTextSelected]}>Mis solicitudes</Text></Pressable></View>
+        <View style={styles.modalBackdrop}><View style={[styles.storeModalCard, styles.squareCorners]}>
+          <View style={styles.storeModalHeader}><View><Text style={styles.modalTitle}>{offerTab === "mine" ? "Mis solicitudes" : `Ofertas de ${stores.find((store) => store.id === selectedList?.storeId)?.name || "la tienda"}`}</Text><Text style={styles.modalSubtitle}>{offerTab === "mine" ? "Estado de las ofertas que has comunicado." : "Ofertas aprobadas vigentes para esta tienda."}</Text></View><Pressable onPress={() => setOffersVisible(false)} style={[styles.closeButton, styles.squareCorners]}><Ionicons name="close" size={20} color="#64748b" /></Pressable></View>
+          <View style={[styles.offerTabs, styles.squareCorners]}><Pressable accessibilityRole="button" onPress={openStoreOffers} style={[styles.offerTab, styles.squareCorners, offerTab === "store" && styles.offerTabSelected]}><Text style={[styles.offerTabText, offerTab === "store" && styles.offerTabTextSelected]}>De la tienda</Text></Pressable><Pressable accessibilityRole="button" onPress={loadMyOffers} style={[styles.offerTab, styles.squareCorners, offerTab === "mine" && styles.offerTabSelected]}><Text style={[styles.offerTabText, offerTab === "mine" && styles.offerTabTextSelected]}>Mis solicitudes</Text></Pressable></View>
           {offersError ? <View style={styles.storeError}><Text style={styles.storeErrorText}>{offersError}</Text><Pressable onPress={offerTab === "mine" ? loadMyOffers : openStoreOffers}><Text style={styles.retry}>Reintentar</Text></Pressable></View> : null}
-          {offerTab === "store" && !selectedList?.archived && selectedList?.storeId ? <Pressable accessibilityRole="button" onPress={() => { setOfferDraft({ productName: "", barcode: "", offerText: "" }); setOffersVisible(false); setOfferFormVisible(true); }} style={styles.submitOfferButton}><Ionicons name="megaphone-outline" size={17} color="#2563eb" /><Text style={styles.storeChooseText}>Comunicar una oferta</Text></Pressable> : null}
+          {offerTab === "store" && !selectedList?.archived && selectedList?.storeId ? <Pressable accessibilityRole="button" onPress={() => { setOfferDraft({ productName: "", barcode: "", offerText: "" }); setOffersVisible(false); setOfferFormVisible(true); }} style={[styles.submitOfferButton, styles.squareCorners]}><Ionicons name="megaphone-outline" size={17} color="#2563eb" /><Text style={styles.storeChooseText}>Comunicar una oferta</Text></Pressable> : null}
           {offerTab === "store" && offersLoading ? <ActivityIndicator style={styles.loader} size="large" color="#2563eb" /> : offerTab === "store" && storeOffers.length ? storeOffers.map((offer) => (
             <View key={offer.id} style={styles.offerCard}>
               <View style={styles.offerBadge}><Ionicons name="pricetag" size={17} color="#7c3aed" /></View>
               <View style={styles.offerCopy}><Text style={styles.storeOptionName}>{offer.productName}</Text><Text style={styles.offerDescription}>{offer.offerText}</Text>{offer.endsAt ? <Text style={styles.storeOptionMeta}>Válida hasta {new Date(offer.endsAt).toLocaleDateString("es-ES")}</Text> : null}</View>
-              {!selectedList?.archived ? <Pressable accessibilityRole="button" onPress={() => addOfferToList(offer)} style={styles.offerAdd}><Ionicons name="add" size={20} color="#fff" /></Pressable> : null}
+              {!selectedList?.archived ? <Pressable accessibilityRole="button" onPress={() => addOfferToList(offer)} style={[styles.offerAdd, styles.squareCorners]}><Ionicons name="add" size={20} color="#fff" /></Pressable> : null}
             </View>
           )) : offerTab === "mine" && myOffersLoading ? <ActivityIndicator style={styles.loader} size="large" color="#2563eb" /> : offerTab === "mine" && myOffers.length ? myOffers.map((offer) => (
             <View key={offer.id} style={styles.offerCard}>
-              <View style={[styles.offerBadge, offer.status === "approved" && styles.statusApproved, offer.status === "rejected" && styles.statusRejected]}><Ionicons name={offer.status === "approved" ? "checkmark" : offer.status === "rejected" ? "close" : "time-outline"} size={17} color={offer.status === "approved" ? "#15803d" : offer.status === "rejected" ? "#b91c1c" : "#b45309"} /></View>
+              <View style={[styles.offerBadge, styles.squareCorners, offer.status === "approved" && styles.statusApproved, offer.status === "rejected" && styles.statusRejected]}><Ionicons name={offer.status === "approved" ? "checkmark" : offer.status === "rejected" ? "close" : "time-outline"} size={17} color={offer.status === "approved" ? "#15803d" : offer.status === "rejected" ? "#b91c1c" : "#b45309"} /></View>
               <View style={styles.offerCopy}><Text style={styles.storeOptionName}>{offer.productName}</Text><Text style={styles.offerDescription}>{offer.offerText}</Text><Text style={styles.storeOptionMeta}>{stores.find((store) => store.id === offer.storeId)?.name || "Tienda"} · {offer.status === "approved" ? "Aprobada" : offer.status === "rejected" ? "Rechazada" : "Pendiente de revisión"}</Text></View>
             </View>
-          )) : !offersLoading && !myOffersLoading ? <View style={styles.empty}><Ionicons name={offerTab === "mine" ? "document-text-outline" : "pricetags-outline"} size={28} color="#94a3b8" /><Text style={styles.emptyTitle}>{offerTab === "mine" ? "Aún no has enviado ofertas" : "No hay ofertas vigentes"}</Text><Text style={styles.emptyText}>{offerTab === "mine" ? "Las solicitudes que envíes aparecerán aquí." : "Todavía no hay ofertas aprobadas para esta tienda."}</Text></View> : null}
+          )) : !offersLoading && !myOffersLoading ? <View style={[styles.empty, styles.squareCorners]}><Ionicons name={offerTab === "mine" ? "document-text-outline" : "pricetags-outline"} size={28} color="#94a3b8" /><Text style={styles.emptyTitle}>{offerTab === "mine" ? "Aún no has enviado ofertas" : "No hay ofertas vigentes"}</Text><Text style={styles.emptyText}>{offerTab === "mine" ? "Las solicitudes que envíes aparecerán aquí." : "Todavía no hay ofertas aprobadas para esta tienda."}</Text></View> : null}
         </View></View>
       </Modal>
       <Modal visible={offerFormVisible} transparent animationType="fade" onRequestClose={() => setOfferFormVisible(false)}>
@@ -825,12 +984,30 @@ const styles = StyleSheet.create({
   listCard: { flexDirection: "row", alignItems: "center", borderRadius: 17, padding: 15, backgroundColor: "#fff", borderWidth: 1, borderColor: "#e2e8f0", marginBottom: 10 }, listCardSelected: { borderColor: "#93b4ff", backgroundColor: "#f8fbff" }, listIcon: { width: 48, height: 48, borderRadius: 15, backgroundColor: "#eaf1ff", alignItems: "center", justifyContent: "center" }, listCopy: { flex: 1, marginLeft: 13 }, listName: { color: "#172033", fontSize: 17, fontWeight: "700" }, listMeta: { color: "#64748b", fontSize: 13, marginTop: 4 },
   historyCard: { flexDirection: "row", alignItems: "center", borderRadius: 15, padding: 13, backgroundColor: "#fff", borderWidth: 1, borderColor: "#e2e8f0", marginBottom: 9 }, historyIcon: { width: 42, height: 42, borderRadius: 13, backgroundColor: "#f3e8ff", alignItems: "center", justifyContent: "center" }, historyCopy: { flex: 1, marginLeft: 12 },
   empty: { alignItems: "center", padding: 30, borderRadius: 17, backgroundColor: "#fff", borderWidth: 1, borderColor: "#e2e8f0" }, emptyTitle: { marginTop: 12, color: "#334155", fontSize: 16, fontWeight: "700" }, emptyText: { marginTop: 5, color: "#64748b", textAlign: "center", fontSize: 13 }, loader: { marginVertical: 30 },
-  detailCard: { marginTop: 14, padding: 18, borderRadius: 19, backgroundColor: "#fff", borderWidth: 1, borderColor: "#dbe5f3" }, detailHeader: { flexDirection: "row", alignItems: "flex-start" }, detailTitle: { color: "#172033", fontSize: 20, fontWeight: "800" }, detailMeta: { marginTop: 4, color: "#64748b", fontSize: 13 }, closeButton: { padding: 6 }, addProductButton: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7, minHeight: 43, marginTop: 14, borderRadius: 11, backgroundColor: "#eff6ff" }, addProductText: { color: "#2563eb", fontSize: 14, fontWeight: "700" }, subtotalRow: { flexDirection: "row", justifyContent: "space-between", paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: "#e2e8f0" }, subtotalLabel: { color: "#64748b", fontSize: 14 }, subtotalValue: { color: "#0f172a", fontSize: 15, fontWeight: "800" },
-  itemRow: { minHeight: 58, flexDirection: "row", alignItems: "center", borderBottomWidth: 1, borderBottomColor: "#f1f5f9", gap: 8 }, checkbox: { width: 22, height: 22, borderRadius: 7, borderWidth: 1.5, borderColor: "#94a3b8", alignItems: "center", justifyContent: "center" }, checkboxChecked: { backgroundColor: "#2563eb", borderColor: "#2563eb" }, itemCopy: { flex: 1, paddingVertical: 8 }, itemName: { color: "#334155", fontSize: 15, fontWeight: "600" }, itemMeta: { color: "#64748b", fontSize: 11, marginTop: 3 }, itemChecked: { color: "#94a3b8", textDecorationLine: "line-through" }, deleteItem: { padding: 7 }, noItems: { paddingVertical: 18, color: "#64748b", fontSize: 14 }, detailActions: { flexDirection: "row", gap: 9, marginTop: 15 }, actionButton: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, minHeight: 40, paddingHorizontal: 12, borderRadius: 11, backgroundColor: "#eff6ff" }, actionDanger: { backgroundColor: "#fef2f2" }, actionText: { color: "#2563eb", fontSize: 13, fontWeight: "700" }, actionDangerText: { color: "#dc2626" },
+  detailCard: { marginTop: 14, padding: 18, borderRadius: 19, backgroundColor: "#fff", borderWidth: 1, borderColor: "#dbe5f3" }, detailHeader: { flexDirection: "row", alignItems: "flex-start" }, detailTitle: { color: "#172033", fontSize: 20, fontWeight: "800" }, detailMeta: { marginTop: 4, color: "#64748b", fontSize: 13 }, closeButton: { padding: 6 }, addProductButton: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7, minHeight: 43, marginTop: 14, borderRadius: 11, backgroundColor: "#eff6ff" }, addProductText: { color: "#2563eb", fontSize: 14, fontWeight: "700" }, subtotalRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", justifyContent: "space-between", gap: 8, marginTop: 10, paddingVertical: 10, paddingHorizontal: 12, backgroundColor: "#eff6ff" },
+  subtotalLabel: { color: "#1e3a8a", fontSize: 16, fontWeight: "700" },
+  subtotalValue: { marginLeft: "auto", color: "#172554", fontSize: 30, fontWeight: "900", fontVariant: ["tabular-nums"], textAlign: "right" },
+  itemRow: { minHeight: 58, flexDirection: "row", alignItems: "center", gap: 8 }, checkbox: { width: 22, height: 22, borderRadius: 7, borderWidth: 1.5, borderColor: "#94a3b8", alignItems: "center", justifyContent: "center" }, checkboxChecked: { backgroundColor: "#2563eb", borderColor: "#2563eb" }, itemCopy: { flex: 1, paddingVertical: 8 }, itemName: { color: "#334155", fontSize: 15, fontWeight: "600" }, itemMeta: { color: "#64748b", fontSize: 11, marginTop: 3 }, itemUnavailable: { color: "#64748b", textDecorationLine: "line-through" }, noItems: { paddingVertical: 18, color: "#64748b", fontSize: 14 }, detailActions: { flexDirection: "row", gap: 9, marginTop: 15 }, actionButton: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, minHeight: 40, paddingHorizontal: 12, borderRadius: 11, backgroundColor: "#eff6ff" }, actionDanger: { backgroundColor: "#fef2f2" }, actionText: { color: "#2563eb", fontSize: 13, fontWeight: "700" }, actionDangerText: { color: "#dc2626" },
   errorBox: { flexDirection: "row", alignItems: "center", gap: 8, padding: 12, marginBottom: 12, borderRadius: 12, backgroundColor: "#fef2f2" }, errorText: { flex: 1, color: "#991b1b", fontSize: 13 }, retry: { color: "#1d4ed8", fontSize: 13, fontWeight: "700" }, busy: { flexDirection: "row", justifyContent: "center", alignItems: "center", gap: 8, marginTop: 14 }, busyText: { color: "#64748b", fontSize: 13 }, footer: { marginTop: 27, color: "#94a3b8", textAlign: "center", fontSize: 12 },
   modalBackdrop: { flex: 1, padding: 20, justifyContent: "center", alignItems: "center", backgroundColor: "#0f172a88" }, modalCard: { width: "100%", maxWidth: 430, maxHeight: "90%", padding: 22, borderRadius: 20, backgroundColor: "#fff" }, modalTitle: { color: "#0f172a", fontSize: 21, fontWeight: "800" }, modalSubtitle: { marginTop: 6, color: "#64748b", fontSize: 14 }, modalInput: { marginTop: 10, minHeight: 46, paddingHorizontal: 13, borderRadius: 12, borderWidth: 1, borderColor: "#cbd5e1", color: "#0f172a", fontSize: 15 }, searchSpinner: { marginTop: 8 }, searchError: { marginTop: 7, color: "#b45309", fontSize: 12, lineHeight: 17 }, suggestions: { marginTop: 9, borderWidth: 1, borderColor: "#dbe5f3", borderRadius: 12, overflow: "hidden" }, suggestionsTitle: { paddingHorizontal: 11, paddingTop: 9, color: "#64748b", fontSize: 11, fontWeight: "800", textTransform: "uppercase" }, suggestionRow: { flexDirection: "row", alignItems: "center", gap: 9, paddingHorizontal: 11, paddingVertical: 9, borderTopWidth: 1, borderTopColor: "#f1f5f9" }, suggestionCopy: { flex: 1 }, suggestionName: { color: "#334155", fontSize: 13, fontWeight: "700" }, suggestionMeta: { marginTop: 2, color: "#64748b", fontSize: 11 }, fieldLabel: { marginTop: 9, color: "#475569", fontSize: 12, fontWeight: "700" }, formRow: { flexDirection: "row", gap: 10 }, formField: { flex: 1 }, formTotal: { marginTop: 14, color: "#0f172a", fontSize: 15, fontWeight: "800" }, modalActions: { flexDirection: "row", justifyContent: "flex-end", gap: 10, marginTop: 18 }, cancelButton: { minHeight: 44, justifyContent: "center", paddingHorizontal: 14 }, cancelText: { color: "#475569", fontWeight: "700" }, createButton: { minHeight: 44, minWidth: 90, alignItems: "center", justifyContent: "center", paddingHorizontal: 18, borderRadius: 11, backgroundColor: "#2563eb" }, createText: { color: "#fff", fontWeight: "800" }, disabled: { opacity: 0.45 }, pressed: { opacity: 0.78 },
+  swipeProductRow: Platform.select({ web: { touchAction: "pan-y pinch-zoom", userSelect: "none" }, default: {} }),
+  productSwipeFrame: { overflow: "hidden", borderBottomWidth: 1, borderBottomColor: "#f1f5f9" },
+  productSwipeContent: { backgroundColor: "#fff" },
+  productActions: { position: "absolute", right: 0, top: 0, bottom: 0, flexDirection: "row" },
+  productSwipeAction: { width: PRODUCT_ACTION_WIDTH, alignItems: "center", justifyContent: "center" },
+  productSwipeEdit: { backgroundColor: "#2563eb" },
+  productSwipeDelete: { backgroundColor: "#dc2626" },
+  productSwipeActionText: { color: "#fff", fontSize: 13, fontWeight: "700" },
+  itemPriceRow: { flexDirection: "row", alignItems: "baseline", gap: 8 },
+  itemPriceDetails: { flex: 1 },
+  itemSubtotal: { maxWidth: "40%", textAlign: "right", color: "#334155", fontSize: 14, fontWeight: "700", fontVariant: ["tabular-nums"] },
+  squareCorners: { borderRadius: 0 },
+  barcodeField: { marginTop: 10 },
+  barcodeActions: { position: "absolute", right: 1, top: 1, bottom: 1, flexDirection: "row" },
+  barcodeAction: { width: 44, alignItems: "center", justifyContent: "center" },
+  barcodeInput: { marginTop: 0, paddingRight: 92 },
   hiddenItemEditor: { display: "none" },
-  barcodeRow: { flexDirection: "row", alignItems: "center", gap: 8 }, barcodeInput: { flex: 1, minWidth: 0 }, scanButton: { minHeight: 46, marginTop: 10, paddingHorizontal: 10, flexDirection: "row", gap: 6, borderRadius: 12, alignItems: "center", justifyContent: "center", backgroundColor: "#2563eb" }, scanButtonText: { color: "#fff", fontWeight: "700" }, scanHint: { marginTop: 6, color: "#2563eb", fontSize: 12, lineHeight: 17 },
+  scanHint: { marginTop: 6, color: "#2563eb", fontSize: 12, lineHeight: 17 },
   storeSection: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10, marginTop: 13, padding: 12, borderRadius: 13, backgroundColor: "#f8fafc" }, storeInfo: { flex: 1, flexDirection: "row", alignItems: "center", gap: 9 }, storeTextBlock: { flex: 1 }, storeLabel: { color: "#64748b", fontSize: 11, fontWeight: "700" }, storeName: { color: "#334155", fontSize: 13, fontWeight: "700", marginTop: 2 }, storeActions: { flexDirection: "row", alignItems: "center", gap: 7 }, storeChoose: { minHeight: 34, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 5, paddingHorizontal: 10, borderRadius: 9, backgroundColor: "#eaf1ff" }, storeChooseText: { color: "#2563eb", fontSize: 12, fontWeight: "700" }, storeModalCard: { width: "100%", maxWidth: 480, maxHeight: "85%", padding: 18, borderRadius: 20, backgroundColor: "#fff" }, storeModalHeader: { flexDirection: "row", alignItems: "flex-start", marginBottom: 11 }, storeOption: { minHeight: 48, flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 9, borderBottomWidth: 1, borderBottomColor: "#f1f5f9" }, storeOptionRow: { minHeight: 54, flexDirection: "row", alignItems: "center", borderBottomWidth: 1, borderBottomColor: "#f1f5f9" }, storeOptionSelect: { flex: 1, flexDirection: "row", alignItems: "center", gap: 10, paddingLeft: 9, minHeight: 52 }, storeOptionCopy: { flex: 1 }, storeOptionName: { color: "#334155", fontSize: 14, fontWeight: "700" }, storeOptionMeta: { marginTop: 3, color: "#64748b", fontSize: 11 }, favoriteButton: { padding: 11 }, storeError: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10, padding: 10, marginBottom: 8, borderRadius: 10, backgroundColor: "#fef2f2" }, storeErrorText: { flex: 1, color: "#991b1b", fontSize: 12 }, noStores: { padding: 16, color: "#64748b", textAlign: "center", fontSize: 13 }, offerCard: { flexDirection: "row", alignItems: "center", gap: 10, padding: 11, borderBottomWidth: 1, borderBottomColor: "#f1f5f9" }, offerBadge: { width: 38, height: 38, alignItems: "center", justifyContent: "center", borderRadius: 12, backgroundColor: "#f3e8ff" }, offerCopy: { flex: 1 }, offerDescription: { marginTop: 3, color: "#475569", fontSize: 12, lineHeight: 17 }, offerAdd: { width: 37, height: 37, borderRadius: 11, alignItems: "center", justifyContent: "center", backgroundColor: "#2563eb" },
   offerTabs: { flexDirection: "row", gap: 8, marginBottom: 11, padding: 4, borderRadius: 12, backgroundColor: "#f1f5f9" }, offerTab: { flex: 1, minHeight: 38, alignItems: "center", justifyContent: "center", paddingHorizontal: 8, borderRadius: 9 }, offerTabSelected: { backgroundColor: "#fff", shadowColor: "#0f172a", shadowOpacity: 0.08, shadowRadius: 4, shadowOffset: { width: 0, height: 1 }, elevation: 1 }, offerTabText: { color: "#64748b", fontSize: 12, fontWeight: "700" }, offerTabTextSelected: { color: "#1d4ed8" }, statusApproved: { backgroundColor: "#dcfce7" }, statusRejected: { backgroundColor: "#fee2e2" },
   submitOfferButton: { minHeight: 41, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7, marginBottom: 8, borderRadius: 10, backgroundColor: "#eff6ff" }, offerFormCard: { width: "100%", maxWidth: 460, maxHeight: "90%", padding: 20, borderRadius: 20, backgroundColor: "#fff" }, offerTextInput: { minHeight: 90, textAlignVertical: "top", paddingTop: 12 }, offerSubmitted: { flexDirection: "row", alignItems: "center", gap: 8, marginTop: 11, padding: 11, borderRadius: 11, backgroundColor: "#f0fdf4" }, offerSubmittedText: { flex: 1, color: "#166534", fontSize: 12, lineHeight: 17 },
