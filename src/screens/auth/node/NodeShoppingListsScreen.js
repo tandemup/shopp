@@ -33,6 +33,8 @@ import { nodeStoresApi } from "@/src/api/providers/node/stores";
 import { nodeStoreOffersApi } from "@/src/api/providers/node/storeOffers";
 import { DEFAULT_CURRENCY } from "@/src/constants/currency";
 import { PRODUCT_CATEGORIES } from "@/src/constants/categories";
+import { buildSearchEngineUrl } from "@/src/constants/searchEngines";
+import { openExternalUrl } from "@/src/utils/openExternalUrl";
 import { buildPurchaseHistoryFromArchivedLists } from "@/src/utils/buildPurchaseHistoryFromArchivedLists";
 import { findBestCategoryMatch } from "@/src/utils/categoryMatcher";
 import { normalizeBarcode, isSupportedRetailBarcode } from "@/src/utils/barcodeNormalization";
@@ -274,6 +276,24 @@ export default function NodeShoppingListsScreen({ section = "shopping", storePag
     }));
     Keyboard.dismiss();
     setProductSearchResults([]);
+  };
+
+  const searchItemBarcode = async () => {
+    if (busy || !itemDraft.barcode.trim()) return;
+    const barcode = normalizeBarcode(itemDraft.barcode);
+    if (!isSupportedRetailBarcode(barcode)) {
+      setScanHint("Introduce un código de barras válido.");
+      return;
+    }
+
+    setScanHint("");
+    const query = `Identifica el producto con código de barras "${barcode}". Indica su nombre, marca y formato si puedes confirmarlos.`;
+    const result = await openExternalUrl(buildSearchEngineUrl("google_ai", query));
+    if (!result.ok) {
+      setScanHint(result.reason === "popup-blocked"
+        ? "Permite las ventanas emergentes para abrir Google Modo IA."
+        : "No se pudo abrir Google Modo IA.");
+    }
   };
 
   const openItemScanner = () => {
@@ -717,25 +737,52 @@ export default function NodeShoppingListsScreen({ section = "shopping", storePag
             />
           </SafeAreaView>
         ) : null}
-        <View style={[styles.modalBackdrop, itemScannerVisible && styles.hiddenItemEditor]}><View style={styles.modalCard}><Text style={styles.modalTitle}>{editingItemId ? "Editar producto" : "Añadir producto"}</Text><Text style={styles.modalSubtitle}>Guarda cantidades, precios y código de barras en la lista.</Text>
-          <TextInput autoFocus value={itemDraft.name} onChangeText={(value) => setItemDraft((draft) => ({ ...draft, name: value }))} placeholder="Busca o escribe el producto" placeholderTextColor="#94a3b8" style={styles.modalInput} />
+        <View style={[styles.modalBackdrop, itemScannerVisible && styles.hiddenItemEditor]}><View style={[styles.modalCard, styles.squareCorners]}><Text style={styles.modalTitle}>{editingItemId ? "Editar producto" : "Añadir producto"}</Text><Text style={styles.modalSubtitle}>Guarda cantidades, precios y código de barras en la lista.</Text>
+          <TextInput autoFocus value={itemDraft.name} onChangeText={(value) => setItemDraft((draft) => ({ ...draft, name: value }))} placeholder="Busca o escribe el producto" placeholderTextColor="#94a3b8" style={[styles.modalInput, styles.squareCorners]} />
           {productSearchLoading ? <ActivityIndicator style={styles.searchSpinner} size="small" color="#2563eb" /> : null}
           {productSearchError ? <Text style={styles.searchError}>No se pudo consultar el catálogo; puedes escribir el producto manualmente.</Text> : null}
-          {productSearchResults.length ? <View style={styles.suggestions}><Text style={styles.suggestionsTitle}>Coincidencias del catálogo</Text>{productSearchResults.map((product) => <Pressable key={product.barcode} onPress={() => chooseCatalogProduct(product)} style={styles.suggestionRow}><Ionicons name="pricetag-outline" size={17} color="#2563eb" /><View style={styles.suggestionCopy}><Text style={styles.suggestionName} numberOfLines={1}>{product.name}</Text><Text style={styles.suggestionMeta}>{product.brand ? `${product.brand} · ` : ""}{product.category || "Producto"}{product.barcode ? ` · ${product.barcode}` : ""}</Text></View></Pressable>)}</View> : null}
-          <View style={styles.formRow}><View style={styles.formField}><Text style={styles.fieldLabel}>Cantidad</Text><TextInput value={itemDraft.quantity} onChangeText={(value) => setItemDraft((draft) => ({ ...draft, quantity: value }))} keyboardType="decimal-pad" style={styles.modalInput} /></View><View style={styles.formField}><Text style={styles.fieldLabel}>Unidad</Text><TextInput value={itemDraft.unit} onChangeText={(value) => setItemDraft((draft) => ({ ...draft, unit: value }))} placeholder="u, kg, l…" style={styles.modalInput} /></View></View>
-          <Text style={styles.fieldLabel}>Precio por unidad (€)</Text><TextInput value={itemDraft.unitPrice} onChangeText={(value) => setItemDraft((draft) => ({ ...draft, unitPrice: value }))} keyboardType="decimal-pad" style={styles.modalInput} />
+          {productSearchResults.length ? <View style={[styles.suggestions, styles.squareCorners]}><Text style={styles.suggestionsTitle}>Coincidencias del catálogo</Text>{productSearchResults.map((product) => <Pressable key={product.barcode} onPress={() => chooseCatalogProduct(product)} style={styles.suggestionRow}><Ionicons name="pricetag-outline" size={17} color="#2563eb" /><View style={styles.suggestionCopy}><Text style={styles.suggestionName} numberOfLines={1}>{product.name}</Text><Text style={styles.suggestionMeta}>{product.brand ? `${product.brand} · ` : ""}{product.category || "Producto"}{product.barcode ? ` · ${product.barcode}` : ""}</Text></View></Pressable>)}</View> : null}
+          <View style={styles.formRow}><View style={styles.formField}><Text style={styles.fieldLabel}>Cantidad</Text><TextInput value={itemDraft.quantity} onChangeText={(value) => setItemDraft((draft) => ({ ...draft, quantity: value }))} keyboardType="decimal-pad" style={[styles.modalInput, styles.squareCorners]} /></View><View style={styles.formField}><Text style={styles.fieldLabel}>Unidad</Text><TextInput value={itemDraft.unit} onChangeText={(value) => setItemDraft((draft) => ({ ...draft, unit: value }))} placeholder="u, kg, l…" style={[styles.modalInput, styles.squareCorners]} /></View></View>
+          <Text style={styles.fieldLabel}>Precio por unidad (€)</Text><TextInput value={itemDraft.unitPrice} onChangeText={(value) => setItemDraft((draft) => ({ ...draft, unitPrice: value }))} keyboardType="decimal-pad" style={[styles.modalInput, styles.squareCorners]} />
           <Text style={styles.fieldLabel}>Código de barras (opcional)</Text>
-          <View style={styles.barcodeRow}>
-            <TextInput value={itemDraft.barcode} onChangeText={(value) => setItemDraft((draft) => ({ ...draft, barcode: value }))} keyboardType="numeric" style={[styles.modalInput, styles.barcodeInput]} />
-            <Pressable accessibilityRole="button" accessibilityLabel="Leer código de barras" disabled={busy} onPress={openItemScanner} style={[styles.scanButton, busy && styles.disabled]}>
-              <Ionicons name="barcode-outline" size={20} color="#fff" />
-              <Text style={styles.scanButtonText}>Escanear</Text>
-            </Pressable>
+          <View style={styles.barcodeField}>
+            <TextInput
+              accessibilityLabel="Código de barras"
+              value={itemDraft.barcode}
+              onChangeText={(value) => {
+                setScanHint("");
+                setItemDraft((draft) => ({ ...draft, barcode: value }));
+              }}
+              keyboardType="numeric"
+              returnKeyType="search"
+              onSubmitEditing={searchItemBarcode}
+              style={[styles.modalInput, styles.squareCorners, styles.barcodeInput]}
+            />
+            <View style={styles.barcodeActions}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Escanear código de barras"
+                disabled={busy}
+                onPress={openItemScanner}
+                style={[styles.barcodeAction, (busy) && styles.disabled]}
+              >
+                <Ionicons name="barcode-outline" size={20} color="#2563eb" />
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Buscar código de barras en Google Modo IA"
+                disabled={busy || !itemDraft.barcode.trim()}
+                onPress={searchItemBarcode}
+                style={styles.barcodeAction}
+              >
+                <Ionicons name="search-outline" size={20} color={itemDraft.barcode.trim() ? "#2563eb" : "#64748b"} />
+              </Pressable>
+            </View>
           </View>
           {scanHint ? <Text style={styles.scanHint}>{scanHint}</Text> : null}
-          <Text style={styles.fieldLabel}>Categoría (opcional)</Text><TextInput value={itemDraft.categoryName} onChangeText={(value) => setItemDraft((draft) => ({ ...draft, categoryName: value }))} style={styles.modalInput} />
+          <Text style={styles.fieldLabel}>Categoría (opcional)</Text><TextInput value={itemDraft.categoryName} onChangeText={(value) => setItemDraft((draft) => ({ ...draft, categoryName: value }))} style={[styles.modalInput, styles.squareCorners]} />
           <Text style={styles.formTotal}>Total estimado: {formatMoney(parseAmount(itemDraft.quantity, 1) * parseAmount(itemDraft.unitPrice, 0), typeof selectedList?.currency === "string" ? selectedList.currency : selectedList?.currency?.code || DEFAULT_CURRENCY.code)}</Text>
-          <View style={styles.modalActions}><Pressable onPress={() => { setItemEditorVisible(false); setEditingItemId(null); }} style={styles.cancelButton}><Text style={styles.cancelText}>Cancelar</Text></Pressable><Pressable disabled={!itemDraft.name.trim() || parseAmount(itemDraft.quantity, 0) <= 0 || parseAmount(itemDraft.unitPrice, -1) < 0 || busy} onPress={saveItem} style={[styles.createButton, (!itemDraft.name.trim() || parseAmount(itemDraft.quantity, 0) <= 0 || parseAmount(itemDraft.unitPrice, -1) < 0 || busy) && styles.disabled]}><Text style={styles.createText}>Guardar</Text></Pressable></View>
+          <View style={styles.modalActions}><Pressable onPress={() => { setItemEditorVisible(false); setEditingItemId(null); }} style={styles.cancelButton}><Text style={styles.cancelText}>Cancelar</Text></Pressable><Pressable disabled={!itemDraft.name.trim() || parseAmount(itemDraft.quantity, 0) <= 0 || parseAmount(itemDraft.unitPrice, -1) < 0 || busy} onPress={saveItem} style={[styles.createButton, styles.squareCorners, (!itemDraft.name.trim() || parseAmount(itemDraft.quantity, 0) <= 0 || parseAmount(itemDraft.unitPrice, -1) < 0 || busy) && styles.disabled]}><Text style={styles.createText}>Guardar</Text></Pressable></View>
         </View></View>
       </Modal>
       <Modal visible={canUseStores && storePickerVisible} transparent animationType="fade" onRequestClose={() => setStorePickerVisible(false)}>
@@ -829,8 +876,13 @@ const styles = StyleSheet.create({
   itemRow: { minHeight: 58, flexDirection: "row", alignItems: "center", borderBottomWidth: 1, borderBottomColor: "#f1f5f9", gap: 8 }, checkbox: { width: 22, height: 22, borderRadius: 7, borderWidth: 1.5, borderColor: "#94a3b8", alignItems: "center", justifyContent: "center" }, checkboxChecked: { backgroundColor: "#2563eb", borderColor: "#2563eb" }, itemCopy: { flex: 1, paddingVertical: 8 }, itemName: { color: "#334155", fontSize: 15, fontWeight: "600" }, itemMeta: { color: "#64748b", fontSize: 11, marginTop: 3 }, itemChecked: { color: "#94a3b8", textDecorationLine: "line-through" }, deleteItem: { padding: 7 }, noItems: { paddingVertical: 18, color: "#64748b", fontSize: 14 }, detailActions: { flexDirection: "row", gap: 9, marginTop: 15 }, actionButton: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, minHeight: 40, paddingHorizontal: 12, borderRadius: 11, backgroundColor: "#eff6ff" }, actionDanger: { backgroundColor: "#fef2f2" }, actionText: { color: "#2563eb", fontSize: 13, fontWeight: "700" }, actionDangerText: { color: "#dc2626" },
   errorBox: { flexDirection: "row", alignItems: "center", gap: 8, padding: 12, marginBottom: 12, borderRadius: 12, backgroundColor: "#fef2f2" }, errorText: { flex: 1, color: "#991b1b", fontSize: 13 }, retry: { color: "#1d4ed8", fontSize: 13, fontWeight: "700" }, busy: { flexDirection: "row", justifyContent: "center", alignItems: "center", gap: 8, marginTop: 14 }, busyText: { color: "#64748b", fontSize: 13 }, footer: { marginTop: 27, color: "#94a3b8", textAlign: "center", fontSize: 12 },
   modalBackdrop: { flex: 1, padding: 20, justifyContent: "center", alignItems: "center", backgroundColor: "#0f172a88" }, modalCard: { width: "100%", maxWidth: 430, maxHeight: "90%", padding: 22, borderRadius: 20, backgroundColor: "#fff" }, modalTitle: { color: "#0f172a", fontSize: 21, fontWeight: "800" }, modalSubtitle: { marginTop: 6, color: "#64748b", fontSize: 14 }, modalInput: { marginTop: 10, minHeight: 46, paddingHorizontal: 13, borderRadius: 12, borderWidth: 1, borderColor: "#cbd5e1", color: "#0f172a", fontSize: 15 }, searchSpinner: { marginTop: 8 }, searchError: { marginTop: 7, color: "#b45309", fontSize: 12, lineHeight: 17 }, suggestions: { marginTop: 9, borderWidth: 1, borderColor: "#dbe5f3", borderRadius: 12, overflow: "hidden" }, suggestionsTitle: { paddingHorizontal: 11, paddingTop: 9, color: "#64748b", fontSize: 11, fontWeight: "800", textTransform: "uppercase" }, suggestionRow: { flexDirection: "row", alignItems: "center", gap: 9, paddingHorizontal: 11, paddingVertical: 9, borderTopWidth: 1, borderTopColor: "#f1f5f9" }, suggestionCopy: { flex: 1 }, suggestionName: { color: "#334155", fontSize: 13, fontWeight: "700" }, suggestionMeta: { marginTop: 2, color: "#64748b", fontSize: 11 }, fieldLabel: { marginTop: 9, color: "#475569", fontSize: 12, fontWeight: "700" }, formRow: { flexDirection: "row", gap: 10 }, formField: { flex: 1 }, formTotal: { marginTop: 14, color: "#0f172a", fontSize: 15, fontWeight: "800" }, modalActions: { flexDirection: "row", justifyContent: "flex-end", gap: 10, marginTop: 18 }, cancelButton: { minHeight: 44, justifyContent: "center", paddingHorizontal: 14 }, cancelText: { color: "#475569", fontWeight: "700" }, createButton: { minHeight: 44, minWidth: 90, alignItems: "center", justifyContent: "center", paddingHorizontal: 18, borderRadius: 11, backgroundColor: "#2563eb" }, createText: { color: "#fff", fontWeight: "800" }, disabled: { opacity: 0.45 }, pressed: { opacity: 0.78 },
+  squareCorners: { borderRadius: 0 },
+  barcodeField: { marginTop: 10 },
+  barcodeActions: { position: "absolute", right: 1, top: 1, bottom: 1, flexDirection: "row" },
+  barcodeAction: { width: 44, alignItems: "center", justifyContent: "center" },
+  barcodeInput: { marginTop: 0, paddingRight: 92 },
   hiddenItemEditor: { display: "none" },
-  barcodeRow: { flexDirection: "row", alignItems: "center", gap: 8 }, barcodeInput: { flex: 1, minWidth: 0 }, scanButton: { minHeight: 46, marginTop: 10, paddingHorizontal: 10, flexDirection: "row", gap: 6, borderRadius: 12, alignItems: "center", justifyContent: "center", backgroundColor: "#2563eb" }, scanButtonText: { color: "#fff", fontWeight: "700" }, scanHint: { marginTop: 6, color: "#2563eb", fontSize: 12, lineHeight: 17 },
+  scanHint: { marginTop: 6, color: "#2563eb", fontSize: 12, lineHeight: 17 },
   storeSection: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10, marginTop: 13, padding: 12, borderRadius: 13, backgroundColor: "#f8fafc" }, storeInfo: { flex: 1, flexDirection: "row", alignItems: "center", gap: 9 }, storeTextBlock: { flex: 1 }, storeLabel: { color: "#64748b", fontSize: 11, fontWeight: "700" }, storeName: { color: "#334155", fontSize: 13, fontWeight: "700", marginTop: 2 }, storeActions: { flexDirection: "row", alignItems: "center", gap: 7 }, storeChoose: { minHeight: 34, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 5, paddingHorizontal: 10, borderRadius: 9, backgroundColor: "#eaf1ff" }, storeChooseText: { color: "#2563eb", fontSize: 12, fontWeight: "700" }, storeModalCard: { width: "100%", maxWidth: 480, maxHeight: "85%", padding: 18, borderRadius: 20, backgroundColor: "#fff" }, storeModalHeader: { flexDirection: "row", alignItems: "flex-start", marginBottom: 11 }, storeOption: { minHeight: 48, flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 9, borderBottomWidth: 1, borderBottomColor: "#f1f5f9" }, storeOptionRow: { minHeight: 54, flexDirection: "row", alignItems: "center", borderBottomWidth: 1, borderBottomColor: "#f1f5f9" }, storeOptionSelect: { flex: 1, flexDirection: "row", alignItems: "center", gap: 10, paddingLeft: 9, minHeight: 52 }, storeOptionCopy: { flex: 1 }, storeOptionName: { color: "#334155", fontSize: 14, fontWeight: "700" }, storeOptionMeta: { marginTop: 3, color: "#64748b", fontSize: 11 }, favoriteButton: { padding: 11 }, storeError: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10, padding: 10, marginBottom: 8, borderRadius: 10, backgroundColor: "#fef2f2" }, storeErrorText: { flex: 1, color: "#991b1b", fontSize: 12 }, noStores: { padding: 16, color: "#64748b", textAlign: "center", fontSize: 13 }, offerCard: { flexDirection: "row", alignItems: "center", gap: 10, padding: 11, borderBottomWidth: 1, borderBottomColor: "#f1f5f9" }, offerBadge: { width: 38, height: 38, alignItems: "center", justifyContent: "center", borderRadius: 12, backgroundColor: "#f3e8ff" }, offerCopy: { flex: 1 }, offerDescription: { marginTop: 3, color: "#475569", fontSize: 12, lineHeight: 17 }, offerAdd: { width: 37, height: 37, borderRadius: 11, alignItems: "center", justifyContent: "center", backgroundColor: "#2563eb" },
   offerTabs: { flexDirection: "row", gap: 8, marginBottom: 11, padding: 4, borderRadius: 12, backgroundColor: "#f1f5f9" }, offerTab: { flex: 1, minHeight: 38, alignItems: "center", justifyContent: "center", paddingHorizontal: 8, borderRadius: 9 }, offerTabSelected: { backgroundColor: "#fff", shadowColor: "#0f172a", shadowOpacity: 0.08, shadowRadius: 4, shadowOffset: { width: 0, height: 1 }, elevation: 1 }, offerTabText: { color: "#64748b", fontSize: 12, fontWeight: "700" }, offerTabTextSelected: { color: "#1d4ed8" }, statusApproved: { backgroundColor: "#dcfce7" }, statusRejected: { backgroundColor: "#fee2e2" },
   submitOfferButton: { minHeight: 41, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7, marginBottom: 8, borderRadius: 10, backgroundColor: "#eff6ff" }, offerFormCard: { width: "100%", maxWidth: 460, maxHeight: "90%", padding: 20, borderRadius: 20, backgroundColor: "#fff" }, offerTextInput: { minHeight: 90, textAlignVertical: "top", paddingTop: 12 }, offerSubmitted: { flexDirection: "row", alignItems: "center", gap: 8, marginTop: 11, padding: 11, borderRadius: 11, backgroundColor: "#f0fdf4" }, offerSubmittedText: { flex: 1, color: "#166534", fontSize: 12, lineHeight: 17 },
