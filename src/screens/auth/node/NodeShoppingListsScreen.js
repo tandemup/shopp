@@ -26,7 +26,6 @@ import { parseYouTubeUrl } from "@/src/services/urlSafety";
 import { API_BASE_URL } from "@/src/api/config";
 import DialogHost from "@/src/components/ui/alert/DialogHost";
 import { safeAlert, safeConfirm } from "@/src/components/ui/alert/safeAlert";
-import { getEnabledBarcodeFormats } from "@/src/storage/barcodeSettingsStorage";
 import { nodeShoppingListsApi } from "@/src/api/providers/node/shoppingLists";
 import { nodeProductsApi } from "@/src/api/providers/node/products";
 import { nodeProductReviewsApi } from "@/src/api/providers/node/productReviews";
@@ -180,7 +179,6 @@ export default function NodeShoppingListsScreen({ section = "shopping", storePag
   const canUseStores = user?.role === "admin" || user?.permissions?.stores === true;
   const [cameraPermission, requestCameraPermission] = useCameraPermissions();
   const scannerLockedRef = useRef(false);
-  const [barcodeTypes, setBarcodeTypes] = useState([]);
   const [searchCode, setSearchCode] = useState("");
   const [scannerMode, setScannerMode] = useState("barcode");
   const [lists, setLists] = useState([]);
@@ -409,7 +407,7 @@ export default function NodeShoppingListsScreen({ section = "shopping", storePag
     Keyboard.dismiss();
     showScanHint("");
     try {
-      if (!cameraPermission?.granted) {
+      if (mode === "music" && !cameraPermission?.granted) {
         const permission = await requestCameraPermission();
         if (!permission?.granted) {
           showScanHint("Hace falta conceder permiso de cámara para escanear.");
@@ -423,15 +421,7 @@ export default function NodeShoppingListsScreen({ section = "shopping", storePag
     scannerLockedRef.current = false;
     setScannerLocked(false);
     setTorchEnabled(false);
-    if (mode !== "music") {
-      const formats = (await getEnabledBarcodeFormats()).filter((format) => format !== "qr");
-      if (!formats.length) {
-        showScanHint("Activa un formato de código de barras en Ajustes para escanear productos.");
-        return;
-      }
-      setBarcodeTypes(formats);
-      setSearchCode("");
-    }
+    if (mode !== "music") setSearchCode("");
     setScannerMode(mode === "music" ? "music" : "barcode");
     setScannerVisible(true);
   };
@@ -498,6 +488,20 @@ export default function NodeShoppingListsScreen({ section = "shopping", storePag
       setScannerLocked(false);
       scannerLockedRef.current = false;
     }
+  };
+
+  const closeScanner = () => {
+    setScannerVisible(false);
+    setTorchEnabled(false);
+  };
+
+  const productScannerControls = {
+    ean13Only: true,
+    zoom: itemScannerZoom,
+    zoomLabel: getScannerZoomLabel(itemScannerZoom),
+    torchEnabled,
+    onChangeZoom: () => setItemScannerZoom(getNextScannerZoom),
+    onToggleTorch: () => setTorchEnabled((enabled) => !enabled),
   };
 
   const handleMusicQr = async ({ data }) => {
@@ -838,12 +842,7 @@ export default function NodeShoppingListsScreen({ section = "shopping", storePag
         {itemScannerVisible ? (
           <SafeAreaView style={styles.scannerSafe}>
             <QuickEan13Scanner
-              ean13Only
-              zoom={itemScannerZoom}
-              zoomLabel={getScannerZoomLabel(itemScannerZoom)}
-              torchEnabled={torchEnabled}
-              onChangeZoom={() => setItemScannerZoom(getNextScannerZoom)}
-              onToggleTorch={() => setTorchEnabled((enabled) => !enabled)}
+              {...productScannerControls}
               onDetected={handleItemBarcode}
               onCancel={closeItemScanner}
             />
@@ -940,14 +939,24 @@ export default function NodeShoppingListsScreen({ section = "shopping", storePag
           <View style={styles.modalActions}><Pressable onPress={() => setOfferFormVisible(false)} style={styles.cancelButton}><Text style={styles.cancelText}>Cancelar</Text></Pressable><Pressable disabled={!offerDraft.productName.trim() || !offerDraft.offerText.trim() || offerSubmitting} onPress={submitStoreOffer} style={[styles.createButton, (!offerDraft.productName.trim() || !offerDraft.offerText.trim() || offerSubmitting) && styles.disabled]}>{offerSubmitting ? <ActivityIndicator color="#fff" /> : <Text style={styles.createText}>Enviar</Text>}</Pressable></View>
         </View></View>
       </Modal>
-      <Modal visible={scannerVisible} animationType="slide" onRequestClose={() => { setScannerVisible(false); setTorchEnabled(false); scannerLockedRef.current = false; }}>
+      <Modal visible={scannerVisible} animationType="slide" onRequestClose={closeScanner}>
         <SafeAreaView style={styles.scannerSafe}>
-          <CameraView style={styles.scannerCamera} facing="back" enableTorch={torchEnabled} barcodeScannerSettings={{ barcodeTypes: scannerMode === "music" ? ["qr"] : barcodeTypes }} onBarcodeScanned={scannerLocked ? undefined : scannerMode === "music" ? handleMusicQr : handleBarcodeScanned} />
-          <View style={styles.scannerOverlay}>
-            <View style={styles.scannerTop}><Text style={styles.scannerTitle}>{scannerMode === "music" ? "Escanear QR de música" : "Escanear producto"}</Text><Pressable accessibilityRole="button" onPress={() => { setScannerVisible(false); setTorchEnabled(false); scannerLockedRef.current = false; }} style={styles.scannerClose}><Ionicons name="close" size={23} color="#fff" /></Pressable></View>
-            <View style={styles.scannerMiddle}><View style={styles.scanFrame} /><Text style={styles.scannerInstruction}>{scannerLocked ? "Leyendo código…" : scannerMode === "music" ? "Centra el QR musical en el marco" : "Centra el código de barras en el marco"}</Text></View>
-            <View style={styles.scannerBottom}><Pressable accessibilityRole="button" onPress={() => setTorchEnabled((value) => !value)} style={styles.torchButton}><Ionicons name={torchEnabled ? "flashlight" : "flashlight-outline"} size={19} color="#fff" /><Text style={styles.torchText}>{torchEnabled ? "Apagar luz" : "Linterna"}</Text></Pressable></View>
-          </View>
+          {scannerVisible && (scannerMode === "barcode" ? (
+            <QuickEan13Scanner
+              {...productScannerControls}
+              onDetected={(data) => handleBarcodeScanned({ data })}
+              onCancel={closeScanner}
+            />
+          ) : (
+            <>
+                <CameraView style={styles.scannerCamera} facing="back" enableTorch={torchEnabled} barcodeScannerSettings={{ barcodeTypes: ["qr"] }} onBarcodeScanned={scannerLocked ? undefined : handleMusicQr} />
+                <View style={styles.scannerOverlay}>
+                  <View style={styles.scannerTop}><Text style={styles.scannerTitle}>Escanear QR de música</Text><Pressable accessibilityRole="button" onPress={closeScanner} style={styles.scannerClose}><Ionicons name="close" size={23} color="#fff" /></Pressable></View>
+                  <View style={styles.scannerMiddle}><View style={styles.scanFrame} /><Text style={styles.scannerInstruction}>{scannerLocked ? "Leyendo código…" : "Centra el QR musical en el marco"}</Text></View>
+                  <View style={styles.scannerBottom}><Pressable accessibilityRole="button" onPress={() => setTorchEnabled((value) => !value)} style={styles.torchButton}><Ionicons name={torchEnabled ? "flashlight" : "flashlight-outline"} size={19} color="#fff" /><Text style={styles.torchText}>{torchEnabled ? "Apagar luz" : "Linterna"}</Text></Pressable></View>
+                </View>
+            </>
+          ))}
         </SafeAreaView>
       </Modal>
     </SafeAreaView>
