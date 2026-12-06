@@ -60,6 +60,32 @@ function parseAmount(value, fallback = 0) {
   return Number.isFinite(parsed) ? parsed : fallback;
 }
 
+function ProductsAndTotalRow({ checkedCount, total, currency, onCheckout, disabled }) {
+  return (
+    <View style={styles.bottomRow}>
+      <View style={styles.iconRow}>
+        <Ionicons name="cart-outline" size={17} color="#6B7280" />
+        <Text style={styles.productsText}>{checkedCount} {checkedCount === 1 ? "item" : "items"}</Text>
+      </View>
+      <Pressable
+        accessibilityRole="button"
+        disabled={disabled}
+        onPress={onCheckout}
+        style={({ pressed }) => [
+          styles.checkoutInlineButton,
+          pressed && styles.checkoutInlineButtonPressed,
+          disabled && styles.checkoutInlineButtonDisabled,
+        ]}
+      >
+        <Ionicons name="cart-outline" size={17} color="#FFFFFF" />
+        <Text style={styles.checkoutInlineText} numberOfLines={1}>
+          Finalizar · {formatMoney(total, currency)}
+        </Text>
+      </Pressable>
+    </View>
+  );
+}
+
 function formatMoney(value, currency = "EUR") {
   try {
     return new Intl.NumberFormat("es-ES", { style: "currency", currency }).format(value);
@@ -792,7 +818,20 @@ export default function NodeShoppingListsScreen({ section = "shopping", storePag
             {(() => {
               const selectedTotal = purchasedItems.reduce((sum, item) => sum + getItemSubtotal(item), 0);
               const currency = typeof selectedList.currency === "string" ? selectedList.currency : selectedList.currency?.code || DEFAULT_CURRENCY.code;
-              return <View style={styles.subtotalRow}><Text style={styles.subtotalLabel}>{selectedList.archived ? "Total de la compra" : "Total a pagar"}</Text><Text style={styles.subtotalValue}>{formatMoney(selectedTotal, currency)}</Text></View>;
+              return selectedList.archived ? (
+                <View style={styles.subtotalRow}>
+                  <Text style={styles.subtotalLabel}>Total de la compra</Text>
+                  <Text style={styles.subtotalValue}>{formatMoney(selectedTotal, currency)}</Text>
+                </View>
+              ) : (
+                <ProductsAndTotalRow
+                  checkedCount={purchasedItems.length}
+                  total={selectedTotal}
+                  currency={currency}
+                  onCheckout={() => archiveList(selectedList)}
+                  disabled={busy || purchasedItems.length === 0}
+                />
+              );
             })()}
             {detailItems.length ? detailItems.map((item) => {
               const unit = item.unit || item.priceInfo?.unit || "u";
@@ -994,6 +1033,35 @@ const styles = StyleSheet.create({
   historyCard: { flexDirection: "row", alignItems: "center", borderRadius: 15, padding: 13, backgroundColor: "#fff", borderWidth: 1, borderColor: "#e2e8f0", marginBottom: 9 }, historyIcon: { width: 42, height: 42, borderRadius: 13, backgroundColor: "#f3e8ff", alignItems: "center", justifyContent: "center" }, historyCopy: { flex: 1, marginLeft: 12 },
   empty: { alignItems: "center", padding: 30, borderRadius: 17, backgroundColor: "#fff", borderWidth: 1, borderColor: "#e2e8f0" }, emptyTitle: { marginTop: 12, color: "#334155", fontSize: 16, fontWeight: "700" }, emptyText: { marginTop: 5, color: "#64748b", textAlign: "center", fontSize: 13 }, loader: { marginVertical: 30 },
   detailCard: { marginTop: 14, padding: 18, borderRadius: 19, backgroundColor: "#fff", borderWidth: 1, borderColor: "#dbe5f3" }, detailHeader: { flexDirection: "row", alignItems: "flex-start" }, detailTitle: { color: "#172033", fontSize: 20, fontWeight: "800" }, detailMeta: { marginTop: 4, color: "#64748b", fontSize: 13 }, closeButton: { padding: 6 }, addProductButton: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7, minHeight: 43, marginTop: 14, borderRadius: 11, backgroundColor: "#eff6ff" }, addProductText: { color: "#2563eb", fontSize: 14, fontWeight: "700" }, subtotalRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", justifyContent: "space-between", gap: 8, marginTop: 10, paddingVertical: 10, paddingHorizontal: 12, backgroundColor: "#eff6ff" },
+  bottomRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+    marginTop: 10,
+    marginBottom: 4,
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: "#E5E7EB",
+    backgroundColor: "#FFFFFF",
+  },
+  iconRow: { flexDirection: "row", alignItems: "center", gap: 6 },
+  productsText: { color: "#6B7280", fontSize: 14, fontWeight: "600" },
+  checkoutInlineButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 7,
+    minHeight: 44,
+    maxWidth: "100%",
+    marginLeft: "auto",
+    paddingHorizontal: 12,
+    borderRadius: 11,
+    backgroundColor: "#16a34a",
+  },
+  checkoutInlineButtonPressed: { backgroundColor: "#15803d" },
+  checkoutInlineButtonDisabled: { opacity: 0.55 },
+  checkoutInlineText: { flexShrink: 1, color: "#FFFFFF", fontSize: 14, fontWeight: "700" },
   subtotalLabel: { color: "#1e3a8a", fontSize: 16, fontWeight: "700" },
   subtotalValue: { marginLeft: "auto", color: "#172554", fontSize: 30, fontWeight: "900", fontVariant: ["tabular-nums"], textAlign: "right" },
   itemRow: { minHeight: 58, flexDirection: "row", alignItems: "center", gap: 8 }, checkbox: { width: 22, height: 22, borderRadius: 7, borderWidth: 1.5, borderColor: "#94a3b8", alignItems: "center", justifyContent: "center" }, checkboxChecked: { backgroundColor: "#2563eb", borderColor: "#2563eb" }, itemCopy: { flex: 1, paddingVertical: 8 }, itemName: { color: "#334155", fontSize: 15, fontWeight: "600" }, itemMeta: { color: "#64748b", fontSize: 11, marginTop: 3 }, itemUnavailable: { color: "#64748b", textDecorationLine: "line-through" }, noItems: { paddingVertical: 18, color: "#64748b", fontSize: 14 }, detailActions: { flexDirection: "row", gap: 9, marginTop: 15 }, actionButton: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, minHeight: 40, paddingHorizontal: 12, borderRadius: 11, backgroundColor: "#eff6ff" }, actionDanger: { backgroundColor: "#fef2f2" }, actionText: { color: "#2563eb", fontSize: 13, fontWeight: "700" }, actionDangerText: { color: "#dc2626" },
