@@ -1,5 +1,6 @@
 import React, {
   useCallback,
+  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -26,11 +27,13 @@ import * as Sharing from "expo-sharing";
 import * as Clipboard from "expo-clipboard";
 import { useAction } from "convex/react";
 import { api } from "@/convex/_generated/api";
-import { libraryJsonApi } from "@/src/services/libraryJsonApi";
+import { createPostgresLibraryApi, libraryJsonApi as localLibraryApi } from "@/src/services/libraryJsonApi";
 import { I18nText as Text, I18nTextInput as TextInput } from "@/src/i18n";
 import WebPreviewCard from "@/src/components/chat/WebPreviewCard";
 import CachedLinkImage from "@/src/components/chat/CachedLinkImage";
 import { safeAlert } from "@/src/components/ui/alert/safeAlert";
+
+const LibraryApiContext = React.createContext(localLibraryApi);
 
 const CLIENT_ID_KEY = "shopp-chat-client-id";
 const LIBRARY_SETUP_KEY = "shopp-library-setup-v8-library-categories";
@@ -1426,12 +1429,13 @@ function ImportCheckbox({
 }
 
 function MinimalLinkTitle({ item, getLinkPreview, previewMode = "default" }) {
+  const libraryJsonApi = useContext(LibraryApiContext);
   // `bind` crea una función nueva en cada render. Al estar incluida en las
   // dependencias del efecto de vista previa, eso provocaba un bucle de
   // actualizaciones de React. Se mantiene una única referencia estable.
   const updatePreviewMetadata = useMemo(
     () => libraryJsonApi.updateMetadata.bind(libraryJsonApi),
-    [],
+    [libraryJsonApi],
   );
   const fallbackTitle = getLinkDisplayTitle(item);
   const [previewTitle, setPreviewTitle] = useState("");
@@ -1562,15 +1566,16 @@ function getClientId() {
 }
 
 function HashtagCatalogLoader({ onLoaded }) {
+  const libraryJsonApi = useContext(LibraryApiContext);
   useEffect(() => {
     let cancelled = false;
     libraryJsonApi.getHashtagCatalog().then((stats) => {
       if (!cancelled) onLoaded(stats);
-    });
+    }).catch(console.warn);
     return () => {
       cancelled = true;
     };
-  }, [onLoaded]);
+  }, [libraryJsonApi, onLoaded]);
 
   return (
     <View style={styles.hashtagCatalogLoading}>
@@ -1595,7 +1600,20 @@ export function LocalLibraryScreen({ onBack }) {
   return <LibraryContent onBack={onBack} isFocused />;
 }
 
+export function PostgresLibraryScreen({ accessToken, onBack }) {
+  const tokenRef = useRef(accessToken);
+  tokenRef.current = accessToken;
+  const [libraryApi] = useState(() => createPostgresLibraryApi(() => tokenRef.current));
+  return (
+    <LibraryApiContext.Provider value={libraryApi}>
+      <LibraryContent onBack={onBack} isFocused />
+    </LibraryApiContext.Provider>
+  );
+}
+
 function LibraryContent({ navigation, route, isFocused, getLinkPreview, onBack }) {
+  const libraryJsonApi = useContext(LibraryApiContext);
+  const usesPostgres = libraryJsonApi !== localLibraryApi;
   const { width: screenWidth } = useWindowDimensions();
   const [clientId] = useState(getClientId);
   const [urlInput, setUrlInput] = useState("");
@@ -1667,13 +1685,13 @@ function LibraryContent({ navigation, route, isFocused, getLinkPreview, onBack }
   );
 
   useEffect(() => {
-    if (!isFocused || newsCategoryCleanupStartedRef.current) return;
+    if (usesPostgres || !isFocused || newsCategoryCleanupStartedRef.current) return;
     newsCategoryCleanupStartedRef.current = true;
     libraryJsonApi.keepNewsAndYoutubeCategories().catch((error) => {
       newsCategoryCleanupStartedRef.current = false;
       console.warn("[LibraryScreen] news category cleanup failed", error);
     });
-  }, [isFocused]);
+  }, [isFocused, usesPostgres]);
 
   // React Navigation conserva las pantallas del stack montadas. Sin este
   // `skip`, Biblioteca seguía suscrita a Convex aun estando detrás de otra
@@ -1684,11 +1702,21 @@ function LibraryContent({ navigation, route, isFocused, getLinkPreview, onBack }
   );
   useEffect(() => {
     if (!isFocused) return;
-    libraryJsonApi.listFolders().then(setRawFolders).catch(console.warn);
-  }, [isFocused, localRevision]);
+    let cancelled = false;
+    libraryJsonApi.listFolders().then((items) => {
+      if (!cancelled) setRawFolders(items);
+    }).catch((error) => {
+      if (!cancelled && usesPostgres) {
+        safeAlert("No se pudo cargar la Biblioteca", error.message);
+      } else {
+        console.warn(error);
+      }
+    });
+    return () => { cancelled = true; };
+  }, [isFocused, libraryJsonApi, localRevision, usesPostgres]);
 
   useEffect(() => {
-    if (!isFocused || Platform.OS !== "web") return;
+    if (usesPostgres || !isFocused || Platform.OS !== "web") return;
     libraryJsonApi
       .getDiagnostics()
       .then((diagnostics) =>
@@ -1697,7 +1725,7 @@ function LibraryContent({ navigation, route, isFocused, getLinkPreview, onBack }
       .catch((error) =>
         console.warn("[Biblioteca] diagnóstico IndexedDB falló", error),
       );
-  }, [isFocused, localRevision]);
+  }, [isFocused, localRevision, usesPostgres]);
   const libraryBackup = useMemo(() => {
     if (exportStatus !== "Exhausted" || !Array.isArray(exportedLinks)) {
       return null;
@@ -2355,7 +2383,7 @@ function LibraryContent({ navigation, route, isFocused, getLinkPreview, onBack }
   useEffect(() => {
     // Esperar a conocer si existe una importación activa. Durante un reemplazo
     // no debemos recrear carpetas mientras la fase de limpieza está en curso.
-    if (!isFocused || activeImportJob === undefined || activeImportJob) return;
+    if (usesPostgres || !isFocused || activeImportJob === undefined || activeImportJob) return;
     const setupDone =
       Platform.OS === "web" &&
       typeof window !== "undefined" &&
@@ -2389,7 +2417,7 @@ function LibraryContent({ navigation, route, isFocused, getLinkPreview, onBack }
       .catch((error) =>
         console.warn("[LibraryScreen] folder setup failed", error),
       );
-  }, [activeImportJob, clientId, ensureDefaultFolders, isFocused]);
+  }, [activeImportJob, clientId, ensureDefaultFolders, isFocused, usesPostgres]);
 
   const folderById = useMemo(
     () => new Map(folders.map((folder) => [String(folder._id), folder])),
@@ -3340,6 +3368,20 @@ function LibraryContent({ navigation, route, isFocused, getLinkPreview, onBack }
     updateLibraryImportJobProgress,
   ]);
 
+  const combineDeviceLibrary = async () => {
+    if (backupBusy) return;
+    setBackupBusy(true);
+    try {
+      const snapshot = await localLibraryApi.getSnapshot();
+      const result = await libraryJsonApi.importBackup(snapshot);
+      safeAlert("Biblioteca combinada", `Enlaces nuevos: ${result.linksCreated}. Actualizados: ${result.linksUpdated}.`);
+    } catch (error) {
+      safeAlert("No se pudo combinar la biblioteca local", error.message);
+    } finally {
+      setBackupBusy(false);
+    }
+  };
+
   const handleImportBackup = useCallback(async () => {
     if (backupBusy) return;
     if (activeImportJob) {
@@ -3385,6 +3427,12 @@ function LibraryContent({ navigation, route, isFocused, getLinkPreview, onBack }
         throw new Error("La copia está incompleta: faltan carpetas o enlaces.");
       }
 
+      if (usesPostgres) {
+        const merged = await libraryJsonApi.importBackup(parsed);
+        safeAlert("Biblioteca combinada", `Enlaces nuevos: ${merged.linksCreated}. Actualizados: ${merged.linksUpdated}.`);
+        return;
+      }
+
       const folderCount = parsed.data.folders.length;
       const linkCount = parsed.data.links.length;
       const sourceCount = parsed.data.links.filter((link) =>
@@ -3424,7 +3472,7 @@ function LibraryContent({ navigation, route, isFocused, getLinkPreview, onBack }
     } finally {
       setBackupBusy(false);
     }
-  }, [activeImportJob, backupBusy]);
+  }, [activeImportJob, backupBusy, libraryJsonApi, usesPostgres]);
 
   const importCategories = importReview?.categories || [];
   const importCatalogSources = importCategories.find(
@@ -3950,6 +3998,16 @@ function LibraryContent({ navigation, route, isFocused, getLinkPreview, onBack }
                   <Ionicons name="download-outline" size={17} color="#2563eb" />
                   <Text style={styles.backupButtonText}>Importar JSON</Text>
                 </Pressable>
+                {usesPostgres ? (
+                  <Pressable
+                    onPress={combineDeviceLibrary}
+                    disabled={backupBusy}
+                    style={[styles.backupButton, styles.toolsModalActionButton, backupBusy && styles.buttonDisabled]}
+                  >
+                    <Ionicons name="git-merge-outline" size={17} color="#2563eb" />
+                    <Text style={styles.backupButtonText}>Combinar biblioteca de este dispositivo</Text>
+                  </Pressable>
+                ) : null}
                 {activeImportJob ? (
                   <Pressable
                     onPress={() => {
