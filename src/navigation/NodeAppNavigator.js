@@ -11,7 +11,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { I18nText as Text } from "@/src/i18n";
 import AuthStack from "@/src/navigation/AuthStack";
 import DialogHost from "@/src/components/ui/alert/DialogHost";
-import { LocalLibraryScreen } from "@/src/screens/library/LibraryScreen";
+import { PostgresLibraryScreen } from "@/src/screens/library/LibraryScreen";
 import BarcodeSettingsScreen from "@/src/screens/settings/BarcodeSettingsScreen";
 import SearchEngines from "@/src/screens/settings/SearchEngines";
 import NodeSettingsSections from "@/src/screens/auth/node/NodeSettingsSections";
@@ -246,7 +246,7 @@ export default function NodeAppNavigator() {
     if (activeScreen === "library" && canAccessUtility(user, utilityAccess.library)) {
       return withTabs(
         <>
-          <LocalLibraryScreen onBack={() => setActiveScreen("shopping")} />
+          <PostgresLibraryScreen key={user.id} accessToken={accessToken} onBack={() => setActiveScreen("shopping")} />
           <DialogHost />
         </>,
         "shopping",

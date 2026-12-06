@@ -14,6 +14,7 @@ import { dashboardApiRouter, dashboardPages } from './routes/dashboard.js';
 import { adminUsersRouter } from './routes/adminUsers.js';
 import { musicPlaylistsRouter } from './routes/musicPlaylists.js';
 import { classicalPlaylistsRouter } from './routes/classicalPlaylists.js';
+import { linkLibraryRouter } from './routes/linkLibrary.js';
 import { config } from './config.js';
 
 const app = express();
@@ -40,6 +41,7 @@ app.use(['/api/v1/music-playlists', '/api/v1/classical-playlists'], express.json
 app.use('/api/v1/chat/media', chatMediaRouter);
 app.use('/api/v1/chat/shared-playlists', express.json({ limit: '512kb' }));
 app.post('/api/v1/shopping/user-data', express.json({ limit: '12mb' }));
+app.use('/api/v1/link-library', linkLibraryRouter);
 app.use(express.json({ limit: '64kb' }));
 
 app.get('/health', (_req, res) => res.json({ status: 'ok' }));

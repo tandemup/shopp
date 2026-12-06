@@ -60,28 +60,34 @@ function parseAmount(value, fallback = 0) {
   return Number.isFinite(parsed) ? parsed : fallback;
 }
 
-function ProductsAndTotalRow({ checkedCount, total, currency, onCheckout, disabled }) {
+function ProductsAndTotalRow({ checkedCount, total, currency, onAddProduct, onCheckout, disabled }) {
   return (
     <View style={styles.bottomRow}>
       <View style={styles.iconRow}>
         <Ionicons name="cart-outline" size={17} color="#6B7280" />
         <Text style={styles.productsText}>{checkedCount} {checkedCount === 1 ? "item" : "items"}</Text>
       </View>
-      <Pressable
-        accessibilityRole="button"
-        disabled={disabled}
-        onPress={onCheckout}
-        style={({ pressed }) => [
-          styles.checkoutInlineButton,
-          pressed && styles.checkoutInlineButtonPressed,
-          disabled && styles.checkoutInlineButtonDisabled,
-        ]}
-      >
-        <Ionicons name="cart-outline" size={17} color="#FFFFFF" />
-        <Text style={styles.checkoutInlineText} numberOfLines={1}>
-          Finalizar · {formatMoney(total, currency)}
-        </Text>
-      </Pressable>
+      <View style={styles.checkoutActions}>
+        <Pressable accessibilityRole="button" onPress={onAddProduct} style={styles.addProductButton}>
+          <Ionicons name="add-circle-outline" size={20} color="#2563eb" />
+          <Text style={styles.addProductText}>Añadir producto</Text>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          disabled={disabled}
+          onPress={onCheckout}
+          style={({ pressed }) => [
+            styles.checkoutInlineButton,
+            pressed && styles.checkoutInlineButtonPressed,
+            disabled && styles.checkoutInlineButtonDisabled,
+          ]}
+        >
+          <Ionicons name="cart-outline" size={17} color="#FFFFFF" />
+          <Text style={styles.checkoutInlineText} numberOfLines={1}>
+            Finalizar · {formatMoney(total, currency)}
+          </Text>
+        </Pressable>
+      </View>
     </View>
   );
 }
@@ -814,7 +820,6 @@ export default function NodeShoppingListsScreen({ section = "shopping", storePag
               {!selectedList.archived ? <View style={styles.storeActions}><Pressable accessibilityRole="button" onPress={() => { setStoreError(""); setStorePickerVisible(true); if (!stores.length) loadStores(); }} style={styles.storeChoose}><Text style={styles.storeChooseText}>{selectedList.storeId ? "Cambiar" : "Asignar"}</Text></Pressable>{selectedList.storeId ? <Pressable accessibilityRole="button" onPress={openStoreOffers} style={styles.storeChoose}><Ionicons name="pricetag-outline" size={15} color="#2563eb" /><Text style={styles.storeChooseText}>Ofertas</Text></Pressable> : null}</View> : null}
             </View> : null}
             {offerSubmitted ? <View style={styles.offerSubmitted}><Ionicons name="checkmark-circle-outline" size={19} color="#15803d" /><Text style={styles.offerSubmittedText}>Solicitud de oferta enviada; queda pendiente de revisión.</Text><Pressable onPress={() => setOfferSubmitted(false)}><Ionicons name="close" size={18} color="#64748b" /></Pressable></View> : null}
-            {!selectedList.archived ? <Pressable accessibilityRole="button" onPress={() => openItemEditor()} style={styles.addProductButton}><Ionicons name="add-circle-outline" size={20} color="#2563eb" /><Text style={styles.addProductText}>Añadir producto</Text></Pressable> : null}
             {(() => {
               const selectedTotal = purchasedItems.reduce((sum, item) => sum + getItemSubtotal(item), 0);
               const currency = typeof selectedList.currency === "string" ? selectedList.currency : selectedList.currency?.code || DEFAULT_CURRENCY.code;
@@ -828,6 +833,7 @@ export default function NodeShoppingListsScreen({ section = "shopping", storePag
                   checkedCount={purchasedItems.length}
                   total={selectedTotal}
                   currency={currency}
+                  onAddProduct={() => openItemEditor()}
                   onCheckout={() => archiveList(selectedList)}
                   disabled={busy || purchasedItems.length === 0}
                 />
@@ -1032,7 +1038,7 @@ const styles = StyleSheet.create({
   listCard: { flexDirection: "row", alignItems: "center", borderRadius: 17, padding: 15, backgroundColor: "#fff", borderWidth: 1, borderColor: "#e2e8f0", marginBottom: 10 }, listCardSelected: { borderColor: "#93b4ff", backgroundColor: "#f8fbff" }, listIcon: { width: 48, height: 48, borderRadius: 15, backgroundColor: "#eaf1ff", alignItems: "center", justifyContent: "center" }, listCopy: { flex: 1, marginLeft: 13 }, listName: { color: "#172033", fontSize: 17, fontWeight: "700" }, listMeta: { color: "#64748b", fontSize: 13, marginTop: 4 },
   historyCard: { flexDirection: "row", alignItems: "center", borderRadius: 15, padding: 13, backgroundColor: "#fff", borderWidth: 1, borderColor: "#e2e8f0", marginBottom: 9 }, historyIcon: { width: 42, height: 42, borderRadius: 13, backgroundColor: "#f3e8ff", alignItems: "center", justifyContent: "center" }, historyCopy: { flex: 1, marginLeft: 12 },
   empty: { alignItems: "center", padding: 30, borderRadius: 17, backgroundColor: "#fff", borderWidth: 1, borderColor: "#e2e8f0" }, emptyTitle: { marginTop: 12, color: "#334155", fontSize: 16, fontWeight: "700" }, emptyText: { marginTop: 5, color: "#64748b", textAlign: "center", fontSize: 13 }, loader: { marginVertical: 30 },
-  detailCard: { marginTop: 14, padding: 18, borderRadius: 19, backgroundColor: "#fff", borderWidth: 1, borderColor: "#dbe5f3" }, detailHeader: { flexDirection: "row", alignItems: "flex-start" }, detailTitle: { color: "#172033", fontSize: 20, fontWeight: "800" }, detailMeta: { marginTop: 4, color: "#64748b", fontSize: 13 }, closeButton: { padding: 6 }, addProductButton: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7, minHeight: 43, marginTop: 14, borderRadius: 11, backgroundColor: "#eff6ff" }, addProductText: { color: "#2563eb", fontSize: 14, fontWeight: "700" }, subtotalRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", justifyContent: "space-between", gap: 8, marginTop: 10, paddingVertical: 10, paddingHorizontal: 12, backgroundColor: "#eff6ff" },
+  detailCard: { marginTop: 14, padding: 18, borderRadius: 19, backgroundColor: "#fff", borderWidth: 1, borderColor: "#dbe5f3" }, detailHeader: { flexDirection: "row", alignItems: "flex-start" }, detailTitle: { color: "#172033", fontSize: 20, fontWeight: "800" }, detailMeta: { marginTop: 4, color: "#64748b", fontSize: 13 }, closeButton: { padding: 6 }, addProductButton: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7, minHeight: 44, paddingHorizontal: 10, borderRadius: 11, backgroundColor: "#eff6ff" }, addProductText: { color: "#2563eb", fontSize: 14, fontWeight: "700" }, subtotalRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", justifyContent: "space-between", gap: 8, marginTop: 10, paddingVertical: 10, paddingHorizontal: 12, backgroundColor: "#eff6ff" },
   bottomRow: {
     flexDirection: "row",
     flexWrap: "wrap",
@@ -1048,14 +1054,14 @@ const styles = StyleSheet.create({
   },
   iconRow: { flexDirection: "row", alignItems: "center", gap: 6 },
   productsText: { color: "#6B7280", fontSize: 14, fontWeight: "600" },
+  checkoutActions: { flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-end", gap: 8, maxWidth: "100%", marginLeft: "auto" },
   checkoutInlineButton: {
     flexDirection: "row",
     alignItems: "center",
     gap: 7,
     minHeight: 44,
     maxWidth: "100%",
-    marginLeft: "auto",
-    paddingHorizontal: 12,
+    paddingHorizontal: 10,
     borderRadius: 11,
     backgroundColor: "#16a34a",
   },
