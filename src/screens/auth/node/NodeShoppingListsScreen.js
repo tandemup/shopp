@@ -30,6 +30,7 @@ import { nodeShoppingListsApi } from "@/src/api/providers/node/shoppingLists";
 import { nodeProductsApi } from "@/src/api/providers/node/products";
 import { nodeProductReviewsApi } from "@/src/api/providers/node/productReviews";
 import { nodeScanHistoryApi } from "@/src/api/providers/node/scanHistory";
+import { lookupNodeScannerProduct, searchScannedProductWithAi } from "@/src/services/nodeScannerLookup";
 import { nodeStoresApi } from "@/src/api/providers/node/stores";
 import { nodeStoreOffersApi } from "@/src/api/providers/node/storeOffers";
 import { DEFAULT_CURRENCY } from "@/src/constants/currency";
@@ -211,7 +212,7 @@ export default function NodeShoppingListsScreen({ section = "shopping", storePag
   const canUseStores = user?.role === "admin" || user?.permissions?.stores === true;
   const [cameraPermission, requestCameraPermission] = useCameraPermissions();
   const scannerLockedRef = useRef(false);
-  const [searchCode, setSearchCode] = useState("");
+  const [scannedProduct, setScannedProduct] = useState(null);
   const [scannerMode, setScannerMode] = useState("barcode");
   const [lists, setLists] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -453,7 +454,6 @@ export default function NodeShoppingListsScreen({ section = "shopping", storePag
     scannerLockedRef.current = false;
     setScannerLocked(false);
     setTorchEnabled(false);
-    if (mode !== "music") setSearchCode("");
     setScannerMode(mode === "music" ? "music" : "barcode");
     setScannerVisible(true);
   };
@@ -463,7 +463,6 @@ export default function NodeShoppingListsScreen({ section = "shopping", storePag
     const barcode = normalizeBarcode(data);
     if (!isSupportedRetailBarcode(barcode)) return;
     scannerLockedRef.current = true;
-    setSearchCode(barcode);
     setScannerLocked(true);
     setScannerVisible(false);
     setTorchEnabled(false);
@@ -473,6 +472,26 @@ export default function NodeShoppingListsScreen({ section = "shopping", storePag
     showScanHint(`Código ${barcode} leído. Consultando catálogo…`);
 
     try {
+      if (section === "scanner") {
+        setScannedProduct(null);
+        const result = await lookupNodeScannerProduct(accessToken, barcode);
+        const product = { ...result.product };
+        if (productType && !product.productType) product.productType = productType;
+        if (notes && !product.notes) product.notes = notes;
+        setScannedProduct({ product, showAi: !result.source, error: result.error });
+        if (result.source) {
+          showScanHint("Producto encontrado. Revisa los datos de la ficha.");
+        } else if (result.error) {
+          showScanHint("La consulta quedó incompleta. Puedes reintentar o buscar con Google Modo IA.");
+        } else {
+          const opened = await searchScannedProductWithAi(barcode, product.productType);
+          showScanHint(opened.ok
+            ? "Búsqueda abierta. Puedes pegar el JSON de Google en la ficha."
+            : "No hay una ficha guardada. Pulsa Buscar con Google Modo IA para abrir el navegador.");
+        }
+        return;
+      }
+
       let product = null;
       let catalogAvailable = false;
       try {
@@ -485,7 +504,7 @@ export default function NodeShoppingListsScreen({ section = "shopping", storePag
           catalogAvailable = true;
         } catch { product = null; }
       }
-      if (product && section !== "scanner") {
+      if (product) {
         setItemDraft((draft) => ({
           ...draft,
           name: product.name || "",
@@ -493,7 +512,6 @@ export default function NodeShoppingListsScreen({ section = "shopping", storePag
           categoryName: product.category || product.subcategory || draft.categoryName,
         }));
       }
-      let historyError = false;
       await nodeScanHistoryApi.save(accessToken, {
         barcode,
         name: product?.name || null,
@@ -504,18 +522,14 @@ export default function NodeShoppingListsScreen({ section = "shopping", storePag
         ...(notes ? { notes } : {}),
         source: productType ? "manual" : "scanner",
         scannedAt: new Date().toISOString(),
-      }).catch(() => { historyError = true; });
-      if (section === "scanner" && historyError) {
-        showScanHint(`Código ${barcode} leído. No se pudo guardar en el historial.`);
-        return;
-      }
-      showScanHint(section === "scanner"
-        ? product?.name ? `${product.name} · ${barcode}` : (catalogAvailable ? `Código ${barcode} sin ficha en el catálogo.` : `Código ${barcode} leído. No se pudo consultar el catálogo.`)
-        : product?.name
+      }).catch(() => {});
+      showScanHint(product?.name
         ? `Producto encontrado: ${product.name}. Revisa sus datos.`
         : catalogAvailable
           ? `Código ${barcode} registrado. Añade el nombre y los datos del producto.`
           : `Código ${barcode} leído. No se pudo consultar el catálogo; puedes completar el producto manualmente.`);
+    } catch (error) {
+      showScanHint(error?.message || "No se pudo consultar el producto.");
     } finally {
       setScannerLocked(false);
       scannerLockedRef.current = false;
@@ -725,7 +739,8 @@ export default function NodeShoppingListsScreen({ section = "shopping", storePag
             storeLoading={storeLoading} storeError={storeError} loadStores={loadStores}
             toggleFavorite={toggleStoreFavorite} isAdmin={isDashboardAdmin} />
         ) : section === "scanner" ? (
-          <NodeScannerUtility accessToken={accessToken} onCamera={openScanner} hint={scannerTabHint} searchCode={searchCode}
+          <NodeScannerUtility accessToken={accessToken} onCamera={openScanner} hint={scannerTabHint} scannedProduct={scannedProduct}
+            scanBusy={scannerLocked} syncHistory={user?.scanHistorySyncEnabled === true}
             isAdmin={isDashboardAdmin && __DEV__}
             onLookup={input => {
               if (!isSupportedRetailBarcode(normalizeBarcode(input.data))) throw new Error("Introduce un código de barras válido.");

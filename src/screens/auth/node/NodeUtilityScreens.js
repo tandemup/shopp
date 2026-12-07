@@ -10,8 +10,8 @@ import { getValidCoords } from "@/src/utils/maps/getValidCoords";
 import { openGoogleMaps, openGoogleMapsSearch } from "@/src/utils/maps/openGoogleMaps";
 import { nodeStoresApi } from "@/src/api/providers/node/stores";
 import { DEFAULT_PRODUCT_SEARCH_TYPE, PRODUCT_SEARCH_TYPES } from "@/src/constants/productSearchTypes";
-import { openSearchEngine } from "@/src/constants/searchEngines";
-import { getSearchSettings } from "@/src/storage/settingsStorage";
+import { getScannedEntryByBarcode, getScannedHistory, updateScannedEntry } from "@/src/services/scannerHistory";
+import { parseScannedProductAnswer, SCAN_PRODUCT_FIELDS, searchScannedProductWithAi } from "@/src/services/nodeScannerLookup";
 import { nodeScanHistoryApi } from "@/src/api/providers/node/scanHistory";
 
 import { safeAlert } from "@/src/components/ui/alert/safeAlert";
@@ -291,7 +291,69 @@ export function NodeStoresUtility({ accessToken, stores, storeError, storeLoadin
   );
 }
 
-export function NodeScannerUtility({ accessToken, onCamera, onLookup, hint, isAdmin, searchCode }) {
+function ScannedProductForm({ result, onSave, busy, onRetry }) {
+  const [draft, setDraft] = useState(result.product);
+  const [answer, setAnswer] = useState("");
+  const [feedback, setFeedback] = useState("");
+
+  const search = async () => {
+    setFeedback("");
+    const opened = await searchScannedProductWithAi(draft.barcode, draft.productType);
+    if (!opened.ok) setFeedback("No se pudo abrir Google Modo IA. Comprueba los permisos del navegador.");
+  };
+
+  const applyAnswer = () => {
+    try {
+      const fields = parseScannedProductAnswer(answer, draft.barcode);
+      if (!fields.name) throw new Error("La respuesta no incluye un nombre. Puedes escribirlo manualmente.");
+      setDraft((current) => ({ ...current, ...fields }));
+      setFeedback("Datos cargados. Revísalos antes de guardar.");
+    } catch (error) {
+      setFeedback(error instanceof SyntaxError ? "El texto pegado no es un JSON válido." : error.message);
+    }
+  };
+
+  return (
+    <View style={styles.manual}>
+      <Text style={styles.label}>Ficha del producto · {draft.barcode}</Text>
+      {SCAN_PRODUCT_FIELDS.map(([field, label]) => (
+        <View key={field}>
+          <Text style={styles.description}>{label}</Text>
+          <TextInput
+            accessibilityLabel={label}
+            editable={!busy}
+            style={styles.input}
+            multiline={field === "notes"}
+            autoCapitalize={field === "url" || field === "imageUrl" ? "none" : "sentences"}
+            value={typeof draft[field] === "string" ? draft[field] : ""}
+            onChangeText={(value) => setDraft((current) => ({ ...current, [field]: value }))}
+          />
+        </View>
+      ))}
+      {result.showAi ? (
+        <>
+          <UtilityCard icon="sparkles-outline" title="Buscar con Google Modo IA" disabled={busy} onPress={search} />
+          {result.error ? (
+            <UtilityCard icon="refresh-outline" title="Reintentar consulta" disabled={busy} onPress={onRetry} />
+          ) : null}
+          <TextInput
+            accessibilityLabel="Respuesta JSON de Google Modo IA"
+            placeholder="Pega aquí el JSON de Google Modo IA"
+            style={styles.input}
+            multiline
+            value={answer}
+            onChangeText={setAnswer}
+          />
+          <UtilityCard icon="document-text-outline" title="Rellenar ficha con JSON" disabled={busy || !answer.trim()} onPress={applyAnswer} />
+        </>
+      ) : null}
+      {feedback ? <Text accessibilityLiveRegion="polite">{feedback}</Text> : null}
+      <UtilityCard icon="save-outline" title="Guardar ficha" disabled={busy || !draft.name?.trim()} onPress={() => onSave(draft)} />
+    </View>
+  );
+}
+
+export function NodeScannerUtility({ accessToken, onCamera, onLookup, hint, isAdmin, scannedProduct, scanBusy, syncHistory }) {
   const [history, setHistory] = useState(null);
 
   const [barcode, setBarcode] = useState("");
@@ -308,6 +370,42 @@ export function NodeScannerUtility({ accessToken, onCamera, onLookup, hint, isAd
     catch (error) { setMessage(error?.message || "No se pudo completar la operación."); }
     finally { setBusy(false); }
   }
+
+  async function loadHistory() {
+    const local = await getScannedHistory();
+    try {
+      const remote = await nodeScanHistoryApi.list(accessToken, 300);
+      const entries = new Map(remote.map((item) => [item.barcode, item]));
+      local.forEach((item) => entries.set(item.barcode, item));
+      return [...entries.values()].sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
+    } catch (error) {
+      if (!local.length) throw error;
+      setMessage("Solo se pudo consultar el historial del dispositivo.");
+      return local;
+    }
+  }
+
+  const saveProduct = (draft) => run(async () => {
+    const fields = Object.fromEntries(SCAN_PRODUCT_FIELDS.map(([field]) => [
+      field, typeof draft[field] === "string" ? draft[field].trim() : "",
+    ]));
+    const saved = await updateScannedEntry(draft.barcode, { ...draft, ...fields, productUrl: fields.url });
+    const persisted = await getScannedEntryByBarcode(draft.barcode);
+    if (!persisted || Object.entries(fields).some(([field, value]) => persisted[field] !== value)) {
+      throw new Error("No se pudo guardar la ficha en el almacenamiento del dispositivo.");
+    }
+    if (syncHistory) {
+      try {
+        await nodeScanHistoryApi.save(accessToken, {
+          ...fields, barcode: saved.barcode, productUrl: fields.url, scannedAt: saved.scannedAt,
+        });
+      } catch (error) {
+        setMessage(`Ficha guardada en este dispositivo. No se pudo sincronizar: ${error.message}`);
+        return;
+      }
+    }
+    setMessage(syncHistory ? "Ficha guardada y sincronizada." : "Ficha guardada en este dispositivo.");
+  });
 
   return (
     <View style={styles.screen}>
@@ -326,15 +424,15 @@ export function NodeScannerUtility({ accessToken, onCamera, onLookup, hint, isAd
           } catch (error) {
             throw new Error(`${imported} registros importados antes del error. ${error.message}`);
           }
-          if (history) setHistory(await nodeScanHistoryApi.list(accessToken, 300));
+          if (history) setHistory(await loadHistory());
         })}
-        onExport={() => run(async () => exportTransfer("shopp-scanner-products", "products", await nodeScanHistoryApi.list(accessToken, 300)))}
+        onExport={() => run(async () => exportTransfer("shopp-scanner-products", "products", await loadHistory()))}
       />
       {message ? <Text accessibilityLiveRegion="polite">{message}</Text> : null}
       {!history ? (
         <>
-          <UtilityCard icon="barcode-outline" title="Escanear nuevo producto" subtitle="Abre la cámara para leer un código de barras." disabled={busy} onPress={() => onCamera("barcode")} />
-          <UtilityCard icon="musical-notes-outline" title="Escanear QR de música" subtitle="Abre el enlace de YouTube de la tarjeta musical." disabled={busy} onPress={() => onCamera("music")} />
+          <UtilityCard icon="barcode-outline" title="Escanear nuevo producto" subtitle="Abre la cámara para leer un código de barras." disabled={busy || scanBusy} onPress={() => onCamera("barcode")} />
+          <UtilityCard icon="musical-notes-outline" title="Escanear QR de música" subtitle="Abre el enlace de YouTube de la tarjeta musical." disabled={busy || scanBusy} onPress={() => onCamera("music")} />
           {isAdmin && (
             <View style={styles.manual}>
               <Text style={styles.label}>Introducir código manualmente</Text>
@@ -347,18 +445,20 @@ export function NodeScannerUtility({ accessToken, onCamera, onLookup, hint, isAd
               </View>
               <TextInput accessibilityLabel="Información adicional" placeholder="Información adicional opcional" style={styles.input} value={notes} onChangeText={setNotes} />
               <TextInput accessibilityLabel="Código de barras" placeholder="Código de barras" keyboardType="numeric" style={styles.input} value={barcode} onChangeText={setBarcode} />
-              <UtilityCard icon="arrow-forward" title="Continuar" disabled={busy || !barcode.trim()} onPress={() => run(() => onLookup({ data: barcode, productType: type, notes: notes.trim() }))} />
+              <UtilityCard icon="arrow-forward" title="Continuar" disabled={busy || scanBusy || !barcode.trim()} onPress={() => run(() => onLookup({ data: barcode, productType: type, notes: notes.trim() }))} />
             </View>
           )}
           {hint ? <Text accessibilityLiveRegion="polite" style={styles.description}>{hint}</Text> : null}
-          {searchCode ? (
-            <UtilityCard icon="search-outline" title="Buscar producto en la web" subtitle={searchCode}
-              disabled={busy} onPress={() => run(async () => {
-                const settings = await getSearchSettings();
-                await openSearchEngine(settings.selectedProductEngine || settings.generalEngine, searchCode);
-              })} />
+          {scannedProduct ? (
+            <ScannedProductForm
+              key={scannedProduct.product.barcode}
+              result={scannedProduct}
+              busy={busy || scanBusy}
+              onSave={saveProduct}
+              onRetry={() => onLookup({ data: scannedProduct.product.barcode }).catch((error) => setMessage(error.message))}
+            />
           ) : null}
-          <UtilityCard icon="time-outline" title="Historial de escaneos" subtitle="Ver productos y códigos escaneados." disabled={busy} onPress={() => run(async () => setHistory(await nodeScanHistoryApi.list(accessToken, 300)))} />
+          <UtilityCard icon="time-outline" title="Historial de escaneos" subtitle="Ver productos y códigos escaneados." disabled={busy} onPress={() => run(async () => setHistory(await loadHistory()))} />
         </>
       ) : (
         <>
