@@ -19,7 +19,7 @@ function splitAuthorAndSingle(value) {
     : { author: "", single: text };
 }
 
-export default function CustomYouTubePlaylistCard({ playlist, userName, dateLabel, canDelete, canEdit, deleting, onDelete, onEdit, onExport, onCreateCard, shareable = false, onToggleShareable, shareDescription, isTutorial = false, isNews = false, isClassical = false, onOpenCatalog, worksCount = 0, squareArtwork = false, showItemCount = false, exportLabel = "Exportar JSON", referenceLayout = false, style }) {
+export default function CustomYouTubePlaylistCard({ playlist, userName, dateLabel, canDelete, canEdit, deleting, onDelete, onEdit, onExport, onCreateCard, shareable = false, onToggleShareable, shareDescription, isTutorial = false, isNews = false, isClassical = false, onOpenCatalog, worksCount = 0, squareArtwork = false, showItemCount = false, exportLabel = "Exportar JSON", referenceLayout = false, compactCollection = false, style }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const { width: viewportWidth } = useWindowDimensions();
   const compactCard = viewportWidth < 520;
@@ -74,7 +74,7 @@ export default function CustomYouTubePlaylistCard({ playlist, userName, dateLabe
   const coverSide = isClassical ? 128 : compactCard ? 100 : CARD_HEIGHT;
   const referenceHeight = isClassical ? 128 : compactCard ? 104 : 90;
   const referenceCover = { width: isClassical ? 150 : 160, maxWidth: compactCard ? "34%" : "42%", height: referenceHeight, flexShrink: 0 };
-  const coverLayout = referenceLayout ? referenceCover : squareArtwork
+  const coverLayout = compactCollection ? styles.collectionCover : referenceLayout ? referenceCover : squareArtwork
     ? [
       { width: coverSide, height: coverSide, flexShrink: 0 },
       wideThumbnail && { width: Math.round(coverSide * 16 / 9), maxWidth: "42%" },
@@ -82,7 +82,7 @@ export default function CustomYouTubePlaylistCard({ playlist, userName, dateLabe
     : [compactCard && styles.coverPhone, compactCard && { width: coverWidth }, isClassical && styles.classicalCover];
   return (
     <View style={[styles.card, isNews && styles.newsCard, isClassical && styles.classicalCard, style]}>
-      <Pressable onPress={() => playback.open(playlist, { isTutorial })} style={[styles.summary, compactCard && styles.summaryPhone, isClassical && styles.classicalSummary, referenceLayout && { height: referenceHeight }]}>
+      <Pressable onPress={() => playback.open(playlist, { isTutorial })} style={[styles.summary, compactCard && styles.summaryPhone, isClassical && styles.classicalSummary, referenceLayout && { height: referenceHeight }, compactCollection && styles.collectionSummary]}>
         {coverUri ? (
           <Image
             source={{ uri: coverUri }}
@@ -94,7 +94,7 @@ export default function CustomYouTubePlaylistCard({ playlist, userName, dateLabe
             <Ionicons name="albums" size={36} color="#fff" />
           </View>
         )}
-        <View style={[styles.summaryText, compactCard && styles.summaryTextPhone, isClassical && styles.classicalText, referenceLayout && { height: referenceHeight }]}>
+        <View style={[styles.summaryText, compactCard && styles.summaryTextPhone, isClassical && styles.classicalText, referenceLayout && { height: referenceHeight }, compactCollection && styles.collectionText]}>
           <View style={styles.metaRow}>
             <Text style={styles.user} numberOfLines={1} ellipsizeMode="tail">
               {isClassical ? (composer || "Compositor no especificado") : displayName}
@@ -121,11 +121,11 @@ export default function CustomYouTubePlaylistCard({ playlist, userName, dateLabe
           ) : (
             <>
               {author ? <Text style={styles.author} numberOfLines={1} ellipsizeMode="tail">{author}</Text> : null}
-              <Text style={styles.title} numberOfLines={1} ellipsizeMode="tail">{single}</Text>
+              <Text style={styles.title} numberOfLines={compactCollection ? 2 : 1} ellipsizeMode="tail">{single}</Text>
             </>
           )}
           {onToggleShareable ? (
-            <View style={styles.shareRow}>
+            <View style={[styles.shareRow, compactCollection && styles.collectionShareRow]}>
               <Text style={styles.itemCount}>{tracks.length} {isClassical ? (tracks.length === 1 ? "movimiento" : "movimientos") : (tracks.length === 1 ? "item" : "items")}</Text>
               <Pressable
                 accessibilityRole="checkbox"
@@ -137,7 +137,7 @@ export default function CustomYouTubePlaylistCard({ playlist, userName, dateLabe
                   event.stopPropagation();
                   onToggleShareable(!shareable);
                 }}
-                style={styles.shareControl}
+                style={[styles.shareControl, compactCollection && styles.collectionShareControl]}
                 hitSlop={6}
               >
                 <Ionicons
@@ -206,6 +206,11 @@ const styles = StyleSheet.create({
   },
   newsCard: { width: CARD_WIDTH },
   classicalCard: { width: 560 },
+  collectionSummary: { height: 'auto', minHeight: 80, alignItems: 'center' },
+  collectionCover: { width: 80, height: 80, alignSelf: 'center', flexShrink: 0 },
+  collectionText: { height: 'auto', alignSelf: 'stretch', paddingTop: 4, paddingBottom: 0 },
+  collectionShareRow: { height: 'auto', minHeight: 44, flexWrap: 'wrap', columnGap: 8, rowGap: 0 },
+  collectionShareControl: { minHeight: 44 },
   classicalSummary: { height: 128, overflow: "hidden" },
   classicalCover: { height: 128, width: 150 },
   classicalText: { height: 128, paddingVertical: 6, justifyContent: "flex-start" },
