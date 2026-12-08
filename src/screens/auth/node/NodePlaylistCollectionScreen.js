@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import ClassicalTrackOrder, { ClassicalTrackOrderButton, moveClassicalTrack } from "@/src/screens/playlist/ClassicalTrackOrder";
-import { ActivityIndicator, BackHandler, FlatList, Image, Modal, Platform, Pressable, SafeAreaView, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, BackHandler, FlatList, Image, Modal, Platform, Pressable, SafeAreaView, ScrollView, Share, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
 import { Ionicons } from '@expo/vector-icons';
@@ -233,6 +233,9 @@ function parseDraft(title, drafts, collection, classicalDetails) {
 export default function NodePlaylistCollectionScreen({ accessToken, onBack, collection, playlistsApi }) {
   const isClassical = collection === 'classical';
   const screenTitle = isClassical ? 'Música clásica' : 'Play List';
+  const { width } = useWindowDimensions();
+  const compactLayout = width < 600;
+  const [toolbarMenuOpen, setToolbarMenuOpen] = useState(false);
   const backupType = isClassical ? 'shopp-youtube-classical-playlist' : 'shopp-youtube-playlist';
   const searchLabel = isClassical ? 'Buscar música clásica' : 'Buscar playlists';
   const [local, setLocal] = useState([]);
@@ -715,6 +718,7 @@ export default function NodePlaylistCollectionScreen({ accessToken, onBack, coll
           userName={item.title}
           dateLabel={new Date(item.updatedAt || Date.now()).toLocaleDateString('es-ES')}
           referenceLayout
+          compactCollection={compactLayout}
           isClassical={isClassical}
           showItemCount
           canEdit
@@ -733,6 +737,28 @@ export default function NodePlaylistCollectionScreen({ accessToken, onBack, coll
     );
     if (!canReorder) return card;
     const id = collectionId(item);
+    if (compactLayout) {
+      return (
+        <View style={styles.mobileOrderRow}>
+          <View style={styles.mobileOrderButtons}>
+            {[-1, 1].map((step) => {
+              const adjacent = orderedPlaylists[index + step];
+              const label = step < 0 ? 'Subir' : 'Bajar';
+              return (
+                <Pressable key={step} accessibilityRole="button"
+                  accessibilityLabel={`${label} ${item.title}`}
+                  disabled={!adjacent}
+                  style={[styles.mobileOrderButton, !adjacent && styles.disabled]}
+                  onPress={() => moveCollection(id, collectionId(adjacent), step > 0)}>
+                  <Ionicons name={step < 0 ? 'chevron-up' : 'chevron-down'} size={19} color="#2563eb" />
+                </Pressable>
+              );
+            })}
+          </View>
+          <View style={styles.mobileOrderCard}>{card}</View>
+        </View>
+      );
+    }
     const targetSide = dropTarget?.id === id ? dropTarget.side : null;
     const sideOf = event => {
       const row = event.currentTarget.getBoundingClientRect();
@@ -827,7 +853,7 @@ export default function NodePlaylistCollectionScreen({ accessToken, onBack, coll
         </Text>
       )}
       {canReorder && <Text style={styles.searchHelp}>
-        Arrastra por el asa. Acércate al borde de la lista para desplazarla.
+        {compactLayout ? 'Usa las flechas de cada tarjeta para cambiar el orden.' : 'Arrastra por el asa. Acércate al borde de la lista para desplazarla.'}
       </Text>}
     </View>
   );
@@ -840,59 +866,117 @@ export default function NodePlaylistCollectionScreen({ accessToken, onBack, coll
     />;
   }
 
+  const reorderActions = (
+    <>
+      <Pressable accessibilityRole="button" onPress={cancelCollectionReorder} style={styles.collectionButton}>
+        <Text style={styles.secondaryText}>{compactLayout ? 'Cancelar' : 'Cancelar reordenación'}</Text>
+      </Pressable>
+      <Pressable accessibilityRole="button" onPress={saveCollectionReorder} style={styles.collectionButton}>
+        <Ionicons name="checkmark-outline" size={19} color="#2563eb" />
+        <Text style={styles.secondaryText}>Guardar orden</Text>
+      </Pressable>
+    </>
+  );
+  const secondaryActions = (
+    <>
+      {sortable && !reordering ? (
+        <Pressable accessibilityRole="button"
+          onPress={() => { setToolbarMenuOpen(false); startCollectionReorder(); }}
+          disabled={local.length < 2}
+          style={[styles.collectionButton, local.length < 2 && styles.disabled]}>
+          <Ionicons name="reorder-three-outline" size={19} color="#2563eb" />
+          <Text style={styles.secondaryText}>{isClassical ? 'Reordenar colecciones' : 'Reordenar playlists'}</Text>
+        </Pressable>
+      ) : null}
+      <Pressable accessibilityRole="button" disabled={busy || local.length === 0}
+        onPress={() => { setToolbarMenuOpen(false); setChoosingCard(true); }}
+        style={[styles.collectionButton, local.length === 0 && styles.disabled]}>
+        <Ionicons name="albums-outline" size={19} color="#2563eb" />
+        <Text style={styles.secondaryText}>Music Cards</Text>
+      </Pressable>
+      <Pressable accessibilityRole="button" disabled={busy}
+        onPress={() => { setToolbarMenuOpen(false); pickBackup(); }} style={styles.collectionButton}>
+        <Ionicons name="download-outline" size={18} color="#2563eb" />
+        <Text style={styles.secondaryText}>Importar</Text>
+      </Pressable>
+      <Pressable accessibilityRole="button" disabled={busy}
+        onPress={() => { setToolbarMenuOpen(false); exportBackup(); }} style={styles.collectionButton}>
+        <Ionicons name="share-outline" size={18} color="#2563eb" />
+        <Text style={styles.secondaryText}>Exportar todo</Text>
+      </Pressable>
+    </>
+  );
+  const createAction = (
+    <Pressable accessibilityRole="button" disabled={busy} onPress={openCreate}
+      style={[styles.collectionButton, styles.collectionCreate]}>
+      <Ionicons name="add-circle-outline" size={19} color="#fff" />
+      <Text style={styles.primaryText}>{isClassical ? 'Nueva colección' : 'Nueva playlist'}</Text>
+    </Pressable>
+  );
+
   return <SafeAreaView style={styles.root}>
     <View style={styles.collectionHeader}>
       <Pressable accessibilityRole="button" accessibilityLabel="Volver a Compras" onPress={onBack} style={styles.collectionHeaderAction}>
         <Ionicons name="arrow-back" size={22} color="#0f172a" />
       </Pressable>
-      <Text style={styles.collectionHeaderTitle}>{screenTitle}</Text>
+      <Text style={styles.collectionHeaderTitle}>{compactLayout && !isClassical ? 'Música' : screenTitle}</Text>
       <Pressable accessibilityRole="button" accessibilityLabel="Sincronizar con Node" disabled={busy} onPress={synchronize} style={styles.collectionHeaderAction}>
         {busy ? <ActivityIndicator color="#2563eb" /> : <Ionicons name="sync-outline" size={21} color="#2563eb" />}
       </Pressable>
     </View>
-    <View style={styles.collectionToolbar}>
-      <View style={styles.collectionHeading}>
-        <Text style={styles.collectionTitle}>{isClassical ? 'Mis playlists clásicas' : 'Mis playlists'}</Text>
-        <Text style={styles.collectionDescription}>
-          {isClassical ? 'Organiza obras, conciertos, intérpretes y grabaciones de YouTube.' : 'Combina canciones individuales y álbumes de YouTube.'}
-        </Text>
-      </View>
-      <View style={styles.collectionActions}>
-        {sortable && (reordering ? (
+    {compactLayout ? (
+      <View style={styles.mobileToolbar}>
+        {reordering ? reorderActions : (
           <>
-            <Pressable accessibilityRole="button" onPress={cancelCollectionReorder} style={styles.collectionButton}>
-              <Text style={styles.secondaryText}>Cancelar reordenación</Text>
-            </Pressable>
-            <Pressable accessibilityRole="button" onPress={saveCollectionReorder} style={styles.collectionButton}>
-              <Ionicons name="checkmark-outline" size={19} color="#2563eb" />
-              <Text style={styles.secondaryText}>Guardar orden</Text>
+            {createAction}
+            <Pressable accessibilityRole="button" accessibilityState={{ expanded: toolbarMenuOpen }}
+              onPress={() => setToolbarMenuOpen(true)} style={styles.collectionButton}>
+              <Ionicons name="ellipsis-horizontal" size={19} color="#2563eb" />
+              <Text style={styles.secondaryText}>Más opciones</Text>
             </Pressable>
           </>
-        ) : (
-          <Pressable accessibilityRole="button" onPress={startCollectionReorder}
-            disabled={local.length < 2}
-            style={[styles.collectionButton, local.length < 2 && styles.disabled]}>
-            <Ionicons name="reorder-three-outline" size={19} color="#2563eb" />
-            <Text style={styles.secondaryText}>{isClassical ? 'Reordenar colecciones' : 'Reordenar playlists'}</Text>
-          </Pressable>
-        ))}
-        <Pressable accessibilityRole="button" disabled={busy || local.length === 0} onPress={() => setChoosingCard(true)} style={[styles.collectionButton, local.length === 0 && styles.disabled]}>
-          <Ionicons name="albums-outline" size={19} color="#2563eb" /><Text style={styles.secondaryText}>Music Cards</Text>
-        </Pressable>
-        <Pressable accessibilityRole="button" disabled={busy} onPress={pickBackup} style={styles.collectionButton}>
-          <Ionicons name="download-outline" size={18} color="#2563eb" /><Text style={styles.secondaryText}>Importar</Text>
-        </Pressable>
-        <Pressable accessibilityRole="button" disabled={busy} onPress={exportBackup} style={styles.collectionButton}>
-          <Ionicons name="share-outline" size={18} color="#2563eb" /><Text style={styles.secondaryText}>Exportar todo</Text>
-        </Pressable>
-        <Pressable accessibilityRole="button" disabled={busy} onPress={openCreate} style={[styles.collectionButton, styles.collectionCreate]}>
-          <Ionicons name="add-circle-outline" size={19} color="#fff" /><Text style={styles.primaryText}>{isClassical ? 'Nueva colección' : 'Nueva playlist'}</Text>
-        </Pressable>
+        )}
       </View>
-    </View>
+    ) : (
+      <View style={styles.collectionToolbar}>
+        <View style={styles.collectionHeading}>
+          <Text style={styles.collectionTitle}>{isClassical ? 'Mis playlists clásicas' : 'Mis playlists'}</Text>
+          <Text style={styles.collectionDescription}>
+            {isClassical ? 'Organiza obras, conciertos, intérpretes y grabaciones de YouTube.' : 'Combina canciones individuales y álbumes de YouTube.'}
+          </Text>
+        </View>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator
+          keyboardShouldPersistTaps="handled"
+          style={styles.collectionActionsScroll}
+          contentContainerStyle={styles.collectionActions}
+        >
+          {reordering ? reorderActions : null}
+          {secondaryActions}
+          {createAction}
+        </ScrollView>
+      </View>
+    )}
+    {compactLayout && toolbarMenuOpen ? (
+      <Modal visible transparent animationType="fade" onRequestClose={() => setToolbarMenuOpen(false)}>
+        <View style={styles.modalBackdrop}>
+          <View style={[styles.modal, styles.mobileToolbarMenu]} accessibilityViewIsModal>
+            <Text accessibilityRole="header" style={styles.modalTitle}>Más opciones</Text>
+            {secondaryActions}
+            <Pressable accessibilityRole="button" style={styles.collectionButton}
+              onPress={() => setToolbarMenuOpen(false)}>
+              <Text style={styles.secondaryText}>Cerrar</Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
+    ) : null}
     <View style={styles.collectionStatus}>
       <Ionicons name="information-circle-outline" size={17} color="#92400e" />
-      <Text style={styles.collectionStatusText}>Este dispositivo: {local.length} · Node: {remoteCount ?? '—'} · Almacenamiento local disponible sin conexión.</Text>
+      <Text style={styles.collectionStatusText}>
+        Este dispositivo: {local.length} · Node: {remoteCount ?? '—'}{compactLayout ? '' : ' · Almacenamiento local disponible sin conexión.'}
+      </Text>
     </View>
     {message ? <Text style={styles.notice}>{message}</Text> : null}
     {error ? <Text style={styles.error}>{error}</Text> : null}
@@ -1233,7 +1317,14 @@ const styles = StyleSheet.create({
   collectionHeading: { flexGrow: 1, flexShrink: 1, flexBasis: 240 },
   collectionTitle: { color: '#172033', fontSize: 22, fontWeight: '800' },
   collectionDescription: { color: '#64748b', fontSize: 12, marginTop: 3, maxWidth: 310 },
-  collectionActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, flexShrink: 1 },
+  mobileToolbar: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: 12, paddingVertical: 8, backgroundColor: '#fff' },
+  mobileToolbarMenu: { maxWidth: 360, gap: 8 },
+  mobileOrderRow: { flexDirection: 'row', alignItems: 'stretch' },
+  mobileOrderButtons: { justifyContent: 'center', backgroundColor: '#f8fafc' },
+  mobileOrderButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  mobileOrderCard: { flex: 1, minWidth: 0 },
+  collectionActionsScroll: { flexBasis: 520, flexGrow: 1, flexShrink: 1, minWidth: 0, maxWidth: '100%' },
+  collectionActions: { flexGrow: 1, alignItems: 'center', justifyContent: 'flex-end', gap: 8 },
   collectionButton: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 7, borderWidth: 1, borderColor: '#bfdbfe', backgroundColor: '#eff6ff', paddingHorizontal: 10 },
   collectionCreate: { borderColor: '#dc2626', backgroundColor: '#dc2626' },
   collectionStatus: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: '#fffbeb', paddingHorizontal: 16, paddingVertical: 8 },
