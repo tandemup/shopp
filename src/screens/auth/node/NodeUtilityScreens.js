@@ -1,5 +1,5 @@
-import React, { useState } from "react";
-import { Linking, Platform, Pressable, ScrollView, Share, StyleSheet, TextInput, View } from "react-native";
+import React, { useEffect, useState } from "react";
+import { Image, Linking, Platform, Pressable, ScrollView, Share, StyleSheet, TextInput, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import * as DocumentPicker from "expo-document-picker";
 import * as FileSystem from "expo-file-system/legacy";
@@ -10,9 +10,13 @@ import { getValidCoords } from "@/src/utils/maps/getValidCoords";
 import { openGoogleMaps, openGoogleMapsSearch } from "@/src/utils/maps/openGoogleMaps";
 import { nodeStoresApi } from "@/src/api/providers/node/stores";
 import { DEFAULT_PRODUCT_SEARCH_TYPE, PRODUCT_SEARCH_TYPES } from "@/src/constants/productSearchTypes";
-import { getScannedEntryByBarcode, getScannedHistory, updateScannedEntry } from "@/src/services/scannerHistory";
+import { getScannedEntryByBarcode, getScannedHistory, removeScannedItem, updateScannedEntry } from "@/src/services/scannerHistory";
 import { parseScannedProductAnswer, SCAN_PRODUCT_FIELDS, searchScannedProductWithAi } from "@/src/services/nodeScannerLookup";
 import { nodeScanHistoryApi } from "@/src/api/providers/node/scanHistory";
+import { getProductImage } from "@/src/storage/productImageStorage";
+import { getScannerCardThumbnail } from "@/src/services/scannerCardImageCache";
+import { normalizeUrl } from "@/src/services/urlSafety";
+import { getScannedProductImageUrl } from "@/src/utils/scannedProductModel";
 
 import { safeAlert } from "@/src/components/ui/alert/safeAlert";
 
@@ -291,7 +295,7 @@ export function NodeStoresUtility({ accessToken, stores, storeError, storeLoadin
   );
 }
 
-function ScannedProductForm({ result, onSave, busy, onRetry }) {
+function ScannedProductForm({ result, onSave, busy, onRetry, onDelete, onCancel }) {
   const [draft, setDraft] = useState(result.product);
   const [answer, setAnswer] = useState("");
   const [feedback, setFeedback] = useState("");
@@ -315,14 +319,13 @@ function ScannedProductForm({ result, onSave, busy, onRetry }) {
 
   return (
     <View style={styles.manual}>
-      <Text style={styles.label}>Ficha del producto · {draft.barcode}</Text>
       {SCAN_PRODUCT_FIELDS.map(([field, label]) => (
         <View key={field}>
           <Text style={styles.description}>{label}</Text>
           <TextInput
             accessibilityLabel={label}
             editable={!busy}
-            style={styles.input}
+            style={[styles.input, field === "notes" && styles.productNotesInput]}
             multiline={field === "notes"}
             autoCapitalize={field === "url" || field === "imageUrl" ? "none" : "sentences"}
             value={typeof draft[field] === "string" ? draft[field] : ""}
@@ -348,19 +351,127 @@ function ScannedProductForm({ result, onSave, busy, onRetry }) {
         </>
       ) : null}
       {feedback ? <Text accessibilityLiveRegion="polite">{feedback}</Text> : null}
-      <UtilityCard icon="save-outline" title="Guardar ficha" disabled={busy || !draft.name?.trim()} onPress={() => onSave(draft)} />
+      <View style={[styles.row, styles.productFormActions]}>
+        <Pressable
+          accessibilityRole="button"
+          disabled={busy || !draft.name?.trim()}
+          onPress={() => onSave(draft)}
+          style={[styles.formAction, styles.formActionPrimary, (busy || !draft.name?.trim()) && styles.formActionDisabled]}
+        >
+          <Text style={[styles.buttonText, styles.selectedText]}>Guardar</Text>
+        </Pressable>
+        {onDelete ? (
+          <Pressable accessibilityRole="button" disabled={busy} onPress={onDelete}
+            style={[styles.formAction, styles.formActionDanger, busy && styles.formActionDisabled]}>
+            <Text style={[styles.buttonText, styles.destructiveText]}>Borrar</Text>
+          </Pressable>
+        ) : null}
+        <Pressable accessibilityRole="button" disabled={busy} onPress={onCancel}
+          style={[styles.formAction, busy && styles.formActionDisabled]}>
+          <Text style={styles.buttonText}>Cancelar</Text>
+        </Pressable>
+      </View>
     </View>
   );
 }
 
-export function NodeScannerUtility({ accessToken, onCamera, onLookup, hint, isAdmin, scannedProduct, scanBusy, syncHistory }) {
+function ScannerHistoryCard({ item, disabled, onEdit }) {
+  const imageUrl = normalizeUrl(getScannedProductImageUrl(item));
+  const [imageUri, setImageUri] = useState(null);
+
+  useEffect(() => {
+    let active = true;
+    let objectUrl;
+    setImageUri(null);
+
+    async function loadImage() {
+      const local = Platform.OS === "web"
+        ? await getProductImage(item.barcode, "thumbnail").catch(() => null)
+        : null;
+      if (!active) return;
+
+      const image = local?.blob ?? (imageUrl
+        ? await getScannerCardThumbnail(imageUrl).catch(() => imageUrl)
+        : null);
+      if (!active || !image) return;
+      if (typeof image === "string") {
+        setImageUri(image);
+      } else {
+        objectUrl = URL.createObjectURL(image);
+        setImageUri(objectUrl);
+      }
+    }
+
+    loadImage();
+    return () => {
+      active = false;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [item.barcode, imageUrl]);
+
+  return (
+    <View style={[styles.card, styles.scannerHistoryCard]}>
+      <Pressable accessibilityRole="button" disabled={disabled} onPress={onEdit} style={styles.scannerHistoryEdit}>
+        {imageUri ? (
+          <Image source={{ uri: imageUri }} style={styles.scannerHistoryImage}
+            resizeMode="cover" onError={() => setImageUri(null)} />
+        ) : (
+          <View style={styles.scannerHistoryPlaceholder}><Ionicons name="barcode-outline" size={24} color="#64748b" /></View>
+        )}
+        <View style={[styles.copy, styles.scannerHistoryCopy]}>
+          <Text style={styles.label}>{item.name || "Producto sin identificar"}</Text>
+          <Text style={styles.description}>{item.barcode}{item.brand ? ` · ${item.brand}` : ""}</Text>
+        </View>
+        <Ionicons name="chevron-forward" size={19} color="#64748b" />
+      </Pressable>
+    </View>
+  );
+}
+
+function normalizeHistorySearch(value) {
+  return String(value ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+}
+
+export function NodeScannerUtility({ accessToken, onCamera, onLookup, hint, isAdmin, scannedProduct, scanBusy, syncHistory, onDismissProduct, onScrollToTop }) {
   const [history, setHistory] = useState(null);
+  const [historySearch, setHistorySearch] = useState("");
+  const [historySearchFocused, setHistorySearchFocused] = useState(false);
+  const [editingBarcode, setEditingBarcode] = useState(null);
+  const historyTerms = normalizeHistorySearch(historySearch).trim().split(/\s+/).filter(Boolean);
+  const visibleHistory = historyTerms.length ? (history ?? []).filter((item) => {
+    const searchable = normalizeHistorySearch([
+      item.barcode,
+      ...SCAN_PRODUCT_FIELDS.map(([field]) => item[field]),
+      item.productUrl,
+      item.description,
+      item.title,
+    ].join(" "));
+    return historyTerms.every((term) => searchable.includes(term));
+  }) : (history ?? []);
 
   const [barcode, setBarcode] = useState("");
   const [type, setType] = useState(DEFAULT_PRODUCT_SEARCH_TYPE);
   const [notes, setNotes] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+
+  const historyProduct = history?.find((item) => item.barcode === editingBarcode);
+  const editorResult = historyProduct
+    ? {
+        product: { ...historyProduct, url: historyProduct.url ?? historyProduct.productUrl ?? "" },
+        showAi: !historyProduct.name && /^\d{8,14}$/.test(historyProduct.barcode),
+      }
+    : history ? null : scannedProduct;
+  const editorBarcode = editorResult?.product.barcode;
+
+  useEffect(() => {
+    if (editorBarcode) onScrollToTop();
+  }, [editorBarcode, onScrollToTop]);
+
+  const closeEditor = () => {
+    if (historyProduct) setEditingBarcode(null);
+    else onDismissProduct();
+  };
 
   async function run(action) {
     if (busy) return;
@@ -376,7 +487,14 @@ export function NodeScannerUtility({ accessToken, onCamera, onLookup, hint, isAd
     try {
       const remote = await nodeScanHistoryApi.list(accessToken, 300);
       const entries = new Map(remote.map((item) => [item.barcode, item]));
-      local.forEach((item) => entries.set(item.barcode, item));
+      local.forEach((item) => {
+        const previous = entries.get(item.barcode);
+        entries.set(item.barcode, {
+          ...previous,
+          ...item,
+          scanCount: Math.max(previous?.scanCount || 1, item.scanCount || 1),
+        });
+      });
       return [...entries.values()].sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
     } catch (error) {
       if (!local.length) throw error;
@@ -385,7 +503,7 @@ export function NodeScannerUtility({ accessToken, onCamera, onLookup, hint, isAd
     }
   }
 
-  const saveProduct = (draft) => run(async () => {
+  const saveProduct = (draft, fromHistory = false) => run(async () => {
     const fields = Object.fromEntries(SCAN_PRODUCT_FIELDS.map(([field]) => [
       field, typeof draft[field] === "string" ? draft[field].trim() : "",
     ]));
@@ -394,18 +512,80 @@ export function NodeScannerUtility({ accessToken, onCamera, onLookup, hint, isAd
     if (!persisted || Object.entries(fields).some(([field, value]) => persisted[field] !== value)) {
       throw new Error("No se pudo guardar la ficha en el almacenamiento del dispositivo.");
     }
+    if (fromHistory) {
+      setHistory((items) => items.map((item) =>
+        item.barcode === saved.barcode ? { ...item, ...saved } : item
+      ));
+    }
     if (syncHistory) {
       try {
-        await nodeScanHistoryApi.save(accessToken, {
+        const payload = {
           ...fields, barcode: saved.barcode, productUrl: fields.url, scannedAt: saved.scannedAt,
-        });
+        };
+        if (fromHistory) {
+          await nodeScanHistoryApi.sync(accessToken, { ...payload, scanCount: draft.scanCount });
+        } else {
+          await nodeScanHistoryApi.save(accessToken, payload);
+        }
       } catch (error) {
         setMessage(`Ficha guardada en este dispositivo. No se pudo sincronizar: ${error.message}`);
         return;
       }
     }
+    closeEditor();
     setMessage(syncHistory ? "Ficha guardada y sincronizada." : "Ficha guardada en este dispositivo.");
   });
+
+  const confirmDeleteProduct = (item) => {
+    safeAlert("Borrar producto", "¿Quieres borrar esta ficha del historial de escaneos?", [
+      { text: "Cancelar", style: "cancel" },
+      {
+        text: "Borrar",
+        style: "destructive",
+        onPress: () => run(async () => {
+          await nodeScanHistoryApi.remove(accessToken, item.barcode);
+          await removeScannedItem(item.barcode);
+          if (await getScannedEntryByBarcode(item.barcode)) {
+            throw new Error("No se pudo borrar la copia de este dispositivo. Vuelve a intentarlo.");
+          }
+          setHistory((items) => items?.filter((entry) => entry.barcode !== item.barcode) ?? null);
+          setEditingBarcode(null);
+          if (scannedProduct?.product.barcode === item.barcode) onDismissProduct();
+          setMessage("Ficha borrada del historial.");
+        }),
+      },
+    ]);
+  };
+
+  if (editorResult) {
+    return (
+      <View style={styles.screen}>
+        <View style={styles.header}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Volver"
+            disabled={busy || scanBusy} onPress={() => { closeEditor(); setMessage(""); }}
+            style={styles.icon}>
+            <Ionicons name="arrow-back" size={23} color="#172033" />
+          </Pressable>
+          <View style={styles.copy}>
+            <Text accessibilityRole="header" style={styles.title}>Ficha del producto</Text>
+            <Text style={styles.description}>{editorBarcode}</Text>
+          </View>
+        </View>
+        {message || (!historyProduct && hint) ? (
+          <Text accessibilityLiveRegion="polite">{message || hint}</Text>
+        ) : null}
+        <ScannedProductForm
+          key={editorBarcode}
+          result={editorResult}
+          busy={busy || scanBusy}
+          onSave={(draft) => saveProduct(draft, Boolean(historyProduct))}
+          onDelete={historyProduct ? () => confirmDeleteProduct(historyProduct) : undefined}
+          onCancel={() => { closeEditor(); setMessage(""); }}
+          onRetry={() => onLookup({ data: editorBarcode }).catch((error) => setMessage(error.message))}
+        />
+      </View>
+    );
+  }
 
   return (
     <View style={styles.screen}>
@@ -449,22 +629,53 @@ export function NodeScannerUtility({ accessToken, onCamera, onLookup, hint, isAd
             </View>
           )}
           {hint ? <Text accessibilityLiveRegion="polite" style={styles.description}>{hint}</Text> : null}
-          {scannedProduct ? (
-            <ScannedProductForm
-              key={scannedProduct.product.barcode}
-              result={scannedProduct}
-              busy={busy || scanBusy}
-              onSave={saveProduct}
-              onRetry={() => onLookup({ data: scannedProduct.product.barcode }).catch((error) => setMessage(error.message))}
-            />
-          ) : null}
           <UtilityCard icon="time-outline" title="Historial de escaneos" subtitle="Ver productos y códigos escaneados." disabled={busy} onPress={() => run(async () => setHistory(await loadHistory()))} />
         </>
       ) : (
         <>
-          <UtilityCard icon="arrow-back" title="Volver al Escáner" onPress={() => setHistory(null)} disabled={busy} />
+          <UtilityCard icon="arrow-back" title="Volver al Escáner" onPress={() => {
+            setEditingBarcode(null);
+            setHistorySearch("");
+            setHistorySearchFocused(false);
+            setHistory(null);
+          }} disabled={busy} />
+          <View>
+            <View style={[styles.historySearchBar, historySearchFocused && styles.historySearchFocused]}>
+              <View style={styles.historySearchIcon}>
+                <Ionicons name="search-outline" size={21} color="#64748b" />
+              </View>
+              <TextInput
+                accessibilityLabel="Buscar productos"
+                placeholder="Buscar productos…"
+                placeholderTextColor="#64748b"
+                autoCapitalize="none"
+                autoCorrect={false}
+                returnKeyType="search"
+                value={historySearch}
+                onChangeText={setHistorySearch}
+                onFocus={() => setHistorySearchFocused(true)}
+                onBlur={() => setHistorySearchFocused(false)}
+                style={styles.historySearchInput}
+              />
+              {historySearch ? (
+                <Pressable accessibilityRole="button" accessibilityLabel="Limpiar búsqueda"
+                  onPress={() => setHistorySearch("")} style={styles.historySearchIcon}>
+                  <Ionicons name="close-circle" size={21} color="#64748b" />
+                </Pressable>
+              ) : null}
+            </View>
+            <Text style={styles.historySearchHelp}>Busca por nombre, marca, código de barras o datos de la ficha.</Text>
+            <Text accessibilityLiveRegion="polite" style={styles.historySearchCount}>
+              {historyTerms.length ? `${visibleHistory.length} de ${history.length} productos`
+                : `${history.length} ${history.length === 1 ? "producto" : "productos"}`}
+            </Text>
+          </View>
           {!history.length && <Text>No hay escaneos guardados.</Text>}
-          {history.map(item => <View style={styles.card} key={item.barcode}><View style={styles.copy}><Text style={styles.label}>{item.name || "Producto sin identificar"}</Text><Text style={styles.description}>{item.barcode}{item.brand ? " · " + item.brand : ""}</Text></View></View>)}
+          {history.length > 0 && !visibleHistory.length && <Text>No hay productos que coincidan con la búsqueda.</Text>}
+          {visibleHistory.map((item) => (
+            <ScannerHistoryCard key={item.barcode} item={item} disabled={busy}
+              onEdit={() => { setMessage(""); setEditingBarcode(item.barcode); }} />
+          ))}
         </>
       )}
     </View>
@@ -524,6 +735,23 @@ const styles = StyleSheet.create({
   row: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   button: { padding: 10, borderWidth: 1, borderColor: "#bfdbfe", borderRadius: 10, backgroundColor: "#eff6ff" },
   buttonText: { fontWeight: "750", color: "#1d4ed8" },
+  scannerHistoryCard: { padding: 0, borderRadius: 0, overflow: "hidden" },
+  scannerHistoryEdit: { flex: 1, minWidth: 0, minHeight: 84, alignSelf: "stretch", flexDirection: "row", alignItems: "center", gap: 12, paddingRight: 12 },
+  scannerHistoryImage: { width: 84, alignSelf: "stretch", backgroundColor: "#f8fafc" },
+  scannerHistoryPlaceholder: { width: 84, alignSelf: "stretch", alignItems: "center", justifyContent: "center", backgroundColor: "#f8fafc" },
+  scannerHistoryCopy: { paddingVertical: 10 },
+  historySearchBar: { flexDirection: "row", alignItems: "center", minHeight: 48, borderWidth: 1, borderColor: "#cbd5e1", backgroundColor: "#fff" },
+  historySearchFocused: { borderColor: "#64748b" },
+  historySearchIcon: { width: 44, minHeight: 44, alignItems: "center", justifyContent: "center" },
+  historySearchInput: { flex: 1, minWidth: 0, minHeight: 44, paddingRight: 10, paddingVertical: 8, color: "#172033", fontSize: 16, ...Platform.select({ web: { outlineStyle: "none", boxShadow: "none" } }) },
+  historySearchHelp: { marginTop: 7, textAlign: "center", color: "#64748b", fontSize: 13 },
+  historySearchCount: { marginTop: 5, textAlign: "center", color: "#475569", fontWeight: "700" },
+  productNotesInput: { minHeight: 128, textAlignVertical: "top" },
+  productFormActions: { justifyContent: "flex-end" },
+  formAction: { minHeight: 44, paddingHorizontal: 14, justifyContent: "center", borderWidth: 1, borderColor: "#cbd5e1", borderRadius: 9, backgroundColor: "#fff" },
+  formActionPrimary: { backgroundColor: "#1d4ed8", borderColor: "#1d4ed8" },
+  formActionDanger: { backgroundColor: "#fff", borderColor: "#fca5a5" },
+  formActionDisabled: { opacity: 0.55 },
   selected: { backgroundColor: "#6d28d9", borderColor: "#6d28d9" },
   selectedText: { color: "#fff" },
   manual: { gap: 10, borderWidth: 1, borderColor: "#ddd6fe", borderRadius: 17, backgroundColor: "#fff", padding: 14 },

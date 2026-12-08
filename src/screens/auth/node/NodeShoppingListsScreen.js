@@ -212,6 +212,10 @@ export default function NodeShoppingListsScreen({ section = "shopping", storePag
   const canUseStores = user?.role === "admin" || user?.permissions?.stores === true;
   const [cameraPermission, requestCameraPermission] = useCameraPermissions();
   const scannerLockedRef = useRef(false);
+  const screenScrollRef = useRef(null);
+  const scrollToTop = useCallback(() => {
+    screenScrollRef.current?.scrollTo({ y: 0, animated: false });
+  }, []);
   const [scannedProduct, setScannedProduct] = useState(null);
   const [scannerMode, setScannerMode] = useState("barcode");
   const [lists, setLists] = useState([]);
@@ -733,7 +737,7 @@ export default function NodeShoppingListsScreen({ section = "shopping", storePag
         </Pressable><Pressable accessibilityRole="button" accessibilityLabel="Cerrar sesión" onPress={onSignOut} style={styles.headerIconButton}><Ionicons name="log-out-outline" size={19} color="#64748b" /></Pressable></View>
       </View>
 
-      <ScrollView contentContainerStyle={[styles.content, compactWeb && styles.compactContent]} keyboardShouldPersistTaps="handled">
+      <ScrollView ref={screenScrollRef} contentContainerStyle={[styles.content, compactWeb && styles.compactContent]} keyboardShouldPersistTaps="handled">
         {section === "stores" ? (
           <NodeStoresUtility key={storePage || "home"} initialPage={storePage} onBackFromEntry={onBackFromStores} accessToken={accessToken} stores={stores}
             storeLoading={storeLoading} storeError={storeError} loadStores={loadStores}
@@ -741,6 +745,8 @@ export default function NodeShoppingListsScreen({ section = "shopping", storePag
         ) : section === "scanner" ? (
           <NodeScannerUtility accessToken={accessToken} onCamera={openScanner} hint={scannerTabHint} scannedProduct={scannedProduct}
             scanBusy={scannerLocked} syncHistory={user?.scanHistorySyncEnabled === true}
+            onScrollToTop={scrollToTop}
+            onDismissProduct={() => { setScannedProduct(null); setScannerTabHint(""); }}
             isAdmin={isDashboardAdmin && __DEV__}
             onLookup={input => {
               if (!isSupportedRetailBarcode(normalizeBarcode(input.data))) throw new Error("Introduce un código de barras válido.");
