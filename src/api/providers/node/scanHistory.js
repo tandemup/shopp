@@ -9,6 +9,22 @@ export const nodeScanHistoryApi = Object.freeze({
     const result = await request(`api/v1/scans?limit=${encodeURIComponent(limit)}`, accessToken);
     return result.items;
   },
+  async listAll(accessToken) {
+    const items = [];
+    let cursor = "";
+    do {
+      const result = await request(
+        `api/v1/scans?limit=300&afterBarcode=${barcodePath(cursor)}`,
+        accessToken,
+      );
+      if (result.nextBarcode === undefined && result.items.length === 300) {
+        throw new Error("El servidor debe actualizarse para exportar todo el historial.");
+      }
+      items.push(...result.items);
+      cursor = result.nextBarcode;
+    } while (cursor);
+    return items;
+  },
   async getByBarcode(accessToken, barcode) {
     const result = await request(`api/v1/scans/${barcodePath(barcode)}`, accessToken);
     return result.item;

@@ -48,6 +48,21 @@ export function extractUrlsFromText(text) {
   );
 }
 
+/** Identifica los enlaces de vídeo y playlist compartidos en un mensaje. */
+export function extractYouTubeLinks(text) {
+  const links = new Map();
+  const candidates = extractUrlsFromText(text);
+  const bare = typeof text === "string" ? text.trim().replace(TRAILING_URL_PUNCTUATION_REGEX, "") : "";
+  if (/^(?:(?:www\.|m\.|music\.)?youtube\.com|youtu\.be)\/\S+$/i.test(bare)) {
+    candidates.push(bare);
+  }
+  for (const candidate of candidates) {
+    const parsed = parseYouTubeUrl(candidate);
+    if (parsed.isValid) links.set(parsed.playableUrl, parsed);
+  }
+  return [...links.values()];
+}
+
 /** Normaliza una URL segura HTTP(S); devuelve null si no es válida. */
 export function normalizeUrl(value) {
   const url = toUrl(value);

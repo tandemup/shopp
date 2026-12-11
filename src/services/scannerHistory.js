@@ -22,17 +22,8 @@ const SCANNER_HISTORY_KEY = "scanner_history_v1";
  */
 async function getItem(key) {
   if (Platform.OS === "web") {
-    if (typeof window === "undefined" || !window.localStorage) {
-      return null;
-    }
-
-    try {
-      return window.localStorage.getItem(key);
-    } catch (error) {
-      console.log("Error reading web localStorage:", error);
-
-      return null;
-    }
+    if (typeof window === "undefined") return null;
+    return window.localStorage.getItem(key);
   }
 
   return AsyncStorage.getItem(key);
@@ -40,16 +31,7 @@ async function getItem(key) {
 
 async function setItem(key, value) {
   if (Platform.OS === "web") {
-    if (typeof window === "undefined" || !window.localStorage) {
-      return;
-    }
-
-    try {
-      window.localStorage.setItem(key, value);
-    } catch (error) {
-      console.log("Error writing web localStorage:", error);
-    }
-
+    window.localStorage.setItem(key, value);
     return;
   }
 
@@ -158,7 +140,7 @@ export async function getScannedEntryByBarcode(barcode) {
    Read complete history
 -------------------------------------------------- */
 
-export async function getScannedHistory() {
+export async function getScannedHistory({ strict = false } = {}) {
   try {
     const raw = await getItem(SCANNER_HISTORY_KEY);
 
@@ -167,9 +149,11 @@ export async function getScannedHistory() {
     }
 
     const parsed = JSON.parse(raw);
+    if (strict && !Array.isArray(parsed)) throw new Error("Historial de escaneos no válido.");
 
     return normalizeHistory(parsed);
   } catch (error) {
+    if (strict) throw error;
     console.log("Error reading scanned history:", error);
 
     return [];
@@ -238,6 +222,23 @@ export async function mergeScannedHistory(items) {
   }
 
   return saveScannedHistory(Array.from(byBarcode.values()));
+}
+
+// Escribe el lote completo una vez y conserva los campos ausentes del JSON.
+export async function importScannedHistory(entries) {
+  if (!entries.length) return;
+  const history = await getScannedHistory({ strict: true });
+  const byBarcode = new Map(history.map((item) => [item.barcode, item]));
+  for (const entry of entries) {
+    const previous = byBarcode.get(entry.barcode);
+    byBarcode.set(entry.barcode, normalizeHistoryItem({
+      ...previous,
+      ...entry,
+      scannedAt: previous?.scannedAt || entry.scannedAt || entry.updatedAt,
+      scanCount: Math.max(previous?.scanCount || 1, entry.scanCount),
+    }));
+  }
+  await setItem(SCANNER_HISTORY_KEY, JSON.stringify([...byBarcode.values()]));
 }
 
 /* -------------------------------------------------

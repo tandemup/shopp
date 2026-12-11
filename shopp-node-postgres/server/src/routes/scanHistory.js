@@ -24,6 +24,27 @@ export function readPayload(body) {
 }
 
 scanHistoryRouter.get('/', async (req,res,next) => {
+  if (req.query.afterBarcode !== undefined) {
+    const cursor = req.query.afterBarcode;
+    if (typeof cursor !== 'string' || !/^\d{0,64}$/.test(cursor)) {
+      return fail(res, 400, 'invalid_barcode', 'El código de paginación no es válido.');
+    }
+    try {
+      const pageSize = 300;
+      const {rows} = await pool.query(
+        'SELECT * FROM user_scan_history WHERE owner_id=$1 AND barcode>$2 ORDER BY barcode LIMIT $3',
+        [req.auth.user.id, cursor, pageSize + 1],
+      );
+      const items = rows.slice(0, pageSize).map(scanFromRow);
+      return res.json({
+        items,
+        nextBarcode: rows.length > pageSize ? items[items.length - 1].barcode : null,
+      });
+    } catch (error) {
+      return next(error);
+    }
+  }
+
   const requested=Number.parseInt(req.query.limit,10);
   const limit=Number.isFinite(requested) ? Math.min(Math.max(requested,1),300) : 100;
   try {
@@ -61,7 +82,7 @@ async function writeScan(req,res,next,{replaceCount=false}={}) {
        VALUES ($1,$2,$3,$4,$5,$6,$6,$7::jsonb)
        ON CONFLICT (owner_id,barcode) DO UPDATE SET data=user_scan_history.data || EXCLUDED.data,
          scanned_at=COALESCE(user_scan_history.scanned_at,EXCLUDED.scanned_at),updated_at=EXCLUDED.updated_at,
-         scan_count=CASE WHEN $8 THEN $5 ELSE user_scan_history.scan_count+1 END,updated_at_ms=$6
+         scan_count=CASE WHEN $8 THEN GREATEST($5, user_scan_history.scan_count) ELSE user_scan_history.scan_count+1 END,updated_at_ms=$6
        RETURNING *`,
       [req.auth.user.id,barcode,scannedAt,updatedAt,count || 1,now,JSON.stringify(payload.data),replaceCount]);
     res.status(200).json({item:scanFromRow(rows[0])});

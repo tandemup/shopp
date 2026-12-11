@@ -43,7 +43,7 @@ import { safeAlert } from "@/src/components/ui/alert/safeAlert";
 import YouTubePlaylistPlayer from "@/src/components/chat/YouTubePlaylistPlayer";
 import CustomYouTubePlaylistPlayer from "@/src/components/chat/CustomYouTubePlaylistPlayer";
 import WebPreviewCard from "@/src/components/chat/WebPreviewCard";
-import { extractUrlsFromText, parseYouTubeUrl } from "@/src/services/urlSafety";
+import { extractUrlsFromText, extractYouTubeLinks, parseYouTubeUrl } from "@/src/services/urlSafety";
 import { libraryJsonApi } from "@/src/services/libraryJsonApi";
 import * as playlistRepo from "@/src/storage/playlists/playlistRepository";
 import { makePlaylistBackupV2 } from "@/src/services/playlistBackupV2";
@@ -274,14 +274,8 @@ function Message({
       : [],
   };
   const attachedFiles = Array.isArray(item.files) ? item.files : [];
-  const youtubeMedia = useMemo(() => {
-    const youtubeUrl = extractUrlsFromText(content.text).find(
-      (url) => parseYouTubeUrl(url).isValid,
-    );
-
-    if (!youtubeUrl) return null;
-    return { sourceUrl: youtubeUrl, ...parseYouTubeUrl(youtubeUrl) };
-  }, [content.text]);
+  const youtubeLinks = useMemo(() => extractYouTubeLinks(content.text), [content.text]);
+  const youtubeMedia = youtubeLinks[0] ?? null;
   const webPreviewUrl = useMemo(() => {
     if (youtubeMedia) return null;
     return extractUrlsFromText(content.text)[0] || null;
@@ -414,7 +408,7 @@ function Message({
             ))}
           </View>
         ) : null}
-        {content.text && !youtubeMedia && !customPlaylist ? (
+        {content.text && !customPlaylist ? (
           <Text
             style={[
               styles.messageText,
@@ -472,11 +466,31 @@ function Message({
             onEdit={() => onEditCustomPlaylist?.(item)}
           />
         ) : null}
+        {youtubeLinks.map(({ playableUrl, playlistId }, index) => {
+          const label = language === "en"
+            ? playlistId ? "Open playlist on YouTube" : "Open video on YouTube"
+            : playlistId ? "Abrir playlist en YouTube" : "Abrir vídeo en YouTube";
+          return (
+            <Pressable
+              key={playableUrl}
+              accessibilityRole="link"
+              onPress={() => Linking.openURL(playableUrl).catch(() =>
+                safeAlert("YouTube", language === "en"
+                  ? "Could not open the YouTube link."
+                  : "No se pudo abrir el enlace de YouTube."),
+              )}
+            >
+              <Text style={styles.youtubeMessageLink}>
+                {label}{youtubeLinks.length > 1 ? ` (${index + 1})` : ""}
+              </Text>
+            </Pressable>
+          );
+        })}
         {youtubeMedia ? (
           <YouTubePlaylistPlayer
             playlistId={youtubeMedia.playlistId}
             videoId={youtubeMedia.videoId}
-            sourceUrl={youtubeMedia.playableUrl || youtubeMedia.sourceUrl}
+            sourceUrl={youtubeMedia.playableUrl}
             playlistTitle={item.youtubeAlbum?.title}
             thumbnailUrl={item.youtubeAlbum?.thumbnailUri}
             lyricsUrl={item.youtubeAlbum?.lyricsUri}
@@ -3536,6 +3550,12 @@ const styles = StyleSheet.create({
     backgroundColor: "#dbeafe",
   },
   bubbleMine: { backgroundColor: "#fff", borderColor: "#e5e7eb" },
+  youtubeMessageLink: {
+    color: "#1d4ed8",
+    fontWeight: "600",
+    textDecorationLine: "underline",
+    paddingVertical: 6,
+  },
   bubbleYouTube: {
     paddingHorizontal: 0,
     paddingVertical: 0,
