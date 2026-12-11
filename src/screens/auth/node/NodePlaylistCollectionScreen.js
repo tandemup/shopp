@@ -245,7 +245,7 @@ function parseDraft(title, drafts, collection, classicalDetails) {
   return { playlist, lyricsChanges };
 }
 
-export default function NodePlaylistCollectionScreen({ accessToken, onBack, collection, playlistsApi }) {
+export default function NodePlaylistCollectionScreen({ onBack, collection }) {
   const isClassical = collection === 'classical';
   const screenTitle = isClassical ? 'Música clásica' : 'Play List';
   const { width } = useWindowDimensions();
@@ -254,7 +254,6 @@ export default function NodePlaylistCollectionScreen({ accessToken, onBack, coll
   const backupType = isClassical ? 'shopp-youtube-classical-playlist' : 'shopp-youtube-playlist';
   const searchLabel = isClassical ? 'Buscar música clásica' : 'Buscar playlists';
   const [local, setLocal] = useState([]);
-  const [remoteCount, setRemoteCount] = useState(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [pendingImport, setPendingImport] = useState(null);
@@ -402,16 +401,9 @@ export default function NodePlaylistCollectionScreen({ accessToken, onBack, coll
     try {
       const items = await localRepo.list(collection);
       setLocal(items);
-      try {
-        const remote = await playlistsApi.list(accessToken);
-        setRemoteCount(remote.length);
-      } catch (cause) {
-        setRemoteCount(null);
-        setError(`Se muestran las playlists locales. No se pudo consultar Node: ${explain(cause)}`);
-      }
     } catch (cause) { setError(`No se pudieron leer las playlists locales: ${explain(cause)}`); }
     finally { setLoading(false); }
-  }, [accessToken, collection, playlistsApi]);
+  }, [collection]);
 
   useEffect(() => { refresh(); }, [refresh]);
   useEffect(() => {
@@ -422,80 +414,6 @@ export default function NodePlaylistCollectionScreen({ accessToken, onBack, coll
     });
     return () => subscription.remove();
   }, [printPlaylist]);
-
-  const applyRemote = useCallback(async (remoteItems, conflicts = [], deletedIds = []) => {
-    let current = await localRepo.list(collection);
-    const localIds = new Set(current.map(item => String(item.id || item._id)));
-    for (const id of deletedIds) {
-      if (localIds.has(String(id))) await localRepo.remove(String(id));
-    }
-    current = await localRepo.list(collection);
-    const byId = new Map(current.map(item => [String(item.id || item._id), item]));
-    const protectedIds = new Set(conflicts.map(String));
-    for (const remote of remoteItems) {
-      const id = String(remote.id || remote._id || '');
-      if (remote.collectionType !== collection) continue;
-      if (!id || protectedIds.has(id)) continue;
-      const previous = byId.get(id);
-      if (previous && Number(previous.updatedAt || 0) >= Number(remote.updatedAt || 0)) continue;
-      const lyricsChanges = [];
-      const tracks = [];
-      for (const remoteTrack of remote.tracks || []) {
-        const { lyricsText, ...track } = remoteTrack;
-        if (typeof lyricsText === 'string') {
-          const lyricsKey = /^@shopping\/playlist-lyrics\/track:[A-Za-z0-9_-]+$/.test(track.lyricsKey)
-            ? track.lyricsKey : newLyricsStorageKey();
-          const fileName = String(track.lyricsFileName || 'lyrics.lrc');
-          const record = { text: lyricsText, fileName, mimeType: 'text/plain', updatedAt: Date.now(),
-            videoId: track.videoId || null, playlistId: track.playlistId || null };
-          lyricsChanges.push({ key: lyricsKey, record });
-          tracks.push({ ...track, lyricsKey, lyricsDisabled: false, lyricsFileName: fileName,
-            lyricsMimeType: 'text/plain', lyricsSize: new TextEncoder().encode(lyricsText).length });
-        } else {
-          tracks.push({ ...track, lyricsDisabled: track.lyricsDisabled === true });
-        }
-      }
-      await localRepo.saveWithLyrics(previous ? id : undefined, {
-        ...remote, id, _id: id, collectionType: collection, tracks,
-      }, lyricsChanges, { preserveTimestamps: true });
-    }
-  }, [collection]);
-
-  const synchronize = useCallback(async () => {
-    if (busy) return;
-    setBusy(true); setError(''); setMessage('');
-    try {
-      const current = await localRepo.list(collection);
-      const upload = [];
-      for (const playlist of current) {
-        const tracks = [];
-        for (const track of playlist.tracks || []) {
-          const record = await getLocalLyrics(track);
-          const artworkUrl = isPlaylistArtwork(track.artworkUrl) ? track.artworkUrl : '';
-          if (typeof record?.text === 'string') {
-            tracks.push({ ...track, artworkUrl, lyricsText: record.text,
-              lyricsFileName: record.fileName || track.lyricsFileName || 'lyrics.lrc' });
-          } else {
-            const claimsLyrics = !track.lyricsDisabled && (track.lyricsKey || track.lyricsFileName || track.lyricsSize || track.lyricsMimeType);
-            if (claimsLyrics) throw new Error(`Falta el LRC local de «${playlist.title}», elemento «${track.title}». Exporta y restaura el ZIP v2 antes de sincronizar para no perder la letra.`);
-            tracks.push({ ...track, artworkUrl, lyricsText: null });
-          }
-        }
-        const item = { ...playlist, id: String(playlist.id || playlist._id), collectionType: collection, tracks };
-        if (isClassical) item.artworkUrl = [playlist.artworkUrl, playlist.coverImage, playlist.imageUrl].find(isPlaylistArtwork) || '';
-        upload.push(item);
-      }
-      const result = await playlistsApi.sync(accessToken, upload);
-      await applyRemote(result.playlists, result.conflicts, result.deletedIds);
-      await refresh();
-      setMessage(result.conflicts.length
-        ? `Sincronización parcial. ${result.conflicts.length} conflicto(s) conservados en ambos lados; exporta una copia ZIP antes de resolverlos.`
-        : result.deletedIds.length
-          ? `Sincronización completada: ${result.playlists.length} playlist(s) en Node y ${result.deletedIds.length} eliminación(es) aplicadas.`
-        : `Sincronización completada: ${result.playlists.length} playlist(s) en Node.`);
-    } catch (cause) { setError(explain(cause)); }
-    finally { setBusy(false); }
-  }, [accessToken, applyRemote, busy, collection, isClassical, playlistsApi, refresh]);
 
   const openCreate = () => {
     setEditingId(null);
@@ -615,7 +533,6 @@ export default function NodePlaylistCollectionScreen({ accessToken, onBack, coll
       await localRepo.saveWithLyrics(editingId || undefined, playlist, lyricsChanges);
       setEditorVisible(false);
       await refresh();
-      await synchronize();
     } catch (cause) { setEditorError(explain(cause)); }
     finally { setBusy(false); }
   };
@@ -683,18 +600,12 @@ export default function NodePlaylistCollectionScreen({ accessToken, onBack, coll
     const remove = async () => {
       setBusy(true); setError(''); setMessage('');
       try {
-        try {
-          await playlistsApi.remove(accessToken, id);
-        } catch (cause) {
-          if (cause?.status !== 404 || cause?.code !== 'not_found') throw cause;
-          // Una playlist importada localmente puede no haberse sincronizado.
-        }
         await localRepo.remove(id);
         await refresh();
       } catch (cause) { setError(explain(cause)); }
       finally { setBusy(false); }
     };
-    safeConfirm('Borrar playlist', `¿Borrar «${item.title}» de Node y de este dispositivo?`, remove, {
+    safeConfirm('Borrar playlist', `¿Borrar «${item.title}» de este dispositivo?`, remove, {
       confirmText: 'Borrar', destructive: true,
     });
   };
@@ -718,7 +629,6 @@ export default function NodePlaylistCollectionScreen({ accessToken, onBack, coll
       const saved = await localRepo.update(String(item.id || item._id), changes);
       setLocal(current => current.map(entry => (entry.id || entry._id) === (saved.id || saved._id) ? saved : entry));
       setWorkDraft(null);
-      await synchronize();
     } catch (cause) {
       setError(explain(cause));
     } finally {
@@ -755,7 +665,7 @@ export default function NodePlaylistCollectionScreen({ accessToken, onBack, coll
           onDelete={() => deletePlaylist(item)}
           deleting={busy}
           shareable={item.shareable === true}
-          shareDescription="Marca la lista para compartirla. La sincronización de Node es privada."
+          shareDescription="Marca esta playlist como compartible."
           onToggleShareable={shareable => updateCard(item, { shareable })}
           worksCount={item.works?.length || 0}
           onOpenCatalog={isClassical ? () => { setCatalogId(String(item.id || item._id)); setWorkDraft(null); setError(''); } : undefined}
@@ -942,9 +852,7 @@ export default function NodePlaylistCollectionScreen({ accessToken, onBack, coll
         <Ionicons name="arrow-back" size={22} color="#0f172a" />
       </Pressable>
       <Text style={styles.collectionHeaderTitle}>{compactLayout && !isClassical ? 'Música' : screenTitle}</Text>
-      <Pressable accessibilityRole="button" accessibilityLabel="Sincronizar con Node" disabled={busy} onPress={synchronize} style={styles.collectionHeaderAction}>
-        {busy ? <ActivityIndicator color="#2563eb" /> : <Ionicons name="sync-outline" size={21} color="#2563eb" />}
-      </Pressable>
+      <View style={styles.collectionHeaderAction} />
     </View>
     {compactLayout ? (
       <View style={styles.mobileToolbar}>
@@ -992,7 +900,7 @@ export default function NodePlaylistCollectionScreen({ accessToken, onBack, coll
     <View style={styles.collectionStatus}>
       <Ionicons name="information-circle-outline" size={17} color="#92400e" />
       <Text style={styles.collectionStatusText}>
-        Este dispositivo: {local.length} · Node: {remoteCount ?? '—'}{compactLayout ? '' : ' · Almacenamiento local disponible sin conexión.'}
+        Almacenamiento en este dispositivo · Disponible sin conexión
       </Text>
     </View>
     {message ? <Text style={styles.notice}>{message}</Text> : null}
@@ -1099,7 +1007,7 @@ export default function NodePlaylistCollectionScreen({ accessToken, onBack, coll
               <View style={styles.modalHeading}>
                 <Text style={styles.importReplaceTitle}>Reemplazar en este dispositivo</Text>
                 <Text style={styles.hint}>
-                  Sustituye las listas locales de esta utilidad por las del archivo. Al sincronizar, Node puede volver a descargar sus listas.
+                  Sustituye las listas de esta utilidad en este dispositivo por las del archivo.
                 </Text>
               </View>
             </Pressable>

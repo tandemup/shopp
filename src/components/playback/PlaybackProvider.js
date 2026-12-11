@@ -39,6 +39,26 @@ const EMPTY_STATUS = {
   videoIds: [],
   playlistIndex: 0,
 };
+function buildDiscHeaders(works, tracks) {
+  const ranges = new Map();
+  for (const work of works || []) {
+    if (!/^CD\s+\d+$/i.test(work.title || "")) continue;
+    for (const key of work.trackKeys || []) ranges.set(key, work);
+  }
+  const headers = {};
+  const displayed = new Set();
+  tracks.forEach((track, index) => {
+    const work = ranges.get(track.kind === "album" ? track.playlistId : track.videoId);
+    if (!work || displayed.has(work)) return;
+    displayed.add(work);
+    headers[index] = {
+      title: work.title,
+      subtitle: work.subtitle || [work.composer, work.soloist].filter(Boolean).join(" · "),
+    };
+  });
+  return headers;
+}
+
 const trackKey = (item) =>
   `${item?.kind || "single"}:${item?.videoId || item?.playlistId || item?.url || ""}`;
 // Avenir Next is the typeface used by the reference card. The web fallback
@@ -423,9 +443,11 @@ export default function PlaybackProvider({ children }) {
         .map(normalizeTrack)
         .filter(Boolean);
       if (!tracks.length) return;
+      const discHeaders = buildDiscHeaders(playlist.works, tracks);
       const sourceKey = JSON.stringify([
         playlist._id || playlist.title,
         tracks,
+        discHeaders,
       ]);
       if (sessionRef.current?.sourceKey !== sourceKey) {
         rememberCurrentPlayback();
@@ -434,6 +456,7 @@ export default function PlaybackProvider({ children }) {
         installSession({
           title: playlist.title || "YouTube",
           tracks,
+          discHeaders,
           index: 0,
           isTutorial,
           sourceKey,
@@ -1428,9 +1451,16 @@ export default function PlaybackProvider({ children }) {
                           : item.kind === "album"
                             ? "Álbum"
                             : "Single";
+                        const header = session.discHeaders?.[index];
                         return (
+                          <React.Fragment key={`${trackKey(item)}:${index}`}>
+                          {header ? (
+                            <View style={styles.discHeader}>
+                              <Text accessibilityRole="header" style={styles.discHeaderTitle}>{header.title}</Text>
+                              {header.subtitle ? <Text style={styles.discHeaderSubtitle}>{header.subtitle}</Text> : null}
+                            </View>
+                          ) : null}
                           <View
-                            key={`${trackKey(item)}:${index}`}
                             style={[styles.queueEntry, active && styles.queueEntryActive]}
                           >
                           <Pressable
@@ -1527,6 +1557,7 @@ export default function PlaybackProvider({ children }) {
                             </View>
                           ) : null}
                           </View>
+                          </React.Fragment>
                         );
                       })}
                       {fixedVideoColumn ? albumVideoRows : null}
@@ -2106,6 +2137,9 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   queueRows: { gap: 6 },
+  discHeader: { paddingVertical: 9, paddingHorizontal: 12, borderBottomWidth: 1, borderBottomColor: "#52525b" },
+  discHeaderTitle: { color: "#f4f4f5", fontSize: 16, fontWeight: "700" },
+  discHeaderSubtitle: { color: "#a1a1aa", marginTop: 2, fontSize: 12 },
   queueEntry: { width: "100%" },
   queueEntryActive: {
     borderWidth: 1,
