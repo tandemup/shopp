@@ -5,7 +5,10 @@ import React, {
   useRef,
   useState,
 } from "react";
-import ClassicalTrackOrder, { ClassicalTrackOrderButton, moveClassicalTrack } from "@/src/screens/playlist/ClassicalTrackOrder";
+import ClassicalTrackOrder, {
+  ClassicalTrackOrderButton,
+  moveClassicalTrack,
+} from "@/src/screens/playlist/ClassicalTrackOrder";
 import {
   ActivityIndicator,
   Image,
@@ -2824,7 +2827,10 @@ export default function PlayListScreen({ guestMode = false }) {
         visible={editorVisible}
         transparent
         animationType="fade"
-        onRequestClose={() => !saving && (orderingTracks ? setOrderingTracks(false) : setEditorVisible(false))}
+        onRequestClose={() =>
+          !saving &&
+          (orderingTracks ? setOrderingTracks(false) : setEditorVisible(false))
+        }
       >
         <View style={styles.backdrop}>
           <View style={styles.editorCard}>
@@ -2859,7 +2865,9 @@ export default function PlayListScreen({ guestMode = false }) {
             {isClassical && orderingTracks ? (
               <ClassicalTrackOrder
                 tracks={tracks}
-                onMove={(from, to) => setTracks((current) => moveClassicalTrack(current, from, to))}
+                onMove={(from, to) =>
+                  setTracks((current) => moveClassicalTrack(current, from, to))
+                }
                 onDone={() => setOrderingTracks(false)}
               />
             ) : (
@@ -2873,532 +2881,558 @@ export default function PlayListScreen({ guestMode = false }) {
                     }}
                   />
                 ) : null}
-            {!isNews ? (
-              <View style={styles.tutorialTypeHelp}>
-                <View style={styles.tutorialTypeHelpItem}>
-                  <Ionicons
-                    name={
-                      isTutorialStyle
-                        ? "play-circle-outline"
-                        : "musical-note-outline"
-                    }
-                    size={21}
-                    color="#2563eb"
-                  />
-                  <View style={styles.tutorialTypeHelpText}>
-                    <Text style={styles.tutorialTypeHelpTitle}>
-                      {isTutorialStyle
-                        ? "Vídeo"
-                        : isClassical
-                          ? "Obra"
-                          : "Single"}
-                    </Text>
-                    <Text style={styles.tutorialTypeHelpDescription}>
-                      {isTutorialStyle
-                        ? "Un único vídeo o capítulo de YouTube."
-                        : isClassical
-                          ? "Una obra, movimiento o interpretación individual."
-                          : "Una canción o vídeo individual de YouTube."}
-                    </Text>
-                  </View>
-                </View>
-                <View style={styles.tutorialTypeHelpItem}>
-                  <Ionicons
-                    name={isTutorialStyle ? "list-outline" : "albums-outline"}
-                    size={21}
-                    color="#2563eb"
-                  />
-                  <View style={styles.tutorialTypeHelpText}>
-                    <Text style={styles.tutorialTypeHelpTitle}>
-                      {isTutorialStyle
-                        ? "Serie"
-                        : isClassical
-                          ? "Concierto"
-                          : "Álbum"}
-                    </Text>
-                    <Text style={styles.tutorialTypeHelpDescription}>
-                      {isTutorialStyle
-                        ? "Una playlist de YouTube con varios capítulos."
-                        : isClassical
-                          ? "Una playlist con varios movimientos u obras."
-                          : "Una playlist de YouTube con varias canciones."}
-                    </Text>
-                  </View>
-                </View>
-              </View>
-            ) : null}
-            {isClassical ? (
-              <View style={styles.classicalSection}>
-                <Pressable
-                  onPress={() => setClassicalDetailsExpanded((value) => !value)}
-                  style={styles.classicalSectionHeader}
-                  accessibilityRole="button"
-                  accessibilityLabel={
-                    classicalDetailsExpanded
-                      ? "Ocultar datos de la colección"
-                      : "Mostrar datos de la colección"
-                  }
-                >
-                  <View style={styles.classicalSectionHeaderText}>
-                    <Text style={styles.classicalSectionTitle}>
-                      Datos de la colección
-                    </Text>
-                    {!classicalDetailsExpanded ? (
-                      <Text
-                        style={styles.classicalSectionSummary}
-                        numberOfLines={1}
-                      >
-                        {[
-                          title,
-                          classicalDetails.composer,
-                          classicalDetails.performer,
-                          classicalDetails.period,
-                          classicalDetails.year,
-                        ]
-                          .filter(Boolean)
-                          .join(" · ") || "Sin datos"}
-                      </Text>
-                    ) : null}
-                  </View>
-                  <Ionicons
-                    name={
-                      classicalDetailsExpanded ? "chevron-up" : "chevron-down"
-                    }
-                    size={20}
-                    color="#2563eb"
-                  />
-                </Pressable>
-
-                {classicalDetailsExpanded ? (
-                  <View style={styles.classicalSectionBody}>
-                    <Text style={styles.label}>
-                      Nombre de la obra o colección
-                    </Text>
-                    <TextInput
-                      value={title}
-                      onChangeText={setTitle}
-                      maxLength={120}
-                      placeholder="Concierto para piano n.º 5"
-                      style={styles.titleInput}
-                    />
-                    <View style={styles.classicalDetails}>
-                      {[
-                        ["composer", "Compositor", "Ludwig van Beethoven"],
-                        ["performer", "Intérprete", "Daniel Barenboim"],
-                        ["conductor", "Director", "Nombre del director"],
-                        ["orchestra", "Orquesta", "Nombre de la orquesta"],
-                        ["period", "Periodo", "Clasicismo"],
-                        ["year", "Año", "1809"],
-                      ].map(([field, label, placeholder]) => (
-                        <View key={field} style={styles.classicalField}>
-                          <Text style={styles.label}>{label}</Text>
-                          <TextInput
-                            value={classicalDetails[field]}
-                            onChangeText={(value) =>
-                              setClassicalDetails((current) => ({
-                                ...current,
-                                [field]: value,
-                              }))
-                            }
-                            maxLength={field === "year" ? 20 : 120}
-                            placeholder={placeholder}
-                            style={styles.compactClassicalInput}
-                          />
-                        </View>
-                      ))}
-                    </View>
-                  </View>
-                ) : null}
-              </View>
-            ) : isNews ? (
-              <View style={styles.newsEditorFields}>
-                <Text style={styles.label}>Título descriptivo</Text>
-                <TextInput
-                  value={title}
-                  onChangeText={setTitle}
-                  maxLength={120}
-                  placeholder="Ej.: Análisis de la actualidad económica"
-                  style={styles.titleInput}
-                />
-                <Text style={styles.label}>Enlace de YouTube</Text>
-                <TextInput
-                  value={tracks[0]?.url || ""}
-                  onChangeText={(value) => updateTrack(0, "url", value)}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  placeholder="https://youtu.be/..."
-                  style={styles.trackInput}
-                />
-              </View>
-            ) : (
-              <>
-                <Text style={styles.label}>
-                  {isNews
-                    ? "Nombre de la colección de noticias"
-                    : isTutorials
-                      ? "Nombre del curso o colección"
-                      : "Nombre del concierto o playlist"}
-                </Text>
-                <TextInput
-                  value={title}
-                  onChangeText={setTitle}
-                  maxLength={120}
-                  placeholder={
-                    isNews
-                      ? "Actualidad nacional · Septiembre"
-                      : isTutorials
-                        ? "React Native · Curso de iniciación"
-                        : "Mozart · Concierto para piano · Daniel Barenboim"
-                  }
-                  style={styles.titleInput}
-                />
-              </>
-            )}
-            {!isNews ? (
-              <ScrollView
-                style={styles.tracksScroll}
-                keyboardShouldPersistTaps="handled"
-              >
-                {tracks.map((track, index) => (
-                  <View
-                    key={`track-${index}`}
-                    draggable={Platform.OS === "web"}
-                    onDragStart={() => setDraggingIndex(index)}
-                    onDragOver={(event) => event.preventDefault()}
-                    onDrop={() => dropTrack(index)}
-                    style={[
-                      styles.trackEditor,
-                      draggingIndex === index && styles.trackEditorDragging,
-                    ]}
-                  >
-                    <View style={styles.trackHeader}>
-                      <Text style={styles.trackNumber}>
-                        ELEMENTO {index + 1}
-                      </Text>
-                      <View style={styles.trackOrderActions}>
-                        <Pressable
-                          onPress={() => moveTrack(index, -1)}
-                          disabled={index === 0}
-                          style={styles.orderButton}
-                          accessibilityLabel="Subir elemento"
-                        >
-                          <Ionicons
-                            name="chevron-up"
-                            size={18}
-                            color={index === 0 ? "#cbd5e1" : "#2563eb"}
-                          />
-                        </Pressable>
-                        <Pressable
-                          onPress={() => moveTrack(index, 1)}
-                          disabled={index === tracks.length - 1}
-                          style={styles.orderButton}
-                          accessibilityLabel="Bajar elemento"
-                        >
-                          <Ionicons
-                            name="chevron-down"
-                            size={18}
-                            color={
-                              index === tracks.length - 1
-                                ? "#cbd5e1"
-                                : "#2563eb"
-                            }
-                          />
-                        </Pressable>
-                        {tracks.length > minimumTracks ? (
-                          <Pressable
-                            onPress={() => removeTrack(index)}
-                            style={styles.removeButton}
-                            accessibilityLabel="Eliminar elemento"
-                          >
-                            <Ionicons
-                              name="trash-outline"
-                              size={18}
-                              color="#dc2626"
-                            />
-                          </Pressable>
-                        ) : null}
-                      </View>
-                    </View>
-                    <View style={styles.kindRow}>
-                      <Pressable
-                        onPress={() => updateTrack(index, "kind", "single")}
-                        style={[
-                          styles.kindButton,
-                          track.kind !== "album" && styles.kindActive,
-                        ]}
-                      >
-                        <Ionicons
-                          name={
-                            isTutorialStyle
-                              ? "play-circle-outline"
-                              : "musical-note-outline"
-                          }
-                          size={16}
-                          color={track.kind !== "album" ? "#fff" : "#475569"}
-                        />
-                        <Text
-                          style={[
-                            styles.kindText,
-                            track.kind !== "album" && styles.kindTextActive,
-                          ]}
-                        >
+                {!isNews ? (
+                  <View style={styles.tutorialTypeHelp}>
+                    <View style={styles.tutorialTypeHelpItem}>
+                      <Ionicons
+                        name={
+                          isTutorialStyle
+                            ? "play-circle-outline"
+                            : "musical-note-outline"
+                        }
+                        size={21}
+                        color="#2563eb"
+                      />
+                      <View style={styles.tutorialTypeHelpText}>
+                        <Text style={styles.tutorialTypeHelpTitle}>
                           {isTutorialStyle
                             ? "Vídeo"
                             : isClassical
                               ? "Obra"
                               : "Single"}
                         </Text>
-                      </Pressable>
-                      <Pressable
-                        onPress={() => updateTrack(index, "kind", "album")}
-                        style={[
-                          styles.kindButton,
-                          track.kind === "album" && styles.kindActive,
-                        ]}
-                      >
-                        <Ionicons
-                          name={
-                            isTutorialStyle ? "list-outline" : "albums-outline"
-                          }
-                          size={16}
-                          color={track.kind === "album" ? "#fff" : "#475569"}
-                        />
-                        <Text
-                          style={[
-                            styles.kindText,
-                            track.kind === "album" && styles.kindTextActive,
-                          ]}
-                        >
+                        <Text style={styles.tutorialTypeHelpDescription}>
+                          {isTutorialStyle
+                            ? "Un único vídeo o capítulo de YouTube."
+                            : isClassical
+                              ? "Una obra, movimiento o interpretación individual."
+                              : "Una canción o vídeo individual de YouTube."}
+                        </Text>
+                      </View>
+                    </View>
+                    <View style={styles.tutorialTypeHelpItem}>
+                      <Ionicons
+                        name={
+                          isTutorialStyle ? "list-outline" : "albums-outline"
+                        }
+                        size={21}
+                        color="#2563eb"
+                      />
+                      <View style={styles.tutorialTypeHelpText}>
+                        <Text style={styles.tutorialTypeHelpTitle}>
                           {isTutorialStyle
                             ? "Serie"
                             : isClassical
                               ? "Concierto"
                               : "Álbum"}
                         </Text>
-                      </Pressable>
-                    </View>
-                    <TextInput
-                      value={track.title}
-                      onChangeText={(value) =>
-                        updateTrack(index, "title", value)
-                      }
-                      maxLength={120}
-                      placeholder={
-                        isTutorialStyle
-                          ? track.kind === "album"
-                            ? "Título de la serie"
-                            : "Título del vídeo"
-                          : track.kind === "album"
-                            ? isClassical
-                              ? "Título del concierto o ciclo"
-                              : "Título del álbum"
+                        <Text style={styles.tutorialTypeHelpDescription}>
+                          {isTutorialStyle
+                            ? "Una playlist de YouTube con varios capítulos."
                             : isClassical
-                              ? "I. Allegro"
-                              : "Título del single"
-                      }
-                      style={styles.trackInput}
-                    />
-                    <TextInput
-                      value={track.url}
-                      onChangeText={(value) => updateTrack(index, "url", value)}
-                      autoCapitalize="none"
-                      autoCorrect={false}
-                      placeholder={
-                        track.kind === "album"
-                          ? "https://youtube.com/playlist?list=..."
-                          : "https://youtu.be/..."
-                      }
-                      style={styles.trackInput}
-                    />
-                    {!isTutorialStyle && (
-                      <View style={{ marginTop: 8, marginBottom: 8 }}>
-                        <Text
-                          style={{
-                            color: "#475569",
-                            fontSize: 12,
-                            marginBottom: 5,
-                          }}
-                        >
-                          Carátula de la canción (opcional)
+                              ? "Una playlist con varios movimientos u obras."
+                              : "Una playlist de YouTube con varias canciones."}
                         </Text>
-                        <Pressable
-                          onPress={() => pickTrackCover(index)}
-                          accessibilityRole="button"
-                          style={{
-                            alignSelf: "flex-start",
-                            paddingVertical: 9,
-                            paddingHorizontal: 14,
-                            borderRadius: 8,
-                            backgroundColor: "#e2e8f0",
-                            marginBottom: 8,
-                          }}
-                        >
-                          <Text style={{ color: "#0f172a", fontWeight: "600" }}>
-                            Añadir carátula desde el dispositivo
-                          </Text>
-                        </Pressable>
-                        {Boolean(track.artworkUrl) && (
-                          <Pressable
-                            onPress={() => updateTrack(index, "artworkUrl", "")}
-                            accessibilityRole="button"
-                            style={{ marginBottom: 7 }}
-                          >
-                            <Text style={{ color: "#b91c1c" }}>
-                              Quitar carátula
-                            </Text>
-                          </Pressable>
-                        )}
-                        {!track.artworkUrl?.startsWith("data:image/") && (
-                          <TextInput
-                            value={track.artworkUrl || ""}
-                            onChangeText={(value) =>
-                              updateTrack(index, "artworkUrl", value)
-                            }
-                            autoCapitalize="none"
-                            autoCorrect={false}
-                            placeholder="https://.../portada.jpg"
-                            style={styles.trackInput}
-                          />
-                        )}
-                        {Boolean(track.artworkUrl?.trim()) &&
-                          (/^(https:\/\/[^\s]+|data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+)$/i.test(
-                            track.artworkUrl.trim(),
-                          ) ? (
-                            <Image
-                              source={{ uri: track.artworkUrl.trim() }}
-                              style={{
-                                width: 72,
-                                height: 72,
-                                borderRadius: 6,
-                                marginTop: 6,
-                              }}
-                              resizeMode="cover"
-                            />
-                          ) : (
-                            <Text style={{ color: "#b91c1c", fontSize: 12 }}>
-                              Utiliza una URL HTTPS o selecciona una imagen.
-                            </Text>
-                          ))}
                       </View>
-                    )}
-                    {Boolean(track.url.trim()) &&
-                      (() => {
-                        const parsed = parseYouTubeUrl(track.url.trim());
-                        const message = !parsed.isValid
-                          ? "Introduce un enlace válido de YouTube."
-                          : track.kind === "album" && !parsed.playlistId
-                            ? "Para Álbum utiliza un enlace de playlist de YouTube."
-                            : track.kind !== "album" && !parsed.videoId
-                              ? "Para Single utiliza un enlace de vídeo de YouTube."
-                              : null;
-                        return message ? (
+                    </View>
+                  </View>
+                ) : null}
+                {isClassical ? (
+                  <View style={styles.classicalSection}>
+                    <Pressable
+                      onPress={() =>
+                        setClassicalDetailsExpanded((value) => !value)
+                      }
+                      style={styles.classicalSectionHeader}
+                      accessibilityRole="button"
+                      accessibilityLabel={
+                        classicalDetailsExpanded
+                          ? "Ocultar datos de la colección"
+                          : "Mostrar datos de la colección"
+                      }
+                    >
+                      <View style={styles.classicalSectionHeaderText}>
+                        <Text style={styles.classicalSectionTitle}>
+                          Datos de la colección
+                        </Text>
+                        {!classicalDetailsExpanded ? (
                           <Text
-                            style={{
-                              color: "#b91c1c",
-                              fontSize: 12,
-                              marginTop: 4,
-                            }}
+                            style={styles.classicalSectionSummary}
+                            numberOfLines={1}
                           >
-                            {message}
+                            {[
+                              title,
+                              classicalDetails.composer,
+                              classicalDetails.performer,
+                              classicalDetails.period,
+                              classicalDetails.year,
+                            ]
+                              .filter(Boolean)
+                              .join(" · ") || "Sin datos"}
                           </Text>
-                        ) : null;
-                      })()}
-                    {isTutorialStyle && editorVisible ? (
-                      <EditorVideoPreview
-                        track={track}
-                        active={
-                          previewKey === `${index}:${track.kind}:${track.url}`
-                        }
-                        disabled={saving}
-                        onToggle={() => {
-                          const key = `${index}:${track.kind}:${track.url}`;
-                          setPreviewKey((current) =>
-                            current === key ? null : key,
-                          );
-                        }}
-                      />
-                    ) : null}
-                    {!isTutorialStyle ? (
-                      <View style={styles.lyricsRow}>
-                        <Pressable
-                          onPress={() =>
-                            canEditLyricsLocally
-                              ? openLocalLyricsEditor(index)
-                              : pickLyrics(index)
-                          }
-                          style={styles.lyricsButton}
-                        >
-                          <Ionicons
-                            name={
-                              track.localLyrics
-                                ? "create-outline"
-                                : "document-text-outline"
-                            }
-                            size={20}
-                            color="#2563eb"
-                          />
-                          <View style={{ flex: 1 }}>
-                            <Text style={styles.lyricsTitle} numberOfLines={1}>
-                              {track.localLyrics?.fileName ||
-                                track.lyrics?.fileName ||
-                                (canEditLyricsLocally
-                                  ? "Editar letra local"
-                                  : "Añadir letras .lrc")}
-                            </Text>
-                            <Text style={styles.lyricsHint}>
-                              {track.localLyrics
-                                ? "Disponible en IndexedDB o pendiente de guardar la playlist"
-                                : canEditLyricsLocally
-                                  ? "Crear, pegar o importar .lrc · guardado local"
-                                  : "Opcional · máximo 512 KB"}
-                            </Text>
-                          </View>
-                        </Pressable>
-                        {canEditLyricsLocally ? (
-                          <Pressable
-                            onPress={() => openLocalLyricsEditor(index)}
-                            style={styles.removeLyrics}
-                            accessibilityLabel="Editar letra"
-                          >
-                            <Ionicons
-                              name="pencil-outline"
-                              size={20}
-                              color="#2563eb"
-                            />
-                          </Pressable>
-                        ) : track.lyrics ? (
-                          <Pressable
-                            onPress={() => updateTrack(index, "lyrics", null)}
-                            style={styles.removeLyrics}
-                          >
-                            <Ionicons
-                              name="close-circle"
-                              size={21}
-                              color="#dc2626"
-                            />
-                          </Pressable>
                         ) : null}
+                      </View>
+                      <Ionicons
+                        name={
+                          classicalDetailsExpanded
+                            ? "chevron-up"
+                            : "chevron-down"
+                        }
+                        size={20}
+                        color="#2563eb"
+                      />
+                    </Pressable>
+
+                    {classicalDetailsExpanded ? (
+                      <View style={styles.classicalSectionBody}>
+                        <Text style={styles.label}>
+                          Nombre de la obra o colección
+                        </Text>
+                        <TextInput
+                          value={title}
+                          onChangeText={setTitle}
+                          maxLength={120}
+                          placeholder="Concierto para piano n.º 5"
+                          style={styles.titleInput}
+                        />
+                        <View style={styles.classicalDetails}>
+                          {[
+                            ["composer", "Compositor", "Ludwig van Beethoven"],
+                            ["performer", "Intérprete", "Daniel Barenboim"],
+                            ["conductor", "Director", "Nombre del director"],
+                            ["orchestra", "Orquesta", "Nombre de la orquesta"],
+                            ["period", "Periodo", "Clasicismo"],
+                            ["year", "Año", "1809"],
+                          ].map(([field, label, placeholder]) => (
+                            <View key={field} style={styles.classicalField}>
+                              <Text style={styles.label}>{label}</Text>
+                              <TextInput
+                                value={classicalDetails[field]}
+                                onChangeText={(value) =>
+                                  setClassicalDetails((current) => ({
+                                    ...current,
+                                    [field]: value,
+                                  }))
+                                }
+                                maxLength={field === "year" ? 20 : 120}
+                                placeholder={placeholder}
+                                style={styles.compactClassicalInput}
+                              />
+                            </View>
+                          ))}
+                        </View>
                       </View>
                     ) : null}
                   </View>
-                ))}
-                {tracks.length < maximumTracks ? (
-                  <Pressable onPress={addTrack} style={styles.addButton}>
-                    <Ionicons
-                      name="add-circle-outline"
-                      size={20}
-                      color="#dc2626"
+                ) : isNews ? (
+                  <View style={styles.newsEditorFields}>
+                    <Text style={styles.label}>Título descriptivo</Text>
+                    <TextInput
+                      value={title}
+                      onChangeText={setTitle}
+                      maxLength={120}
+                      placeholder="Ej.: Análisis de la actualidad económica"
+                      style={styles.titleInput}
                     />
-                    <Text style={styles.addText}>Añadir elemento</Text>
-                  </Pressable>
+                    <Text style={styles.label}>Enlace de YouTube</Text>
+                    <TextInput
+                      value={tracks[0]?.url || ""}
+                      onChangeText={(value) => updateTrack(0, "url", value)}
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      placeholder="https://youtu.be/..."
+                      style={styles.trackInput}
+                    />
+                  </View>
+                ) : (
+                  <>
+                    <Text style={styles.label}>
+                      {isNews
+                        ? "Nombre de la colección de noticias"
+                        : isTutorials
+                          ? "Nombre del curso o colección"
+                          : "Nombre del concierto o playlist"}
+                    </Text>
+                    <TextInput
+                      value={title}
+                      onChangeText={setTitle}
+                      maxLength={120}
+                      placeholder={
+                        isNews
+                          ? "Actualidad nacional · Septiembre"
+                          : isTutorials
+                            ? "React Native · Curso de iniciación"
+                            : "Mozart · Concierto para piano · Daniel Barenboim"
+                      }
+                      style={styles.titleInput}
+                    />
+                  </>
+                )}
+                {!isNews ? (
+                  <ScrollView
+                    style={styles.tracksScroll}
+                    keyboardShouldPersistTaps="handled"
+                  >
+                    {tracks.map((track, index) => (
+                      <View
+                        key={`track-${index}`}
+                        draggable={Platform.OS === "web"}
+                        onDragStart={() => setDraggingIndex(index)}
+                        onDragOver={(event) => event.preventDefault()}
+                        onDrop={() => dropTrack(index)}
+                        style={[
+                          styles.trackEditor,
+                          draggingIndex === index && styles.trackEditorDragging,
+                        ]}
+                      >
+                        <View style={styles.trackHeader}>
+                          <Text style={styles.trackNumber}>
+                            ELEMENTO {index + 1}
+                          </Text>
+                          <View style={styles.trackOrderActions}>
+                            <Pressable
+                              onPress={() => moveTrack(index, -1)}
+                              disabled={index === 0}
+                              style={styles.orderButton}
+                              accessibilityLabel="Subir elemento"
+                            >
+                              <Ionicons
+                                name="chevron-up"
+                                size={18}
+                                color={index === 0 ? "#cbd5e1" : "#2563eb"}
+                              />
+                            </Pressable>
+                            <Pressable
+                              onPress={() => moveTrack(index, 1)}
+                              disabled={index === tracks.length - 1}
+                              style={styles.orderButton}
+                              accessibilityLabel="Bajar elemento"
+                            >
+                              <Ionicons
+                                name="chevron-down"
+                                size={18}
+                                color={
+                                  index === tracks.length - 1
+                                    ? "#cbd5e1"
+                                    : "#2563eb"
+                                }
+                              />
+                            </Pressable>
+                            {tracks.length > minimumTracks ? (
+                              <Pressable
+                                onPress={() => removeTrack(index)}
+                                style={styles.removeButton}
+                                accessibilityLabel="Eliminar elemento"
+                              >
+                                <Ionicons
+                                  name="trash-outline"
+                                  size={18}
+                                  color="#dc2626"
+                                />
+                              </Pressable>
+                            ) : null}
+                          </View>
+                        </View>
+                        <View style={styles.kindRow}>
+                          <Pressable
+                            onPress={() => updateTrack(index, "kind", "single")}
+                            style={[
+                              styles.kindButton,
+                              track.kind !== "album" && styles.kindActive,
+                            ]}
+                          >
+                            <Ionicons
+                              name={
+                                isTutorialStyle
+                                  ? "play-circle-outline"
+                                  : "musical-note-outline"
+                              }
+                              size={16}
+                              color={
+                                track.kind !== "album" ? "#fff" : "#475569"
+                              }
+                            />
+                            <Text
+                              style={[
+                                styles.kindText,
+                                track.kind !== "album" && styles.kindTextActive,
+                              ]}
+                            >
+                              {isTutorialStyle
+                                ? "Vídeo"
+                                : isClassical
+                                  ? "Obra"
+                                  : "Single"}
+                            </Text>
+                          </Pressable>
+                          <Pressable
+                            onPress={() => updateTrack(index, "kind", "album")}
+                            style={[
+                              styles.kindButton,
+                              track.kind === "album" && styles.kindActive,
+                            ]}
+                          >
+                            <Ionicons
+                              name={
+                                isTutorialStyle
+                                  ? "list-outline"
+                                  : "albums-outline"
+                              }
+                              size={16}
+                              color={
+                                track.kind === "album" ? "#fff" : "#475569"
+                              }
+                            />
+                            <Text
+                              style={[
+                                styles.kindText,
+                                track.kind === "album" && styles.kindTextActive,
+                              ]}
+                            >
+                              {isTutorialStyle
+                                ? "Serie"
+                                : isClassical
+                                  ? "Concierto"
+                                  : "Álbum"}
+                            </Text>
+                          </Pressable>
+                        </View>
+                        <TextInput
+                          value={track.title}
+                          onChangeText={(value) =>
+                            updateTrack(index, "title", value)
+                          }
+                          maxLength={120}
+                          placeholder={
+                            isTutorialStyle
+                              ? track.kind === "album"
+                                ? "Título de la serie"
+                                : "Título del vídeo"
+                              : track.kind === "album"
+                                ? isClassical
+                                  ? "Título del concierto o ciclo"
+                                  : "Título del álbum"
+                                : isClassical
+                                  ? "I. Allegro"
+                                  : "Título del single"
+                          }
+                          style={styles.trackInput}
+                        />
+                        <TextInput
+                          value={track.url}
+                          onChangeText={(value) =>
+                            updateTrack(index, "url", value)
+                          }
+                          autoCapitalize="none"
+                          autoCorrect={false}
+                          placeholder={
+                            track.kind === "album"
+                              ? "https://youtube.com/playlist?list=..."
+                              : "https://youtu.be/..."
+                          }
+                          style={styles.trackInput}
+                        />
+                        {!isTutorialStyle && (
+                          <View style={{ marginTop: 8, marginBottom: 8 }}>
+                            <Text
+                              style={{
+                                color: "#475569",
+                                fontSize: 12,
+                                marginBottom: 5,
+                              }}
+                            >
+                              Carátula de la canción (opcional)
+                            </Text>
+                            <Pressable
+                              onPress={() => pickTrackCover(index)}
+                              accessibilityRole="button"
+                              style={{
+                                alignSelf: "flex-start",
+                                paddingVertical: 9,
+                                paddingHorizontal: 14,
+                                borderRadius: 8,
+                                backgroundColor: "#e2e8f0",
+                                marginBottom: 8,
+                              }}
+                            >
+                              <Text
+                                style={{ color: "#0f172a", fontWeight: "600" }}
+                              >
+                                Añadir carátula desde el dispositivo
+                              </Text>
+                            </Pressable>
+                            {Boolean(track.artworkUrl) && (
+                              <Pressable
+                                onPress={() =>
+                                  updateTrack(index, "artworkUrl", "")
+                                }
+                                accessibilityRole="button"
+                                style={{ marginBottom: 7 }}
+                              >
+                                <Text style={{ color: "#b91c1c" }}>
+                                  Quitar carátula
+                                </Text>
+                              </Pressable>
+                            )}
+                            {!track.artworkUrl?.startsWith("data:image/") && (
+                              <TextInput
+                                value={track.artworkUrl || ""}
+                                onChangeText={(value) =>
+                                  updateTrack(index, "artworkUrl", value)
+                                }
+                                autoCapitalize="none"
+                                autoCorrect={false}
+                                placeholder="https://.../portada.jpg"
+                                style={styles.trackInput}
+                              />
+                            )}
+                            {Boolean(track.artworkUrl?.trim()) &&
+                              (/^(https:\/\/[^\s]+|data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+)$/i.test(
+                                track.artworkUrl.trim(),
+                              ) ? (
+                                <Image
+                                  source={{ uri: track.artworkUrl.trim() }}
+                                  style={{
+                                    width: 72,
+                                    height: 72,
+                                    borderRadius: 6,
+                                    marginTop: 6,
+                                  }}
+                                  resizeMode="cover"
+                                />
+                              ) : (
+                                <Text
+                                  style={{ color: "#b91c1c", fontSize: 12 }}
+                                >
+                                  Utiliza una URL HTTPS o selecciona una imagen.
+                                </Text>
+                              ))}
+                          </View>
+                        )}
+                        {Boolean(track.url.trim()) &&
+                          (() => {
+                            const parsed = parseYouTubeUrl(track.url.trim());
+                            const message = !parsed.isValid
+                              ? "Introduce un enlace válido de YouTube."
+                              : track.kind === "album" && !parsed.playlistId
+                                ? "Para Álbum utiliza un enlace de playlist de YouTube."
+                                : track.kind !== "album" && !parsed.videoId
+                                  ? "Para Single utiliza un enlace de vídeo de YouTube."
+                                  : null;
+                            return message ? (
+                              <Text
+                                style={{
+                                  color: "#b91c1c",
+                                  fontSize: 12,
+                                  marginTop: 4,
+                                }}
+                              >
+                                {message}
+                              </Text>
+                            ) : null;
+                          })()}
+                        {isTutorialStyle && editorVisible ? (
+                          <EditorVideoPreview
+                            track={track}
+                            active={
+                              previewKey ===
+                              `${index}:${track.kind}:${track.url}`
+                            }
+                            disabled={saving}
+                            onToggle={() => {
+                              const key = `${index}:${track.kind}:${track.url}`;
+                              setPreviewKey((current) =>
+                                current === key ? null : key,
+                              );
+                            }}
+                          />
+                        ) : null}
+                        {!isTutorialStyle ? (
+                          <View style={styles.lyricsRow}>
+                            <Pressable
+                              onPress={() =>
+                                canEditLyricsLocally
+                                  ? openLocalLyricsEditor(index)
+                                  : pickLyrics(index)
+                              }
+                              style={styles.lyricsButton}
+                            >
+                              <Ionicons
+                                name={
+                                  track.localLyrics
+                                    ? "create-outline"
+                                    : "document-text-outline"
+                                }
+                                size={20}
+                                color="#2563eb"
+                              />
+                              <View style={{ flex: 1 }}>
+                                <Text
+                                  style={styles.lyricsTitle}
+                                  numberOfLines={1}
+                                >
+                                  {track.localLyrics?.fileName ||
+                                    track.lyrics?.fileName ||
+                                    (canEditLyricsLocally
+                                      ? "Editar letra local"
+                                      : "Añadir letras .lrc")}
+                                </Text>
+                                <Text style={styles.lyricsHint}>
+                                  {track.localLyrics
+                                    ? "Disponible en IndexedDB o pendiente de guardar la playlist"
+                                    : canEditLyricsLocally
+                                      ? "Crear, pegar o importar .lrc · guardado local"
+                                      : "Opcional · máximo 512 KB"}
+                                </Text>
+                              </View>
+                            </Pressable>
+                            {canEditLyricsLocally ? (
+                              <Pressable
+                                onPress={() => openLocalLyricsEditor(index)}
+                                style={styles.removeLyrics}
+                                accessibilityLabel="Editar letra"
+                              >
+                                <Ionicons
+                                  name="pencil-outline"
+                                  size={20}
+                                  color="#2563eb"
+                                />
+                              </Pressable>
+                            ) : track.lyrics ? (
+                              <Pressable
+                                onPress={() =>
+                                  updateTrack(index, "lyrics", null)
+                                }
+                                style={styles.removeLyrics}
+                              >
+                                <Ionicons
+                                  name="close-circle"
+                                  size={21}
+                                  color="#dc2626"
+                                />
+                              </Pressable>
+                            ) : null}
+                          </View>
+                        ) : null}
+                      </View>
+                    ))}
+                    {tracks.length < maximumTracks ? (
+                      <Pressable onPress={addTrack} style={styles.addButton}>
+                        <Ionicons
+                          name="add-circle-outline"
+                          size={20}
+                          color="#dc2626"
+                        />
+                        <Text style={styles.addText}>Añadir elemento</Text>
+                      </Pressable>
+                    ) : null}
+                  </ScrollView>
                 ) : null}
-              </ScrollView>
-            ) : null}
-            {!isNews ? (
-              <Text style={styles.editorSubtitle}>
-                {tracks.length} / {maximumTracks} elementos
-              </Text>
-            ) : null}
+                {!isNews ? (
+                  <Text style={styles.editorSubtitle}>
+                    {tracks.length} / {maximumTracks} elementos
+                  </Text>
+                ) : null}
               </>
             )}
             <View style={styles.actions}>
