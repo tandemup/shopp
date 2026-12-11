@@ -852,6 +852,15 @@ export default function NodePlaylistCollectionScreen({ accessToken, onBack, coll
           {isClassical ? (visiblePlaylists.length === 1 ? 'colección' : 'colecciones') : (visiblePlaylists.length === 1 ? 'playlist' : 'playlists')}
         </Text>
       )}
+      {!loading && sortable && !reordering ? (
+        <Pressable accessibilityRole="button"
+          onPress={startCollectionReorder}
+          disabled={local.length < 2}
+          style={[styles.collectionButton, styles.reorderButton, local.length < 2 && styles.disabled]}>
+          <Ionicons name="reorder-three-outline" size={19} color="#2563eb" />
+          <Text style={styles.secondaryText}>{isClassical ? 'Reordenar colecciones' : 'Reordenar playlists'}</Text>
+        </Pressable>
+      ) : null}
       {canReorder && <Text style={styles.searchHelp}>
         {compactLayout ? 'Usa las flechas de cada tarjeta para cambiar el orden.' : 'Arrastra por el asa. Acércate al borde de la lista para desplazarla.'}
       </Text>}
@@ -879,15 +888,6 @@ export default function NodePlaylistCollectionScreen({ accessToken, onBack, coll
   );
   const secondaryActions = (
     <>
-      {sortable && !reordering ? (
-        <Pressable accessibilityRole="button"
-          onPress={() => { setToolbarMenuOpen(false); startCollectionReorder(); }}
-          disabled={local.length < 2}
-          style={[styles.collectionButton, local.length < 2 && styles.disabled]}>
-          <Ionicons name="reorder-three-outline" size={19} color="#2563eb" />
-          <Text style={styles.secondaryText}>{isClassical ? 'Reordenar colecciones' : 'Reordenar playlists'}</Text>
-        </Pressable>
-      ) : null}
       <Pressable accessibilityRole="button" disabled={busy || local.length === 0}
         onPress={() => { setToolbarMenuOpen(false); setChoosingCard(true); }}
         style={[styles.collectionButton, local.length === 0 && styles.disabled]}>
@@ -1306,6 +1306,7 @@ const styles = StyleSheet.create({
     ...Platform.select({ web: { outlineStyle: 'none' } }),
   },
   searchIcon: { width: 44, minHeight: 46, alignItems: 'center', justifyContent: 'center' },
+  reorderButton: { alignSelf: 'center', marginTop: 6 },
   searchCount: { marginTop: 6, color: '#475569', fontSize: 12, fontWeight: '700', textAlign: 'center' },
   list: { width: '100%', maxWidth: 464, alignSelf: 'center', paddingHorizontal: 12, paddingVertical: 15, gap: 12 },
   classicalList: { maxWidth: 584 },
