@@ -56,9 +56,10 @@ export function sharedPlaylist(body) {
   }
   let item;
   try { item = JSON.parse(payload); } catch { throw new ChatError('JSON de playlist no válido.'); }
+  const maxTracks = collectionType === 'classical' ? 1000 : 20;
   if (item?.collectionType !== collectionType || clean(item.title) !== title ||
-      !Array.isArray(item.tracks) || item.tracks.length < 1 || item.tracks.length > 20) {
-    throw new ChatError('El respaldo debe contener entre 1 y 20 elementos de la colección indicada.');
+      !Array.isArray(item.tracks) || item.tracks.length < 1 || item.tracks.length > maxTracks) {
+    throw new ChatError(`El respaldo debe contener entre 1 y ${maxTracks} elementos de la colección indicada.`);
   }
   for (const [index, track] of item.tracks.entries()) {
     youtubeTrack(track, index);

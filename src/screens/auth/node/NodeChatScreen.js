@@ -9,7 +9,7 @@ export default function NodeChatScreen({ user, accessToken, onBack }) {
   return (
     <NodeChatProvider accessToken={accessToken}>
       <PlaybackProvider>
-        <ChatScreen onBack={onBack} initialAlias={user?.alias} />
+        <ChatScreen key={user?.id} onBack={onBack} initialAlias={user?.alias} playlistOwnerId={user?.id} />
         {Platform.OS === 'web' ? <DialogHost /> : null}
       </PlaybackProvider>
     </NodeChatProvider>

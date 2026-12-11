@@ -354,7 +354,7 @@ export const sendMessage = mutation({
       files: files.length > 0 ? files : undefined,
       product: args.product,
       createdAt: now,
-      expiresAt: args.keepIndefinitely ? undefined : now + MESSAGE_TTL_MS,
+      expiresAt: now + MESSAGE_TTL_MS,
       status: "visible",
       messageStatus: "clean",
     });
@@ -486,6 +486,7 @@ export const createCustomYouTubePlaylist = mutation({
       text: title,
       customYouTubePlaylist: { title, tracks },
       createdAt: now,
+      expiresAt: now + MESSAGE_TTL_MS,
       status: "visible",
       messageStatus: "clean",
     });
@@ -972,7 +973,7 @@ export const deleteExpiredMessages = internalMutation({
     const now = Date.now();
     const expired = await ctx.db
       .query("chatMessages")
-      .withIndex("by_expiresAt", (q) => q.lte("expiresAt", now))
+      .withIndex("by_expiresAt", (q) => q.gte("expiresAt", 0).lte("expiresAt", now))
       .take(ROOM_DELETE_BATCH_SIZE);
 
     for (const message of expired) {

@@ -18,8 +18,9 @@ import { makePlaylistBackupV2 } from '@/src/services/playlistBackupV2';
 import * as localRepo from '@/src/storage/playlists/playlistRepository';
 import { getLocalLyrics, newLyricsStorageKey } from '@/src/storage/lyricsStorage';
 
-async function savePlaylistJson(name, data) {
+function normalizePlaylistFilename(name) {
   const basename = String(name ?? '')
+    .trim()
     .normalize('NFKD')
     .replace(/\p{M}/gu, '')
     .replace(/(?:\.json)+$/i, '')
@@ -27,7 +28,13 @@ async function savePlaylistJson(name, data) {
     .replace(/[^a-z0-9]+/g, '-')
     .slice(0, 120)
     .replace(/^-+|-+$/g, '');
-  const filename = `shopp-${basename || 'playlist'}.json`;
+  if (!basename) return '';
+  const safeBase = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/.test(basename) ? `shopp-${basename}` : basename;
+  return `${safeBase}.json`;
+}
+
+async function savePlaylistJson(name, data) {
+  const filename = normalizePlaylistFilename(name) || 'shopp-playlist.json';
   const json = JSON.stringify(data, null, 2);
   if (Platform.OS === 'web') {
     const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
@@ -54,7 +61,7 @@ async function savePlaylistJson(name, data) {
   return result.action !== Share.dismissedAction;
 }
 
-function withoutPlaylistArtwork({ artworkUrl, coverImage, imageUrl, tracks, ...playlist }) {
+function withoutPlaylistArtwork({ artworkUrl, coverImage, imageUrl, localOwnerId, tracks, ...playlist }) {
   return {
     ...playlist,
     tracks: tracks.map(({ artworkUrl, coverImage, imageUrl, ...track }) => track),
@@ -245,7 +252,7 @@ function parseDraft(title, drafts, collection, classicalDetails) {
   return { playlist, lyricsChanges };
 }
 
-export default function NodePlaylistCollectionScreen({ onBack, collection }) {
+export default function NodePlaylistCollectionScreen({ onBack, collection, playlistOwnerId }) {
   const isClassical = collection === 'classical';
   const screenTitle = isClassical ? 'Música clásica' : 'Play List';
   const { width } = useWindowDimensions();
@@ -257,6 +264,8 @@ export default function NodePlaylistCollectionScreen({ onBack, collection }) {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [pendingImport, setPendingImport] = useState(null);
+  const [exportRequest, setExportRequest] = useState(null);
+  const [exportName, setExportName] = useState('');
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [editorVisible, setEditorVisible] = useState(false);
@@ -530,7 +539,10 @@ export default function NodePlaylistCollectionScreen({ onBack, collection }) {
           throw new Error(`Carátula del elemento ${index + 1}. ${explain(cause)}`);
         }
       }
-      await localRepo.saveWithLyrics(editingId || undefined, playlist, lyricsChanges);
+      await localRepo.saveWithLyrics(editingId || undefined, {
+        ...playlist,
+        ...(!editingId && playlistOwnerId ? { localOwnerId: playlistOwnerId } : {}),
+      }, lyricsChanges);
       setEditorVisible(false);
       await refresh();
     } catch (cause) { setEditorError(explain(cause)); }
@@ -569,28 +581,35 @@ export default function NodePlaylistCollectionScreen({ onBack, collection }) {
     finally { setBusy(false); }
   };
 
-  const exportBackup = async () => {
+  const requestExport = (item = null) => {
     if (busy) return;
-    setBusy(true);
-    setError(''); setMessage('');
-    try {
-      const current = await localRepo.list(collection);
-      if (!current.length) throw new Error('No hay playlists locales que exportar.');
-      const backup = await makePlaylistBackupV2(current.map(withoutPlaylistArtwork), `${backupType}s`, { allowRemoteLyrics: false });
-      const saved = await savePlaylistJson(isClassical ? 'Música clásica' : 'Music Playlist', backup);
-      if (saved) setMessage(`Copia JSON v2 exportada (${current.length} ${isClassical ? 'colecciones' : 'playlists'}).`);
-    } catch (cause) { setError(explain(cause)); }
-    finally { setBusy(false); }
+    const suggestedName = item
+      ? `shopp-${item.title || screenTitle}`
+      : isClassical ? 'shopp-musica-clasica' : 'shopp-music-playlist';
+    setExportName(normalizePlaylistFilename(suggestedName));
+    setExportRequest({ item });
   };
 
-  const exportPlaylist = async item => {
-    if (busy) return;
+  const confirmExport = async () => {
+    if (busy || !exportRequest || !normalizePlaylistFilename(exportName)) return;
+    const { item } = exportRequest;
+    setExportRequest(null);
     setBusy(true);
     setError(''); setMessage('');
     try {
-      const backup = await makePlaylistBackupV2([withoutPlaylistArtwork(item)], backupType, { single: true, allowRemoteLyrics: false });
-      const saved = await savePlaylistJson(item.title || screenTitle, backup);
-      if (saved) setMessage(`Copia JSON v2 exportada de «${item.title || screenTitle}».`);
+      const current = item ? [item] : await localRepo.list(collection);
+      if (!current.length) throw new Error('No hay playlists locales que exportar.');
+      const backup = await makePlaylistBackupV2(
+        current.map(withoutPlaylistArtwork),
+        item ? backupType : `${backupType}s`,
+        { single: Boolean(item), allowRemoteLyrics: false },
+      );
+      const saved = await savePlaylistJson(exportName, backup);
+      if (saved) {
+        setMessage(item
+          ? `Copia JSON v2 exportada de «${item.title || screenTitle}».`
+          : `Copia JSON v2 exportada (${current.length} ${isClassical ? 'colecciones' : 'playlists'}).`);
+      }
     } catch (cause) { setError(explain(cause)); }
     finally { setBusy(false); }
   };
@@ -664,12 +683,14 @@ export default function NodePlaylistCollectionScreen({ onBack, collection }) {
           onEdit={() => openEdit(item)}
           onDelete={() => deletePlaylist(item)}
           deleting={busy}
-          shareable={item.shareable === true}
+          shareable={Boolean(playlistOwnerId) && item.localOwnerId === playlistOwnerId && item.shareable === true}
           shareDescription="Marca esta playlist como compartible."
-          onToggleShareable={shareable => updateCard(item, { shareable })}
+          onToggleShareable={playlistOwnerId && (!item.localOwnerId || item.localOwnerId === playlistOwnerId)
+            ? shareable => updateCard(item, { shareable, localOwnerId: playlistOwnerId })
+            : undefined}
           worksCount={item.works?.length || 0}
           onOpenCatalog={isClassical ? () => { setCatalogId(String(item.id || item._id)); setWorkDraft(null); setError(''); } : undefined}
-          onExport={() => exportPlaylist(item)}
+          onExport={() => requestExport(item)}
           onCreateCard={() => setPrintPlaylist(playablePlaylists.get(item))}
         />
     );
@@ -832,7 +853,7 @@ export default function NodePlaylistCollectionScreen({ onBack, collection }) {
         <Text style={styles.secondaryText}>Importar</Text>
       </Pressable>
       <Pressable accessibilityRole="button" disabled={busy}
-        onPress={() => { setToolbarMenuOpen(false); exportBackup(); }} style={styles.collectionButton}>
+        onPress={() => { setToolbarMenuOpen(false); requestExport(); }} style={styles.collectionButton}>
         <Ionicons name="share-outline" size={18} color="#2563eb" />
         <Text style={styles.secondaryText}>Exportar todo</Text>
       </Pressable>
@@ -980,6 +1001,38 @@ export default function NodePlaylistCollectionScreen({ onBack, collection }) {
         </View>
       </Modal>
     )}
+    {exportRequest ? (
+      <Modal visible transparent animationType="fade" onRequestClose={() => setExportRequest(null)}>
+        <View style={styles.modalBackdrop}>
+          <View style={[styles.modal, styles.importDialog]} accessibilityViewIsModal>
+            <Text accessibilityRole="header" style={styles.modalTitle}>{exportRequest.item ? 'Exportar JSON' : 'Exportar todo'}</Text>
+            <Text style={styles.fieldLabel}>Nombre del archivo</Text>
+            <TextInput
+              accessibilityLabel="Nombre del archivo"
+              autoFocus
+              selectTextOnFocus
+              autoCapitalize="none"
+              autoCorrect={false}
+              value={exportName}
+              onChangeText={setExportName}
+              onSubmitEditing={confirmExport}
+              returnKeyType="done"
+              style={styles.input}
+            />
+            <View style={styles.modalActions}>
+              <Pressable accessibilityRole="button" onPress={() => setExportRequest(null)} style={styles.secondary}>
+                <Text style={styles.secondaryText}>Cancelar</Text>
+              </Pressable>
+              <Pressable accessibilityRole="button" onPress={confirmExport}
+                disabled={busy || !normalizePlaylistFilename(exportName)}
+                style={[styles.primary, (busy || !normalizePlaylistFilename(exportName)) && styles.disabled]}>
+                <Text style={styles.primaryText}>Exportar</Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
+    ) : null}
     {pendingImport ? (
       <Modal visible transparent animationType="fade" onRequestClose={() => setPendingImport(null)}>
         <View style={styles.modalBackdrop}>

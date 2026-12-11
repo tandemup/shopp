@@ -8,6 +8,11 @@ import { chatPlaylist, refreshNewsDates, sharedPlaylist } from './chatContent.js
 export const chatRouter = Router();
 chatRouter.use(requireAuth, requireChat);
 
+function normalizeRoomName(value) {
+  return String(value ?? "").normalize("NFD").replace(/\p{M}/gu, "")
+    .toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
 const cleanRoom = value => String(value || 'compras').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '-').slice(0, 50) || 'compras';
 const cleanUsername = (value, user) => String(value || user.public_alias || user.name || 'anonymous').trim().slice(0, 40) || 'anonymous';
 const isAdmin = req => req.auth.user.role === 'admin';
@@ -73,15 +78,17 @@ chatRouter.get('/rooms', async (req, res) => {
 });
 
 chatRouter.post('/rooms', async (req, res) => {
-  const label = typeof req.body?.label === 'string' ? req.body.label.replace(/^#+\s*/, '').trim().slice(0, 45) : '';
-  const slug = label.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
-  const id = ['noticias', 'informatica'].includes(slug) ? slug : 'custom-' + slug;
-  if (!label || !slug || id.length > 50) throw new ChatError('Indica un nombre de sala válido (máximo 45 caracteres).', 400, 'invalid_room');
+  const label = typeof req.body?.label === 'string' ? normalizeRoomName(req.body.label) : '';
+  const id = ['compras', 'musica', 'youtube', 'noticias', 'informatica'].includes(label) ? label : 'custom-' + label;
+  if (!label || id.length > 50) throw new ChatError('Indica un nombre de sala válido (máximo 43 letras o números para salas personalizadas).', 400, 'invalid_room');
   const room = await transaction(async client => {
     await client.query("SELECT pg_advisory_xact_lock(hashtext('shopp-chat-rooms'), 0)");
-    const existing = await client.query('SELECT id, label, builtin FROM chat_rooms WHERE id = $1', [id]);
-    if (existing.rowCount) {
-      if (req.body?.getOrCreate === true) return { room: existing.rows[0], created: false };
+    const { rows: rooms } = await client.query('SELECT id, label, builtin FROM chat_rooms ORDER BY id');
+    const existing = rooms.find(room => room.id === id) || rooms.find(room =>
+      normalizeRoomName(room.label) === label || normalizeRoomName(room.id.replace(/^custom-/, '')) === label,
+    );
+    if (existing) {
+      if (req.body?.getOrCreate === true) return { room: existing, created: false };
       throw new ChatError('Ya existe una sala con ese nombre.', 409, 'room_exists');
     }
     const { rows: [count] } = await client.query(
@@ -133,16 +140,16 @@ chatRouter.get('/messages', async (req, res) => {
   res.json({ messages: rows.reverse().map(row => mapMessage(row, req)), nextBeforeId });
 });
 
-async function insertMessage(client, req, { room, text, details = {}, shared = null, keep = false, attachments = [] }) {
+async function insertMessage(client, req, { room, text, details = {}, shared = null, attachments = [] }) {
   const exists = await client.query('SELECT id FROM chat_rooms WHERE id = $1 FOR SHARE', [room]);
   if (!exists.rowCount) throw missingRoom();
   const { rows: [row] } = await client.query(
     `INSERT INTO chat_messages (user_id, room, username, text, expires_at, details, shared_playlist, author_email)
-     VALUES ($1, $2, $3, $4, CASE WHEN $5 THEN NULL ELSE NOW() + INTERVAL '24 hours' END, $6::jsonb, $7::jsonb, $8)
+     VALUES ($1, $2, $3, $4, NOW() + INTERVAL '24 hours', $5::jsonb, $6::jsonb, $7)
      RETURNING ${messageColumns}`,
     [
       req.auth.user.id, room, cleanUsername(req.body?.username, req.auth.user), text,
-      keep, JSON.stringify(details), shared && JSON.stringify(shared), req.auth.user.email,
+      JSON.stringify(details), shared && JSON.stringify(shared), req.auth.user.email,
     ],
   );
   await attachMedia(client, req.auth.user.id, row.id, attachments);
@@ -174,7 +181,6 @@ chatRouter.post('/messages', async (req, res) => {
   };
   await sendNewMessage(req, res, {
     room, text, details, attachments: [...details.images, ...details.files],
-    keep: req.body?.keepIndefinitely === true && isAdmin(req),
   });
 });
 
@@ -198,7 +204,7 @@ chatRouter.post('/youtube-playlists', async (req, res) => {
   const { playlist, attachments } = chatPlaylist(req.body);
   await sendNewMessage(req, res, {
     room: 'youtube', text: playlist.title,
-    details: { customYouTubePlaylist: playlist }, attachments, keep: isAdmin(req),
+    details: { customYouTubePlaylist: playlist }, attachments,
   });
 });
 
