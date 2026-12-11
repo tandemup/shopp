@@ -1,12 +1,9 @@
 import React from 'react';
-import { nodeClassicalPlaylistsApi } from '@/src/api/providers/node/classicalPlaylists';
 import NodePlaylistCollectionScreen from './NodePlaylistCollectionScreen';
 
-export default function NodeClassicalPlaylistsScreen({ accessToken, onBack }) {
+export default function NodeClassicalPlaylistsScreen({ onBack }) {
   return <NodePlaylistCollectionScreen
-    accessToken={accessToken}
     onBack={onBack}
     collection="classical"
-    playlistsApi={nodeClassicalPlaylistsApi}
   />;
 }
