@@ -15,12 +15,19 @@ import { readPlaylistImportAsset } from '@/src/services/playlistArchiveImport';
 import { validatePlaylistImport } from '@/src/services/playlistImportV2';
 import { importPlaylistsLocally } from '@/src/services/playlistLocalImport';
 import { makePlaylistBackupV2 } from '@/src/services/playlistBackupV2';
-import { savePlaylistArchive } from '@/src/services/playlistArchiveZip';
 import * as localRepo from '@/src/storage/playlists/playlistRepository';
 import { getLocalLyrics, newLyricsStorageKey } from '@/src/storage/lyricsStorage';
 
 async function savePlaylistJson(name, data) {
-  const filename = name.replace(/[^\p{L}\p{N} _-]/gu, '_').trim() + '.json';
+  const basename = String(name ?? '')
+    .normalize('NFKD')
+    .replace(/\p{M}/gu, '')
+    .replace(/(?:\.json)+$/i, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .slice(0, 120)
+    .replace(/^-+|-+$/g, '');
+  const filename = `shopp-${basename || 'playlist'}.json`;
   const json = JSON.stringify(data, null, 2);
   if (Platform.OS === 'web') {
     const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
@@ -30,20 +37,28 @@ async function savePlaylistJson(name, data) {
     document.body.appendChild(link);
     link.click();
     link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    return;
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+    return true;
   }
   const FileSystem = await import('expo-file-system/legacy');
   if (Platform.OS === 'android') {
     const folder = await FileSystem.StorageAccessFramework.requestDirectoryPermissionsAsync();
-    if (!folder.granted) return;
+    if (!folder.granted) return false;
     const uri = await FileSystem.StorageAccessFramework.createFileAsync(folder.directoryUri, filename, 'application/json');
     await FileSystem.writeAsStringAsync(uri, json);
-    return;
+    return true;
   }
   const uri = FileSystem.cacheDirectory + filename;
   await FileSystem.writeAsStringAsync(uri, json);
-  await Share.share({ title: filename, url: uri });
+  const result = await Share.share({ title: filename, url: uri });
+  return result.action !== Share.dismissedAction;
+}
+
+function withoutPlaylistArtwork({ artworkUrl, coverImage, imageUrl, tracks, ...playlist }) {
+  return {
+    ...playlist,
+    tracks: tracks.map(({ artworkUrl, coverImage, imageUrl, ...track }) => track),
+  };
 }
 
 const trackKey = track => String(track.kind === 'album' ? track.playlistId || '' : track.videoId || '').trim();
@@ -259,7 +274,6 @@ export default function NodePlaylistCollectionScreen({ accessToken, onBack, coll
   const [searchText, setSearchText] = useState('');
   const [searchFocused, setSearchFocused] = useState(false);
   const [printPlaylist, setPrintPlaylist] = useState(null);
-  const [choosingCard, setChoosingCard] = useState(false);
   const [classicalDetails, setClassicalDetails] = useState({});
   const [collectionDetailsOpen, setCollectionDetailsOpen] = useState(false);
   const [catalogId, setCatalogId] = useState(null);
@@ -618,7 +632,7 @@ export default function NodePlaylistCollectionScreen({ accessToken, onBack, coll
       const asset = picked.assets?.[0];
       if (picked.canceled || !asset) return;
       const payload = await readPlaylistImportAsset(asset);
-      const playlists = validatePlaylistImport(payload, backupType, { maximumTracks: 20, preserveArtwork: true });
+      const playlists = validatePlaylistImport(payload, backupType, { preserveArtwork: true });
       setPendingImport({ name: asset.name, version: payload.version, playlists });
     } catch (cause) { setError(`No se pudo leer el respaldo: ${explain(cause)}`); }
     finally { setBusy(false); }
@@ -626,10 +640,11 @@ export default function NodePlaylistCollectionScreen({ accessToken, onBack, coll
 
   const importBackup = async replace => {
     if (busy || !pendingImport) return;
+    const { playlists } = pendingImport;
     setBusy(true);
     setPendingImport(null);
     try {
-      const result = await importPlaylistsLocally({ playlists: pendingImport.playlists, collection, replace });
+      const result = await importPlaylistsLocally({ playlists, collection, replace });
       await refresh();
       const counts = `Añadidas: ${result.added} · Duplicadas omitidas: ${result.skipped} · Letras LRC restauradas: ${result.lyricsRestored}`;
       setMessage(replace ? `Reemplazo local completado. Listas anteriores retiradas: ${result.replaced}. ${counts}.` : `Importación combinada. ${counts}.`);
@@ -638,29 +653,42 @@ export default function NodePlaylistCollectionScreen({ accessToken, onBack, coll
   };
 
   const exportBackup = async () => {
-    setError('');
+    if (busy) return;
+    setBusy(true);
+    setError(''); setMessage('');
     try {
       const current = await localRepo.list(collection);
       if (!current.length) throw new Error('No hay playlists locales que exportar.');
-      const backup = await makePlaylistBackupV2(current, `${backupType}s`, { allowRemoteLyrics: false });
-      await savePlaylistArchive(backup, isClassical ? 'Música clásica' : 'Music Playlist');
-      setMessage(`Copia ZIP v2 exportada (${current.length} playlists).`);
+      const backup = await makePlaylistBackupV2(current.map(withoutPlaylistArtwork), `${backupType}s`, { allowRemoteLyrics: false });
+      const saved = await savePlaylistJson(isClassical ? 'Música clásica' : 'Music Playlist', backup);
+      if (saved) setMessage(`Copia JSON v2 exportada (${current.length} ${isClassical ? 'colecciones' : 'playlists'}).`);
     } catch (cause) { setError(explain(cause)); }
+    finally { setBusy(false); }
   };
 
   const exportPlaylist = async item => {
+    if (busy) return;
+    setBusy(true);
+    setError(''); setMessage('');
     try {
-      const backup = await makePlaylistBackupV2([item], backupType, { single: true, allowRemoteLyrics: false });
-      await savePlaylistJson(item.title || screenTitle, backup);
+      const backup = await makePlaylistBackupV2([withoutPlaylistArtwork(item)], backupType, { single: true, allowRemoteLyrics: false });
+      const saved = await savePlaylistJson(item.title || screenTitle, backup);
+      if (saved) setMessage(`Copia JSON v2 exportada de «${item.title || screenTitle}».`);
     } catch (cause) { setError(explain(cause)); }
+    finally { setBusy(false); }
   };
 
   const deletePlaylist = async item => {
     const id = String(item.id || item._id);
     const remove = async () => {
-      setBusy(true); setError('');
+      setBusy(true); setError(''); setMessage('');
       try {
-        await playlistsApi.remove(accessToken, id);
+        try {
+          await playlistsApi.remove(accessToken, id);
+        } catch (cause) {
+          if (cause?.status !== 404 || cause?.code !== 'not_found') throw cause;
+          // Una playlist importada localmente puede no haberse sincronizado.
+        }
         await localRepo.remove(id);
         await refresh();
       } catch (cause) { setError(explain(cause)); }
@@ -861,6 +889,17 @@ export default function NodePlaylistCollectionScreen({ accessToken, onBack, coll
           <Text style={styles.secondaryText}>{isClassical ? 'Reordenar colecciones' : 'Reordenar playlists'}</Text>
         </Pressable>
       ) : null}
+      {reordering ? (
+        <View style={styles.reorderActions}>
+          <Pressable accessibilityRole="button" onPress={cancelCollectionReorder} style={styles.collectionButton}>
+            <Text style={styles.secondaryText}>{compactLayout ? 'Cancelar' : 'Cancelar reordenación'}</Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" onPress={saveCollectionReorder} style={styles.collectionButton}>
+            <Ionicons name="checkmark-outline" size={19} color="#2563eb" />
+            <Text style={styles.secondaryText}>Guardar orden</Text>
+          </Pressable>
+        </View>
+      ) : null}
       {canReorder && <Text style={styles.searchHelp}>
         {compactLayout ? 'Usa las flechas de cada tarjeta para cambiar el orden.' : 'Arrastra por el asa. Acércate al borde de la lista para desplazarla.'}
       </Text>}
@@ -875,25 +914,8 @@ export default function NodePlaylistCollectionScreen({ accessToken, onBack, coll
     />;
   }
 
-  const reorderActions = (
-    <>
-      <Pressable accessibilityRole="button" onPress={cancelCollectionReorder} style={styles.collectionButton}>
-        <Text style={styles.secondaryText}>{compactLayout ? 'Cancelar' : 'Cancelar reordenación'}</Text>
-      </Pressable>
-      <Pressable accessibilityRole="button" onPress={saveCollectionReorder} style={styles.collectionButton}>
-        <Ionicons name="checkmark-outline" size={19} color="#2563eb" />
-        <Text style={styles.secondaryText}>Guardar orden</Text>
-      </Pressable>
-    </>
-  );
   const secondaryActions = (
     <>
-      <Pressable accessibilityRole="button" disabled={busy || local.length === 0}
-        onPress={() => { setToolbarMenuOpen(false); setChoosingCard(true); }}
-        style={[styles.collectionButton, local.length === 0 && styles.disabled]}>
-        <Ionicons name="albums-outline" size={19} color="#2563eb" />
-        <Text style={styles.secondaryText}>Music Cards</Text>
-      </Pressable>
       <Pressable accessibilityRole="button" disabled={busy}
         onPress={() => { setToolbarMenuOpen(false); pickBackup(); }} style={styles.collectionButton}>
         <Ionicons name="download-outline" size={18} color="#2563eb" />
@@ -926,16 +948,12 @@ export default function NodePlaylistCollectionScreen({ accessToken, onBack, coll
     </View>
     {compactLayout ? (
       <View style={styles.mobileToolbar}>
-        {reordering ? reorderActions : (
-          <>
-            {createAction}
-            <Pressable accessibilityRole="button" accessibilityState={{ expanded: toolbarMenuOpen }}
-              onPress={() => setToolbarMenuOpen(true)} style={styles.collectionButton}>
-              <Ionicons name="ellipsis-horizontal" size={19} color="#2563eb" />
-              <Text style={styles.secondaryText}>Más opciones</Text>
-            </Pressable>
-          </>
-        )}
+        {createAction}
+        <Pressable accessibilityRole="button" accessibilityState={{ expanded: toolbarMenuOpen }}
+          onPress={() => setToolbarMenuOpen(true)} style={styles.collectionButton}>
+          <Ionicons name="ellipsis-horizontal" size={19} color="#2563eb" />
+          <Text style={styles.secondaryText}>Más opciones</Text>
+        </Pressable>
       </View>
     ) : (
       <View style={styles.collectionToolbar}>
@@ -952,7 +970,6 @@ export default function NodePlaylistCollectionScreen({ accessToken, onBack, coll
           style={styles.collectionActionsScroll}
           contentContainerStyle={styles.collectionActions}
         >
-          {reordering ? reorderActions : null}
           {secondaryActions}
           {createAction}
         </ScrollView>
@@ -1050,29 +1067,6 @@ export default function NodePlaylistCollectionScreen({ accessToken, onBack, coll
             </ScrollView>
             <Pressable accessibilityRole="button" disabled={busy} onPress={() => setCatalogId(null)} style={styles.secondary}>
               <Text style={styles.secondaryText}>Cerrar</Text>
-            </Pressable>
-          </View>
-        </View>
-      </Modal>
-    )}
-    {choosingCard && (
-      <Modal visible transparent animationType="fade" onRequestClose={() => setChoosingCard(false)}>
-        <View style={styles.modalBackdrop}>
-          <View style={[styles.modal, styles.importDialog]}>
-            <Text style={styles.modalTitle}>Music Cards</Text>
-            <Text style={styles.modalSubtitle}>Elige una lista para preparar su tarjeta.</Text>
-            <ScrollView style={styles.cardPicker}>
-              {local.map(item => (
-                <Pressable key={String(item.id || item._id)} accessibilityRole="button" style={[styles.secondary, styles.cardChoice]} onPress={() => {
-                  setChoosingCard(false);
-                  setPrintPlaylist(playablePlaylists.get(item));
-                }}>
-                  <Text style={styles.secondaryText}>{item.title}</Text>
-                </Pressable>
-              ))}
-            </ScrollView>
-            <Pressable accessibilityRole="button" onPress={() => setChoosingCard(false)} style={styles.secondary}>
-              <Text style={styles.secondaryText}>Cancelar</Text>
             </Pressable>
           </View>
         </View>
@@ -1306,6 +1300,7 @@ const styles = StyleSheet.create({
     ...Platform.select({ web: { outlineStyle: 'none' } }),
   },
   searchIcon: { width: 44, minHeight: 46, alignItems: 'center', justifyContent: 'center' },
+  reorderActions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 8, marginTop: 6 },
   reorderButton: { alignSelf: 'center', marginTop: 6 },
   searchCount: { marginTop: 6, color: '#475569', fontSize: 12, fontWeight: '700', textAlign: 'center' },
   list: { width: '100%', maxWidth: 464, alignSelf: 'center', paddingHorizontal: 12, paddingVertical: 15, gap: 12 },
