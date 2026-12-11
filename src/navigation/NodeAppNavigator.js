@@ -305,7 +305,7 @@ export default function NodeAppNavigator() {
       return withTabs(
         <PlaybackProvider key="music">
           <NodeMusicPlaylistsScreen
-            accessToken={accessToken}
+            playlistOwnerId={user.id}
             onBack={() => setActiveScreen("shopping")}
           />
         </PlaybackProvider>,
@@ -315,7 +315,7 @@ export default function NodeAppNavigator() {
       return withTabs(
         <PlaybackProvider key="classical">
           <NodeClassicalPlaylistsScreen
-            accessToken={accessToken}
+            playlistOwnerId={user.id}
             onBack={() => setActiveScreen("shopping")}
           />
         </PlaybackProvider>,

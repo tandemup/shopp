@@ -50,11 +50,26 @@ import { makePlaylistBackupV2 } from "@/src/services/playlistBackupV2";
 import { validatePlaylistBackupV2 } from "@/src/services/playlistImportV2";
 import { importPlaylistsLocally } from "@/src/services/playlistLocalImport";
 
+function sharedPlaylistTrackLimit(nodeMode, collectionType) {
+  if (!nodeMode) return 150;
+  return collectionType === "classical" ? 1000 : 20;
+}
+
+function normalizeRoomName(value) {
+  return String(value ?? "").normalize("NFD").replace(/\p{M}/gu, "")
+    .toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+function formatRoomHashtag(label, id) {
+  return `#${normalizeRoomName(label) || normalizeRoomName(id)}`;
+}
+
 const ROOMS = [
   { id: "compras", label: "Compras", icon: "cart-outline" },
   { id: "musica", label: "Música", icon: "musical-notes-outline" },
   { id: "youtube", label: "YouTube", icon: "logo-youtube" },
 ];
+const NORMALIZED_ROOM_NAMES_KEY = "shopp-chat-normalized-room-names";
 const CUSTOM_ROOMS_STORAGE_KEY = "shopp-chat-custom-rooms";
 const MAX_MESSAGE_LENGTH = 280;
 const MAX_YOUTUBE_MESSAGE_LENGTH = 2048;
@@ -254,6 +269,11 @@ function formatDateLabel(timestamp, language = "es") {
   });
 }
 
+function formatExpiryCountdown(expiresAt, now) {
+  const minutes = Math.max(0, Math.ceil((expiresAt - now) / 60000));
+  return `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, "0")} min`;
+}
+
 function Message({
   item,
   language,
@@ -262,6 +282,7 @@ function Message({
   onEditCustomPlaylist,
   onImagePress,
   onImportSharedPlaylist,
+  now,
   deleting,
 }) {
   const mine = item.isOwnMessage === true;
@@ -323,6 +344,11 @@ function Message({
               ) : null}
             </View>
           </View>
+        ) : null}
+        {item.expiresAt ? (
+          <Text style={styles.expiryCountdown}>
+            {language === "en" ? "Deletes in" : "Se borra en"} {formatExpiryCountdown(item.expiresAt, now)}
+          </Text>
         ) : null}
         {deletedForUsers ? (
           <View style={styles.deletedAdminNotice}>
@@ -775,7 +801,7 @@ function ComputerLinkLibrary({ clientId, language }) {
   );
 }
 
-export default function ChatScreen({ onBack, initialAlias } = {}) {
+export default function ChatScreen({ onBack, initialAlias, playlistOwnerId } = {}) {
   const listRef = useRef(null);
   const refreshedNewsDatesRef = useRef(false);
   const scrollPosition = useRef({ room: null, nearEnd: true });
@@ -793,21 +819,25 @@ export default function ChatScreen({ onBack, initialAlias } = {}) {
   const historyError = useChatReadError();
   const retryHistory = useChatRetry();
   const nodeMode = Boolean(createRoom);
+  const canShareLocalPlaylist = useCallback((playlist) => playlist.shareable === true &&
+    (!nodeMode || (Boolean(playlistOwnerId) && playlist.localOwnerId === playlistOwnerId)), [nodeMode, playlistOwnerId]);
   const openSharePicker = useCallback(async () => {
     try {
       const [music, classical] = await Promise.all([
         playlistRepo.list("playlist"),
         playlistRepo.list("classical"),
       ]);
-      setLocalShareChoices([...music, ...classical]);
+      setLocalShareChoices([...music, ...classical].filter(canShareLocalPlaylist));
       setSharePickerOpen(true);
     } catch (e) {
       safeAlert("No se pudieron leer las playlists", e.message);
     }
-  }, []);
+  }, [canShareLocalPlaylist]);
   const publishPlaylist = useCallback(
     async (playlist) => {
-      if (shareBusy) return;
+      const shareTrackLimit = sharedPlaylistTrackLimit(nodeMode, playlist.collectionType);
+      if (shareBusy || !canShareLocalPlaylist(playlist) ||
+          !playlist.tracks?.length || playlist.tracks.length > shareTrackLimit) return;
       setShareBusy(true);
       try {
         const backup = await makePlaylistBackupV2(
@@ -824,7 +854,7 @@ export default function ChatScreen({ onBack, initialAlias } = {}) {
           }
         }
         const clean = validatePlaylistBackupV2(backup, backup.type, {
-          maximumTracks: nodeMode ? 20 : 150,
+          maximumTracks: shareTrackLimit,
           preserveArtwork: nodeMode,
         })[0];
         // Los datos se validan de nuevo en el servidor; aquí conservamos el respaldo portable con LRC.
@@ -845,7 +875,7 @@ export default function ChatScreen({ onBack, initialAlias } = {}) {
         setShareBusy(false);
       }
     },
-    [alias, nodeMode, shareBusy, shareLocalPlaylist],
+    [alias, canShareLocalPlaylist, nodeMode, shareBusy, shareLocalPlaylist],
   );
   const importSharedPlaylist = useCallback(
     (message) => {
@@ -875,7 +905,7 @@ export default function ChatScreen({ onBack, initialAlias } = {}) {
                       .length,
                   },
                   type,
-                  { maximumTracks: nodeMode ? 20 : 150, preserveArtwork: nodeMode },
+                  { maximumTracks: sharedPlaylistTrackLimit(nodeMode, shared.collectionType), preserveArtwork: nodeMode },
                 );
                 const result = await importPlaylistsLocally({
                   playlists: validated,
@@ -949,8 +979,31 @@ export default function ChatScreen({ onBack, initialAlias } = {}) {
       mounted = false;
     };
   }, [nodeMode]);
-  const selectedRoomLabel =
-    allRooms.find((item) => item.id === room)?.label || room;
+  const [normalizedRoomNames, setNormalizedRoomNames] = useState(null);
+  useEffect(() => {
+    let mounted = true;
+    AsyncStorage.getItem(NORMALIZED_ROOM_NAMES_KEY).then(
+      (value) => { if (mounted) setNormalizedRoomNames(value === "1"); },
+      () => { if (mounted) setNormalizedRoomNames(false); },
+    );
+    return () => { mounted = false; };
+  }, []);
+
+  const toggleNormalizedRoomNames = async () => {
+    const next = !normalizedRoomNames;
+    try {
+      await AsyncStorage.setItem(NORMALIZED_ROOM_NAMES_KEY, next ? "1" : "0");
+      setNormalizedRoomNames(next);
+    } catch (error) {
+      safeAlert("Salas de chat", error?.message || "No se pudo guardar la preferencia.");
+    }
+  };
+
+  const displayRoomLabel = (label) =>
+    normalizedRoomNames ? normalizeRoomName(label) || label : label;
+  const selectedRoomLabel = displayRoomLabel(
+    allRooms.find((item) => item.id === room)?.label || room,
+  );
   const customRoomsForList = useMemo(
     () =>
       allRooms.filter(
@@ -1080,14 +1133,24 @@ export default function ChatScreen({ onBack, initialAlias } = {}) {
     });
   }, [messages, refreshNewsYouTubePublishedDates, room]);
 
+  const [expiryClock, setExpiryClock] = useState(Date.now);
+  useEffect(() => {
+    const now = Date.now();
+    const next = (messages || []).reduce((delay, item) =>
+      item.expiresAt > now ? Math.min(delay, item.expiresAt - now) : delay,
+    60000);
+    const timer = setTimeout(() => setExpiryClock(Date.now()), next);
+    return () => clearTimeout(timer);
+  }, [messages, expiryClock]);
+
   const visibleMessages = useMemo(() => {
     if (!Array.isArray(messages)) return [];
-    return [...messages].sort(
+    return messages.filter((item) => !item.expiresAt || item.expiresAt > expiryClock).sort(
       (a, b) =>
         (a.createdAt || a._creationTime || 0) -
         (b.createdAt || b._creationTime || 0),
     );
-  }, [messages]);
+  }, [messages, expiryClock]);
 
   const listItems = useMemo(() => {
     if (room !== "noticias") return visibleMessages;
@@ -1185,22 +1248,22 @@ export default function ChatScreen({ onBack, initialAlias } = {}) {
     if (isAlias) {
       handleAliasChange(label);
     } else {
-      const roomLabel = label.replace(/^#+\s*/, "").trim();
-      const slug = roomLabel
-        .normalize("NFD")
-        .replace(/[\u0300-\u036f]/g, "")
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, "-")
-        .replace(/^-+|-+$/g, "");
+      const slug = normalizeRoomName(profileDraft).slice(0, 32);
+      const roomLabel = slug;
+      const findCustomRoom = () => customRooms.find((item) =>
+        item.id === slug || item.id === `custom-${slug}` ||
+        normalizeRoomName(item.label) === slug ||
+        normalizeRoomName(item.id.replace(/^custom-/, "")) === slug,
+      );
       if (!slug) {
         safeAlert("Nombre de sala", "Escribe un nombre válido, por ejemplo #noticias.");
         return;
       }
       const builtin = ROOMS.find(
-        (item) => item.id === slug || item.label.toLowerCase() === roomLabel.toLowerCase(),
+        (item) => item.id === slug || normalizeRoomName(item.label) === slug,
       );
       if (createRoom) {
-        const known = builtin || customRooms.find(item => item.id === slug || item.id === `custom-${slug}`);
+        const known = builtin || findCustomRoom();
         if (known) {
           setRoom(known.id);
         } else {
@@ -1222,9 +1285,9 @@ export default function ChatScreen({ onBack, initialAlias } = {}) {
           setRoom(builtin.id);
         } else {
           const id = `custom-${slug}`;
-          const existing = customRooms.find((item) => item.id === id);
+          const existing = findCustomRoom();
           if (existing) {
-            setRoom(id);
+            setRoom(existing.id);
           } else {
             const next = [...customRooms, { id, label: roomLabel, icon: "chatbubble-ellipses-outline" }];
             setCustomRooms(next);
@@ -1239,17 +1302,17 @@ export default function ChatScreen({ onBack, initialAlias } = {}) {
         setRoom(builtin?.id || slug);
       } else if (slug) {
         const id = `custom-${slug}`;
-        const existing = customRooms.find((item) => item.id === id);
+        const existing = findCustomRoom();
         const next = existing
           ? customRooms.map((item) =>
-              item.id === id ? { ...item, label: roomLabel } : item,
+              item.id === existing.id ? { ...item, label: roomLabel } : item,
             )
           : [
               ...customRooms,
               { id, label: roomLabel, icon: "chatbubble-ellipses-outline" },
             ];
         setCustomRooms(next);
-        setRoom(id);
+        setRoom(existing?.id || id);
         AsyncStorage.setItem(CUSTOM_ROOMS_STORAGE_KEY, JSON.stringify(next)).catch((error) =>
           console.warn("[Chat] No se pudieron guardar las salas:", error),
         );
@@ -1706,7 +1769,6 @@ export default function ChatScreen({ onBack, initialAlias } = {}) {
         username: cleanAlias,
         text: cleanInput,
         clientId: chatClientId,
-        keepIndefinitely: true,
         images: uploadedImages.length ? uploadedImages : undefined,
         files: uploadedFiles.length ? uploadedFiles : undefined,
       });
@@ -1846,7 +1908,7 @@ export default function ChatScreen({ onBack, initialAlias } = {}) {
       if (!isAdmin || !item?.id || deletingRoomId) return;
       const removeRoom = !item.builtin && !ROOMS.some((builtin) => builtin.id === item.id);
       const roomName = removeRoom
-        ? `#${item.label.replace(/^#+/, "")}`
+        ? formatRoomHashtag(item.label, item.id)
         : item.label;
       const title = removeRoom ? "Borrar sala" : "Borrar mensajes";
       const message = removeRoom
@@ -2099,7 +2161,7 @@ export default function ChatScreen({ onBack, initialAlias } = {}) {
                     color="#2563eb"
                   />
                   <Text style={styles.profileBadgeText} numberOfLines={1}>
-                    #{selectedRoomLabel.replace(/^#+/, "")}
+                    {formatRoomHashtag(selectedRoomLabel, room)}
                   </Text>
                 </Pressable>
               </View>
@@ -2126,7 +2188,7 @@ export default function ChatScreen({ onBack, initialAlias } = {}) {
                   ]}
                   accessibilityRole="button"
                   accessibilityState={{ selected: active }}
-                  accessibilityLabel={`Sala ${item.label}`}
+                  accessibilityLabel={`Sala ${displayRoomLabel(item.label)}`}
                 >
                   <Ionicons
                     name={item.icon}
@@ -2136,7 +2198,7 @@ export default function ChatScreen({ onBack, initialAlias } = {}) {
                   <Text
                     style={[styles.roomText, active && styles.roomTextActive]}
                   >
-                    {item.label}
+                    {displayRoomLabel(item.label)}
                   </Text>
                 </Pressable>
               );
@@ -2190,7 +2252,7 @@ export default function ChatScreen({ onBack, initialAlias } = {}) {
                         ]}
                         accessibilityRole="button"
                         accessibilityState={{ selected: active }}
-                        accessibilityLabel={`Abrir sala ${item.label}, ${count} mensajes`}
+                        accessibilityLabel={`Abrir sala ${formatRoomHashtag(item.label, item.id)}, ${count} mensajes`}
                       >
                         <Ionicons
                           name={item.icon || "chatbubble-ellipses-outline"}
@@ -2204,7 +2266,7 @@ export default function ChatScreen({ onBack, initialAlias } = {}) {
                           ]}
                           numberOfLines={1}
                         >
-                          {`#${item.label.replace(/^#+/, "")}`}
+                          {formatRoomHashtag(item.label, item.id)}
                         </Text>
                         <View style={styles.roomCountBadge}>
                           <Text style={styles.roomCountText}>{count}</Text>
@@ -2290,6 +2352,23 @@ export default function ChatScreen({ onBack, initialAlias } = {}) {
                   </Pressable>
                 </View>
               ) : null}
+              <Pressable
+                accessibilityRole="button"
+                disabled={normalizedRoomNames === null}
+                onPress={toggleNormalizedRoomNames}
+                style={styles.createRoomButton}
+              >
+                <Text style={styles.createRoomButtonText}>
+                  {normalizedRoomNames ? "Mostrar nombres originales" : "Normalizar nombres"}
+                </Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => setRoomsPickerVisible(false)}
+                style={styles.roomsPickerCancel}
+              >
+                <Text style={styles.profileModalCancelText}>Cancelar</Text>
+              </Pressable>
             </Pressable>
           </Pressable>
         </Modal>
@@ -2375,38 +2454,49 @@ export default function ChatScreen({ onBack, initialAlias } = {}) {
                 Compartir playlist local
               </Text>
             </Pressable>
-            {sharePickerOpen ? (
-              <View
-                style={{ backgroundColor: "#fff", padding: 10, maxHeight: 240 }}
-              >
-                <Pressable onPress={() => setSharePickerOpen(false)}>
-                  <Text>Cancelar selección</Text>
-                </Pressable>
-                <ScrollView>
-                  {localShareChoices.map((p) => (
-                    <Pressable
-                      key={String(p.id || p._id)}
-                      disabled={shareBusy}
-                      onPress={() => publishPlaylist(p)}
-                      style={{
-                        padding: 10,
-                        borderBottomWidth: 1,
-                        borderBottomColor: "#e2e8f0",
-                      }}
-                    >
-                      <Text>
-                        {p.title} · {(p.tracks || []).length} pistas ·{" "}
-                        {p.collectionType === "classical"
-                          ? "Clásica"
-                          : "Música"}
-                      </Text>
-                    </Pressable>
-                  ))}
-                </ScrollView>
-              </View>
-            ) : null}
           </View>
         ) : null}
+        <Modal visible={room === "musica" && sharePickerOpen} transparent animationType="fade"
+          onRequestClose={() => !shareBusy && setSharePickerOpen(false)}>
+          <View style={styles.sharePickerBackdrop}>
+            <View style={styles.sharePickerPanel} accessibilityViewIsModal>
+              <Text accessibilityRole="header" style={styles.sharePickerTitle}>Compartir playlist local</Text>
+              {localShareChoices.length ? (
+                <ScrollView style={styles.sharePickerList} keyboardShouldPersistTaps="handled">
+                  {localShareChoices.map((playlist) => {
+                    const trackCount = playlist.tracks?.length ?? 0;
+                    const shareTrackLimit = sharedPlaylistTrackLimit(nodeMode, playlist.collectionType);
+                    const reason = !trackCount ? "Sin pistas"
+                      : trackCount > shareTrackLimit ? `Máximo ${shareTrackLimit} pistas por playlist en el chat` : "";
+                    const disabled = shareBusy || Boolean(reason);
+                    return (
+                      <Pressable key={`${playlist.collectionType}:${playlist.id || playlist._id}`}
+                        accessibilityRole="button" disabled={disabled}
+                        accessibilityState={{ disabled }}
+                        onPress={() => publishPlaylist(playlist)}
+                        style={styles.sharePickerRow}>
+                        <Text style={styles.sharePickerName}>{playlist.title}</Text>
+                        <Text style={styles.sharePickerDetails}>
+                          {playlist.collectionType === "classical" ? "Clásica" : "Música"} · {trackCount} {trackCount === 1 ? "pista" : "pistas"}
+                        </Text>
+                        {reason ? <Text style={styles.sharePickerDetails}>{reason}</Text> : null}
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
+              ) : (
+                <Text style={styles.sharePickerDetails}>
+                  Marca «Compartir» en una lista de Música o Música clásica para verla aquí.
+                </Text>
+              )}
+              {shareBusy ? <Text accessibilityLiveRegion="polite">Compartiendo…</Text> : null}
+              <Pressable accessibilityRole="button" disabled={shareBusy}
+                onPress={() => setSharePickerOpen(false)} style={styles.sharePickerClose}>
+                <Text style={styles.sharePickerCloseText}>Cancelar</Text>
+              </Pressable>
+            </View>
+          </View>
+        </Modal>
         {room === "youtube" ? (
           <View style={styles.youtubeToolsBar}>
             <Pressable
@@ -2512,6 +2602,7 @@ export default function ChatScreen({ onBack, initialAlias } = {}) {
                   item={item}
                   myAlias={cleanAlias}
                   language={language}
+                  now={expiryClock}
                   onDelete={handleDeletePost}
                   onEditAlbum={openAlbumEditor}
                   onEditCustomPlaylist={openCustomPlaylistEditor}
@@ -3216,6 +3307,7 @@ const styles = StyleSheet.create({
     fontWeight: "800",
     color: "#17202a",
   },
+  roomsPickerCancel: { alignSelf: "flex-end", padding: 10, marginTop: 6 },
   roomsPickerCard: {
     width: 390,
     maxWidth: "100%",
@@ -3587,6 +3679,7 @@ const styles = StyleSheet.create({
     gap: 12,
     marginBottom: 4,
   },
+  expiryCountdown: { color: "#475569", fontSize: 11, marginBottom: 4 },
   messageHeaderActions: {
     flexDirection: "row",
     alignItems: "center",
@@ -3627,6 +3720,19 @@ const styles = StyleSheet.create({
   },
   messageImage: { width: 108, height: 108, backgroundColor: "#e5e7eb" },
   messageImageFill: { width: "100%", height: "100%" },
+  sharePickerBackdrop: {
+    flex: 1, justifyContent: "center", alignItems: "center", padding: 16, backgroundColor: "#0f172a88",
+  },
+  sharePickerPanel: {
+    width: "100%", maxWidth: 560, maxHeight: "85%", padding: 16, gap: 12, borderRadius: 12, backgroundColor: "#fff",
+  },
+  sharePickerTitle: { fontSize: 19, fontWeight: "700", color: "#0f172a" },
+  sharePickerList: { flexShrink: 1 },
+  sharePickerRow: { paddingVertical: 11, borderBottomWidth: 1, borderBottomColor: "#e2e8f0" },
+  sharePickerName: { color: "#0f172a", fontWeight: "700" },
+  sharePickerDetails: { color: "#475569", marginTop: 3 },
+  sharePickerClose: { alignSelf: "flex-end", padding: 10 },
+  sharePickerCloseText: { color: "#1d4ed8", fontWeight: "700" },
   youtubeToolsBar: {
     minHeight: 42,
     flexDirection: "row",
