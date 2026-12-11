@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from "react";
-import { Image, Linking, Platform, Pressable, ScrollView, Share, StyleSheet, TextInput, View } from "react-native";
+import { Image, Linking, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import * as DocumentPicker from "expo-document-picker";
 import * as FileSystem from "expo-file-system/legacy";
+import * as Sharing from "expo-sharing";
 import * as Location from "expo-location";
 import { I18nText as Text, useI18n } from "@/src/i18n";
 import StoreMapPreview from "@/src/components/features/maps/StoreMapPreview";
@@ -10,8 +11,9 @@ import { getValidCoords } from "@/src/utils/maps/getValidCoords";
 import { openGoogleMaps, openGoogleMapsSearch } from "@/src/utils/maps/openGoogleMaps";
 import { nodeStoresApi } from "@/src/api/providers/node/stores";
 import { DEFAULT_PRODUCT_SEARCH_TYPE, PRODUCT_SEARCH_TYPES } from "@/src/constants/productSearchTypes";
-import { getScannedEntryByBarcode, getScannedHistory, removeScannedItem, updateScannedEntry } from "@/src/services/scannerHistory";
+import { getScannedEntryByBarcode, getScannedHistory, importScannedHistory, removeScannedItem, updateScannedEntry } from "@/src/services/scannerHistory";
 import { parseScannedProductAnswer, SCAN_PRODUCT_FIELDS, searchScannedProductWithAi } from "@/src/services/nodeScannerLookup";
+import { combineScannerProducts, prepareScannerImport, SCANNER_PRODUCT_FORMAT } from "@/src/services/scannerProductTransfer";
 import { nodeScanHistoryApi } from "@/src/api/providers/node/scanHistory";
 import { getProductImage } from "@/src/storage/productImageStorage";
 import { getScannerCardThumbnail } from "@/src/services/scannerCardImageCache";
@@ -41,7 +43,11 @@ async function readTransfer(format, key) {
   const text = Platform.OS === "web"
     ? await (asset.file ? asset.file.text() : fetch(asset.uri).then(response => response.text()))
     : await FileSystem.readAsStringAsync(asset.uri);
-  const parsed = JSON.parse(text);
+  const parsed = JSON.parse(text.replace(/^\uFEFF/, ""));
+  if (format === SCANNER_PRODUCT_FORMAT && parsed?.type === "shopp-scanned-history" &&
+      parsed.version === 1 && Array.isArray(parsed.items)) {
+    return parsed.items;
+  }
   const entries = parsed?.data?.[key];
   if (parsed?.format !== format || parsed.version !== 1 || !Array.isArray(entries)) {
     throw new Error("El archivo no tiene el formato JSON de Shopp esperado.");
@@ -57,8 +63,10 @@ async function exportTransfer(format, key, entries) {
     const link = document.createElement("a");
     link.href = url;
     link.download = name;
+    document.body.appendChild(link);
     link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
   } else if (Platform.OS === "android") {
     const folder = await FileSystem.StorageAccessFramework.requestDirectoryPermissionsAsync();
     if (!folder.granted) return;
@@ -67,7 +75,10 @@ async function exportTransfer(format, key, entries) {
   } else {
     const uri = FileSystem.cacheDirectory + name;
     await FileSystem.writeAsStringAsync(uri, content);
-    await Share.share({ title: name, url: uri });
+    if (!(await Sharing.isAvailableAsync())) {
+      throw new Error("No está disponible la opción de compartir archivos JSON.");
+    }
+    await Sharing.shareAsync(uri, { mimeType: "application/json", UTI: "public.json", dialogTitle: `Guardar ${name}` });
   }
 }
 
@@ -482,25 +493,47 @@ export function NodeScannerUtility({ accessToken, onCamera, onLookup, hint, isAd
     finally { setBusy(false); }
   }
 
-  async function loadHistory() {
-    const local = await getScannedHistory();
+  async function loadHistory({ forExport = false } = {}) {
+    const local = await getScannedHistory({ strict: forExport });
     try {
-      const remote = await nodeScanHistoryApi.list(accessToken, 300);
-      const entries = new Map(remote.map((item) => [item.barcode, item]));
-      local.forEach((item) => {
-        const previous = entries.get(item.barcode);
-        entries.set(item.barcode, {
-          ...previous,
-          ...item,
-          scanCount: Math.max(previous?.scanCount || 1, item.scanCount || 1),
-        });
-      });
-      return [...entries.values()].sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
+      const remote = forExport
+        ? await nodeScanHistoryApi.listAll(accessToken)
+        : await nodeScanHistoryApi.list(accessToken, 300);
+      return combineScannerProducts(local, remote);
     } catch (error) {
-      if (!local.length) throw error;
-      setMessage("Solo se pudo consultar el historial del dispositivo.");
+      if (!local.length || (forExport && syncHistory)) throw error;
+      setMessage(forExport
+        ? "JSON exportado con las fichas del dispositivo. No se pudo consultar el servidor."
+        : "Solo se pudo consultar el historial del dispositivo.");
       return local;
     }
+  }
+
+  async function importProducts() {
+    const entries = await readTransfer(SCANNER_PRODUCT_FORMAT, "products");
+    if (!entries) return;
+    const updatedAt = new Date().toISOString();
+    const products = prepareScannerImport(entries).map((product) => ({ ...product, updatedAt }));
+    await importScannedHistory(products);
+
+    let synced = 0;
+    let syncError;
+    if (syncHistory) {
+      try {
+        for (const product of products) {
+          await nodeScanHistoryApi.sync(accessToken, product);
+          synced += 1;
+        }
+      } catch (error) {
+        syncError = error;
+      }
+    }
+
+    if (history) setHistory(await loadHistory());
+    const summary = `${products.length} productos importados en este dispositivo.`;
+    setMessage(syncError
+      ? `${summary} ${synced} sincronizados antes del error. ${syncError.message}`
+      : syncHistory ? `${summary} ${synced} sincronizados.` : summary);
   }
 
   const saveProduct = (draft, fromHistory = false) => run(async () => {
@@ -590,23 +623,10 @@ export function NodeScannerUtility({ accessToken, onCamera, onLookup, hint, isAd
   return (
     <View style={styles.screen}>
       <UtilityHeader title="Escáner" subtitle="Escanea productos o tarjetas musicales con QR." busy={busy}
-        onImport={() => run(async () => {
-          const entries = await readTransfer("shopp-scanner-products", "products");
-          if (!entries) return;
-          let imported = 0;
-          try {
-            for (const entry of entries) {
-              if (!/^\d{8,14}$/.test(String(entry?.barcode ?? ""))) throw new Error("Hay un código no válido en el archivo.");
-              await nodeScanHistoryApi.sync(accessToken, entry);
-              imported += 1;
-            }
-            setMessage(`${imported} registros importados al historial.`);
-          } catch (error) {
-            throw new Error(`${imported} registros importados antes del error. ${error.message}`);
-          }
-          if (history) setHistory(await loadHistory());
-        })}
-        onExport={() => run(async () => exportTransfer("shopp-scanner-products", "products", await loadHistory()))}
+        onImport={() => run(importProducts)}
+        onExport={() => run(async () => exportTransfer(
+          SCANNER_PRODUCT_FORMAT, "products", await loadHistory({ forExport: true }),
+        ))}
       />
       {message ? <Text accessibilityLiveRegion="polite">{message}</Text> : null}
       {!history ? (
