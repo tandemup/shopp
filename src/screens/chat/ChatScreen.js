@@ -910,6 +910,7 @@ export default function ChatScreen({ onBack, initialAlias, playlistOwnerId } = {
                 const result = await importPlaylistsLocally({
                   playlists: validated,
                   collection: shared.collectionType,
+                  ownerId: nodeMode ? playlistOwnerId : undefined,
                 });
                 safeAlert(
                   "Importación finalizada",
@@ -923,7 +924,7 @@ export default function ChatScreen({ onBack, initialAlias, playlistOwnerId } = {
         ],
       );
     },
-    [getSharedPlaylist, nodeMode],
+    [getSharedPlaylist, nodeMode, playlistOwnerId],
   );
   const [room, setRoom] = useState("compras");
   const [customRooms, setCustomRooms] = useState([]);
