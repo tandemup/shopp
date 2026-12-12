@@ -5,7 +5,7 @@ import { I18nText as Text } from '@/src/i18n';
 import { nodeAdminUsersApi } from '@/src/api/providers/node/adminUsers';
 
 const FEATURES = [
-  ['scanner', 'Escáner'], ['stores', 'Tiendas'], ['chat', 'Chat'], ['parking', 'Aparcamiento'],
+  ['stores', 'Tiendas'], ['chat', 'Chat'], ['parking', 'Aparcamiento'],
   ['englishTutor', 'Tutor de inglés'], ['library', 'Biblioteca'], ['musicPlaylist', 'Lista de música'],
   ['classicalMusic', 'Música clásica'], ['tutorials', 'Tutoriales'], ['news', 'Noticias'],
   ['shoppLive', 'Shopp en directo'], ['p2pPlaylistExchange', 'Intercambio P2P'],

@@ -31,7 +31,7 @@ import { nodeShoppingListsApi } from "@/src/api/providers/node/shoppingLists";
 import { nodeProductsApi } from "@/src/api/providers/node/products";
 import { nodeProductReviewsApi } from "@/src/api/providers/node/productReviews";
 import { nodeScanHistoryApi } from "@/src/api/providers/node/scanHistory";
-import { lookupNodeScannerProduct, searchScannedProductWithAi } from "@/src/services/nodeScannerLookup";
+import { lookupNodeScannerProduct } from "@/src/services/nodeScannerLookup";
 import { nodeStoresApi } from "@/src/api/providers/node/stores";
 import { nodeStoreOffersApi } from "@/src/api/providers/node/storeOffers";
 import { DEFAULT_CURRENCY } from "@/src/constants/currency";
@@ -209,7 +209,6 @@ export default function NodeShoppingListsScreen({ section = "shopping", storePag
   const { width } = useWindowDimensions();
   const compactWeb = Platform.OS === "web" && width < 480;
   const isDashboardAdmin = user?.role === "admin";
-  const canUseScanner = user?.role === "admin" || user?.permissions?.scanner === true;
   const canUseStores = user?.role === "admin" || user?.permissions?.stores === true;
   const [cameraPermission, requestCameraPermission] = useCameraPermissions();
   const scannerLockedRef = useRef(false);
@@ -441,7 +440,6 @@ export default function NodeShoppingListsScreen({ section = "shopping", storePag
   const showScanHint = section === "scanner" ? setScannerTabHint : setScanHint;
 
   const openScanner = async (mode = "barcode") => {
-    if (!canUseScanner) { showScanHint("El administrador aún no ha activado el permiso de escáner para esta cuenta."); return; }
     Keyboard.dismiss();
     showScanHint("");
     try {
@@ -489,26 +487,12 @@ export default function NodeShoppingListsScreen({ section = "shopping", storePag
         } else if (result.error) {
           showScanHint("La consulta quedó incompleta. Puedes reintentar o buscar con Google Modo IA.");
         } else {
-          const opened = await searchScannedProductWithAi(barcode, product.productType);
-          showScanHint(opened.ok
-            ? "Búsqueda abierta. Puedes pegar el JSON de Google en la ficha."
-            : "No hay una ficha guardada. Pulsa Buscar con Google Modo IA para abrir el navegador.");
+          showScanHint("Producto desconocido. Pulsa Buscar con Google Modo IA para enviar el código y consultar el producto.");
         }
         return;
       }
 
-      let product = null;
-      let catalogAvailable = false;
-      try {
-        const accessed = await nodeProductsApi.registerAccess(accessToken, barcode);
-        product = accessed?.product || null;
-        catalogAvailable = true;
-      } catch {
-        try {
-          product = await nodeProductsApi.getByBarcode(accessToken, barcode);
-          catalogAvailable = true;
-        } catch { product = null; }
-      }
+      const { product, error } = await lookupNodeScannerProduct(accessToken, barcode);
       if (product) {
         setItemDraft((draft) => ({
           ...draft,
@@ -517,22 +501,20 @@ export default function NodeShoppingListsScreen({ section = "shopping", storePag
           categoryName: product.category || product.subcategory || draft.categoryName,
         }));
       }
-      await nodeScanHistoryApi.save(accessToken, {
-        barcode,
-        name: product?.name || null,
-        brand: product?.brand || null,
-        category: product?.category || null,
-        subcategory: product?.subcategory || null,
-        productType: productType || product?.productType || null,
-        ...(notes ? { notes } : {}),
-        source: productType ? "manual" : "scanner",
-        scannedAt: new Date().toISOString(),
-      }).catch(() => {});
       showScanHint(product?.name
         ? `Producto encontrado: ${product.name}. Revisa sus datos.`
-        : catalogAvailable
-          ? `Código ${barcode} registrado. Añade el nombre y los datos del producto.`
-          : `Código ${barcode} leído. No se pudo consultar el catálogo; puedes completar el producto manualmente.`);
+        : error ? "Consulta incompleta. Puedes rellenar la ficha manualmente."
+          : "Código leído. Añade el nombre del producto.");
+      safeConfirm("¿Guardar el código en tu historial?",
+        `Shopp guardará el código ${barcode} y la fecha en tu historial privado del servidor. Puedes continuar sin guardarlo. Si guardas el artículo, el código se incluirá en la lista.`,
+        async () => {
+          try {
+            await nodeScanHistoryApi.saveCode(accessToken, barcode);
+            showScanHint(`Código ${barcode} disponible en tu historial del servidor.`);
+          } catch {
+            showScanHint("No se pudo confirmar el guardado en el servidor. Puedes seguir con la lista.");
+          }
+        }, { cancelText: "Continuar sin guardar", confirmText: "Guardar código" });
     } catch (error) {
       showScanHint(error?.message || "No se pudo consultar el producto.");
     } finally {

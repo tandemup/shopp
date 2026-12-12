@@ -1,9 +1,9 @@
 import { Router } from 'express';
 import { pool } from '../db.js';
-import { requireAuth, requireFeature } from '../middleware/auth.js';
+import { requireAuth } from '../middleware/auth.js';
 
 export const scanHistoryRouter = Router();
-scanHistoryRouter.use(requireAuth, requireFeature('scanner'));
+scanHistoryRouter.use(requireAuth);
 
 const fields = ['name','brand','url','productUrl','imageUrl','thumbnailUri','productType','category','subcategory','notes','source','lookupSource','dataSource'];
 const fail = (res,status,code,message) => res.status(status).json({error:{code,message}});
@@ -61,6 +61,26 @@ scanHistoryRouter.get('/:barcode', async (req,res,next) => {
     if (!rows[0]) return fail(res,404,'not_found','No existe ese producto en tu historial.');
     res.json({item:scanFromRow(rows[0])});
   } catch(error) { next(error); }
+});
+
+// One explicit save never enables automatic history synchronization.
+scanHistoryRouter.post('/code', async (req, res, next) => {
+  const { barcode, consent } = req.body ?? {};
+  if (consent !== true) return fail(res, 403, 'consent_required', 'Confirma el guardado.');
+  if (typeof barcode !== 'string' || !/^\d{8,14}$/.test(barcode)) {
+    return fail(res, 400, 'invalid_barcode', 'Código no válido.');
+  }
+  const now = new Date();
+  try {
+    await pool.query(
+      `INSERT INTO user_scan_history
+       (owner_id,barcode,scanned_at,updated_at,scan_count,created_at_ms,updated_at_ms,data)
+       VALUES ($1,$2,$3,$3,1,$4,$4,'{}'::jsonb)
+       ON CONFLICT (owner_id,barcode) DO NOTHING`,
+      [req.auth.user.id, barcode, now.toISOString(), now.getTime()],
+    );
+    res.json({ ok: true });
+  } catch (error) { next(error); }
 });
 
 async function writeScan(req,res,next,{replaceCount=false}={}) {

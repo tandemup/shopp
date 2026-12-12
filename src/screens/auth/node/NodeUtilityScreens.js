@@ -539,7 +539,7 @@ export function NodeScannerUtility({ accessToken, onCamera, onLookup, hint, isAd
       : syncHistory ? `${summary} ${synced} sincronizados.` : summary);
   }
 
-  const saveProduct = (draft, fromHistory = false) => run(async () => {
+  const saveProduct = (draft, fromHistory, upload) => run(async () => {
     const fields = Object.fromEntries(SCAN_PRODUCT_FIELDS.map(([field]) => [
       field, typeof draft[field] === "string" ? draft[field].trim() : "",
     ]));
@@ -553,7 +553,15 @@ export function NodeScannerUtility({ accessToken, onCamera, onLookup, hint, isAd
         item.barcode === saved.barcode ? { ...item, ...saved } : item
       ));
     }
-    if (syncHistory) {
+    if (upload && !syncHistory) {
+      try {
+        await nodeScanHistoryApi.saveCode(accessToken, saved.barcode);
+      } catch {
+        setMessage("Ficha guardada en el dispositivo. No se pudo confirmar el guardado del código en el servidor.");
+        return;
+      }
+    }
+    if (upload && syncHistory) {
       try {
         const payload = {
           ...fields, barcode: saved.barcode, productUrl: fields.url, scannedAt: saved.scannedAt,
@@ -569,7 +577,8 @@ export function NodeScannerUtility({ accessToken, onCamera, onLookup, hint, isAd
       }
     }
     closeEditor();
-    setMessage(syncHistory ? "Ficha guardada y sincronizada." : "Ficha guardada en este dispositivo.");
+    setMessage(!upload ? "Ficha guardada en este dispositivo." : syncHistory
+      ? "Ficha guardada y sincronizada." : "Ficha local guardada y código disponible en tu historial del servidor.");
   });
 
   const confirmDeleteProduct = (item) => {
@@ -614,7 +623,13 @@ export function NodeScannerUtility({ accessToken, onCamera, onLookup, hint, isAd
           key={editorBarcode}
           result={editorResult}
           busy={busy || scanBusy}
-          onSave={(draft) => saveProduct(draft, Boolean(historyProduct))}
+          onSave={(draft) => safeAlert("¿Dónde quieres guardar el producto?",
+            `Código ${draft.barcode}. La ficha se guardará en este dispositivo. ¿Quieres guardar también ${syncHistory ? "la ficha completa, incluidas las notas y los enlaces" : "el código y la fecha"} en tu historial privado de Shopp en el servidor?`,
+            [
+              { text: "Cancelar", style: "cancel" },
+              { text: "Solo en este dispositivo", onPress: () => saveProduct(draft, Boolean(historyProduct), false) },
+              { text: syncHistory ? "Sincronizar ficha" : "Guardar también el código", onPress: () => saveProduct(draft, Boolean(historyProduct), true) },
+            ])}
           onDelete={historyProduct ? () => confirmDeleteProduct(historyProduct) : undefined}
           onCancel={() => { closeEditor(); setMessage(""); }}
           onRetry={() => onLookup({ data: editorBarcode }).catch((error) => setMessage(error.message))}
