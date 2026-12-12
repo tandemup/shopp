@@ -52,7 +52,7 @@ const utilityAccess = {
 };
 
 function canAccessUtility(user, { permission, defaultEnabled = false }) {
-  return user.role === "admin" ||
+  return permission === "scanner" || user.role === "admin" ||
     (user.permissions?.[permission] ?? defaultEnabled) === true;
 }
 

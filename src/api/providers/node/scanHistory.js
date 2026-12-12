@@ -29,6 +29,11 @@ export const nodeScanHistoryApi = Object.freeze({
     const result = await request(`api/v1/scans/${barcodePath(barcode)}`, accessToken);
     return result.item;
   },
+  saveCode(accessToken, barcode) {
+    return request("api/v1/scans/code", accessToken, {
+      method: "POST", body: { barcode, consent: true },
+    });
+  },
   async save(accessToken, item) {
     const result = await request("api/v1/scans", accessToken, { method: "POST", body: item });
     return result.item;
