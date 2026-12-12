@@ -1,3 +1,4 @@
+import { COLORS } from "@/src/constants/colors";
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import ClassicalTrackOrder, { ClassicalTrackOrderButton, moveClassicalTrack } from "@/src/screens/playlist/ClassicalTrackOrder";
 import { ActivityIndicator, BackHandler, FlatList, Image, Modal, Platform, Pressable, SafeAreaView, ScrollView, Share, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
@@ -263,9 +264,8 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
   const [local, setLocal] = useState([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [unassigned, setUnassigned] = useState([]);
-  const [recovering, setRecovering] = useState(false);
   const [pendingImport, setPendingImport] = useState(null);
+  const [importConfirmation, setImportConfirmation] = useState(null);
   const [exportRequest, setExportRequest] = useState(null);
   const [exportName, setExportName] = useState('');
   const [message, setMessage] = useState('');
@@ -293,7 +293,7 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
   const catalog = local.find(item => String(item.id || item._id) === catalogId);
 
   const sortable = Platform.OS === 'web';
-  const orderKey = `${collectionOrderKey(collection)}:${playlistOwnerId}`;
+  const orderKey = collectionOrderKey(collection);
   const [savedCollectionOrder, setSavedCollectionOrder] = useState(() => sortable ? readCollectionOrder(orderKey) : []);
   const [draftCollectionOrder, setDraftCollectionOrder] = useState(null);
   const reordering = draftCollectionOrder !== null;
@@ -411,11 +411,10 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
     setError('');
     try {
       const items = await localRepo.list(collection);
-      setLocal(items.filter(item => playlistOwnerId && item.localOwnerId === playlistOwnerId));
-      setUnassigned(items.filter(item => !item.localOwnerId));
+      setLocal(items);
     } catch (cause) { setError(`No se pudieron leer las playlists locales: ${explain(cause)}`); }
     finally { setLoading(false); }
-  }, [collection, playlistOwnerId]);
+  }, [collection]);
 
   useEffect(() => { refresh(); }, [refresh]);
   useEffect(() => {
@@ -570,13 +569,20 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
     finally { setBusy(false); }
   };
 
-  const importBackup = async replace => {
-    if (busy || !pendingImport) return;
+  const closeImportDialog = () => {
+    if (importConfirmation !== null) setImportConfirmation(null);
+    else setPendingImport(null);
+  };
+
+  const importBackup = async () => {
+    if (busy || !pendingImport || importConfirmation === null) return;
+    const replace = importConfirmation;
+    setImportConfirmation(null);
     const { playlists } = pendingImport;
     setBusy(true);
     setPendingImport(null);
     try {
-      const result = await importPlaylistsLocally({ playlists, collection, replace, ownerId: playlistOwnerId });
+      const result = await importPlaylistsLocally({ playlists, collection, replace });
       await refresh();
       const counts = `Añadidas: ${result.added} · Duplicadas omitidas: ${result.skipped} · Letras LRC restauradas: ${result.lyricsRestored}`;
       setMessage(replace ? `Reemplazo local completado. Listas anteriores retiradas: ${result.replaced}. ${counts}.` : `Importación combinada. ${counts}.`);
@@ -600,8 +606,7 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
     setBusy(true);
     setError(''); setMessage('');
     try {
-      const current = item ? [item] : (await localRepo.list(collection))
-        .filter(entry => playlistOwnerId && entry.localOwnerId === playlistOwnerId);
+      const current = item ? [item] : await localRepo.list(collection);
       if (!current.length) throw new Error('No hay playlists locales que exportar.');
       const backup = await makePlaylistBackupV2(
         current.map(withoutPlaylistArtwork),
@@ -671,19 +676,8 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
     return updateCard(catalog, { works: next });
   };
 
-  const recoverPlaylist = async item => {
-    if (busy || !playlistOwnerId) return;
-    setBusy(true);
-    try {
-      await localRepo.update(collectionId(item), { localOwnerId: playlistOwnerId }, { unassignedOnly: true });
-      await refresh();
-    } catch (cause) {
-      setRecovering(false);
-      setError(explain(cause));
-    } finally { setBusy(false); }
-  };
-
   const renderItem = ({ item, index }) => {
+    const canToggleShare = Boolean(playlistOwnerId) && (!item.localOwnerId || item.localOwnerId === playlistOwnerId);
     const card = (
         <CustomYouTubePlaylistPlayer
           playlist={playablePlaylists.get(item)}
@@ -700,8 +694,11 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
           onDelete={() => deletePlaylist(item)}
           deleting={busy}
           shareable={Boolean(playlistOwnerId) && item.localOwnerId === playlistOwnerId && item.shareable === true}
-          shareDescription="Marca esta playlist como compartible."
-          onToggleShareable={playlistOwnerId && (!item.localOwnerId || item.localOwnerId === playlistOwnerId)
+          showShareControl
+          shareDescription={canToggleShare ? "Marca esta playlist como compartible."
+            : playlistOwnerId ? "Esta playlist está vinculada a otra cuenta."
+              : "Inicia sesión para marcar esta playlist como compartible."}
+          onToggleShareable={canToggleShare
             ? shareable => updateCard(item, { shareable, localOwnerId: playlistOwnerId })
             : undefined}
           worksCount={item.works?.length || 0}
@@ -805,7 +802,7 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
           onFocus={() => setSearchFocused(true)}
           onBlur={() => setSearchFocused(false)}
           placeholder={`${searchLabel}…`}
-          placeholderTextColor="#64748b"
+          placeholderTextColor={COLORS.textSoft}
           accessibilityLabel={searchLabel}
           autoCapitalize="none"
           autoCorrect={false}
@@ -940,33 +937,6 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
         Almacenamiento en este dispositivo · Disponible sin conexión
       </Text>
     </View>
-    {playlistOwnerId && unassigned.length > 0 ? (
-      <Pressable accessibilityRole="button" disabled={busy} onPress={() => setRecovering(true)}
-        style={[styles.secondary, { alignSelf: 'center', marginVertical: 6 }]}>
-        <Text style={styles.secondaryText}>Recuperar playlists sin cuenta ({unassigned.length})</Text>
-      </Pressable>
-    ) : null}
-    {recovering ? (
-      <Modal visible transparent animationType="fade" onRequestClose={() => !busy && setRecovering(false)}>
-        <View style={styles.modalBackdrop}>
-          <View style={[styles.modal, styles.importDialog]} accessibilityViewIsModal>
-            <Text accessibilityRole="header" style={styles.modalTitle}>Playlists guardadas sin cuenta</Text>
-            <Text style={styles.modalSubtitle}>Selecciona sólo las que quieras vincular a tu cuenta actual.</Text>
-            <ScrollView style={styles.cardPicker}>
-              {unassigned.map(item => (
-                <Pressable key={collectionId(item)} accessibilityRole="button" disabled={busy}
-                  onPress={() => recoverPlaylist(item)} style={[styles.secondary, styles.cardChoice]}>
-                  <Text style={styles.secondaryText}>{item.title}</Text>
-                </Pressable>
-              ))}
-            </ScrollView>
-            <Pressable accessibilityRole="button" disabled={busy} onPress={() => setRecovering(false)} style={styles.secondary}>
-              <Text style={styles.secondaryText}>Cerrar</Text>
-            </Pressable>
-          </View>
-        </View>
-      </Modal>
-    ) : null}
     {message ? <Text style={styles.notice}>{message}</Text> : null}
     {error ? <Text style={styles.error}>{error}</Text> : null}
     <FlatList
@@ -1009,7 +979,7 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
               )}
               {workDraft && (
                 <>
-                  <TextInput accessibilityLabel="Título de la obra" placeholder="Título de la obra" style={styles.input} maxLength={300}
+                  <TextInput placeholderTextColor={COLORS.textSoft} accessibilityLabel="Título de la obra" placeholder="Título de la obra" style={styles.input} maxLength={300}
                     value={workDraft.title} editable={!busy} onChangeText={title => setWorkDraft(current => ({ ...current, title }))} />
                   {catalog.tracks.filter(track => trackKey(track)).map((track, index) => {
                     const key = trackKey(track);
@@ -1051,6 +1021,7 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
             <Text accessibilityRole="header" style={styles.modalTitle}>{exportRequest.item ? 'Exportar JSON' : 'Exportar todo'}</Text>
             <Text style={styles.fieldLabel}>Nombre del archivo</Text>
             <TextInput
+              placeholderTextColor={COLORS.textSoft}
               accessibilityLabel="Nombre del archivo"
               autoFocus
               selectTextOnFocus
@@ -1077,7 +1048,7 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
       </Modal>
     ) : null}
     {pendingImport ? (
-      <Modal visible transparent animationType="fade" onRequestClose={() => setPendingImport(null)}>
+      <Modal visible transparent animationType="fade" onRequestClose={closeImportDialog}>
         <View style={styles.modalBackdrop}>
           <View style={[styles.modal, styles.importDialog]}>
             <View style={styles.modalHeader}>
@@ -1088,29 +1059,52 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
                 </Text>
               </View>
             </View>
-            {pendingImport.version === 1 ? (
-              <Text style={styles.hint}>El JSON v1 no incluye el contenido de los archivos LRC.</Text>
-            ) : null}
-            <Pressable accessibilityRole="button" onPress={() => importBackup(false)} style={[styles.secondary, styles.importOption]}>
-              <Ionicons name="git-merge-outline" size={20} color="#1d4ed8" />
-              <View style={styles.modalHeading}>
-                <Text style={styles.secondaryText}>Combinar</Text>
-                <Text style={styles.hint}>Conserva las listas actuales y añade las del archivo. Omite los duplicados.</Text>
-              </View>
-            </Pressable>
-            <Pressable accessibilityRole="button" onPress={() => importBackup(true)} style={[styles.secondary, styles.importOption, styles.importReplace]}>
-              <Ionicons name="trash-outline" size={20} color="#b91c1c" />
-              <View style={styles.modalHeading}>
-                <Text style={styles.importReplaceTitle}>Reemplazar en este dispositivo</Text>
+            {importConfirmation !== null ? (
+              <View accessibilityRole="alert">
+                <Text accessibilityRole="header" style={importConfirmation ? styles.importReplaceTitle : styles.secondaryText}>
+                  {importConfirmation ? '¿Reemplazar las listas de este dispositivo?' : '¿Combinar las listas?'}
+                </Text>
                 <Text style={styles.hint}>
-                  Sustituye las listas de tu cuenta en esta sección por las del archivo.
+                  {importConfirmation
+                    ? 'Se borrarán las listas actuales de esta sección y se sustituirán por las del archivo. Esta acción no se puede deshacer.'
+                    : 'Se conservarán las listas actuales y se añadirán las del archivo. Se omitirán los duplicados.'}
                 </Text>
               </View>
-            </Pressable>
+            ) : (
+              <>
+                {pendingImport.version === 1 ? (
+                  <Text style={styles.hint}>El JSON v1 no incluye el contenido de los archivos LRC.</Text>
+                ) : null}
+                <Pressable accessibilityRole="button" onPress={() => setImportConfirmation(false)} style={[styles.secondary, styles.importOption]}>
+                  <Ionicons name="git-merge-outline" size={20} color="#1d4ed8" />
+                  <View style={styles.modalHeading}>
+                    <Text style={styles.secondaryText}>Combinar</Text>
+                    <Text style={styles.hint}>Conserva las listas actuales y añade las del archivo. Omite los duplicados.</Text>
+                  </View>
+                </Pressable>
+                <Pressable accessibilityRole="button" onPress={() => setImportConfirmation(true)} style={[styles.secondary, styles.importOption, styles.importReplace]}>
+                  <Ionicons name="trash-outline" size={20} color="#b91c1c" />
+                  <View style={styles.modalHeading}>
+                    <Text style={styles.importReplaceTitle}>Reemplazar en este dispositivo</Text>
+                    <Text style={styles.hint}>
+                      Sustituye las listas de esta utilidad en este dispositivo por las del archivo.
+                    </Text>
+                  </View>
+                </Pressable>
+              </>
+            )}
             <View style={styles.modalActions}>
-              <Pressable accessibilityRole="button" onPress={() => setPendingImport(null)} style={styles.secondary}>
+              <Pressable accessibilityRole="button" onPress={closeImportDialog} style={styles.secondary}>
                 <Text style={styles.secondaryText}>Cancelar</Text>
               </Pressable>
+              {importConfirmation !== null ? (
+                <Pressable accessibilityRole="button" disabled={busy} onPress={importBackup}
+                  style={[styles.secondary, importConfirmation && styles.importReplace]}>
+                  <Text style={importConfirmation ? styles.importReplaceTitle : styles.secondaryText}>
+                    {importConfirmation ? 'Sí, reemplazar' : 'Sí, combinar'}
+                  </Text>
+                </Pressable>
+              ) : null}
             </View>
           </View>
         </View>
@@ -1161,13 +1155,14 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
           )}
           <View style={[styles.playlistTitleSection, isClassical && !collectionDetailsOpen && { display: 'none' }]}>
             <Text style={styles.fieldLabel}>{isClassical ? 'Nombre de la colección' : 'Nombre de la playlist'}</Text>
-            <TextInput value={title} onChangeText={setTitle} placeholder={isClassical ? 'Ej.: Conciertos para piano' : 'Ej.: Mis canciones favoritas'} style={styles.input} maxLength={120} editable={!editorBusy} />
+            <TextInput placeholderTextColor={COLORS.textSoft} value={title} onChangeText={setTitle} placeholder={isClassical ? 'Ej.: Conciertos para piano' : 'Ej.: Mis canciones favoritas'} style={styles.input} maxLength={120} editable={!editorBusy} />
             {isClassical ? (
               <View style={styles.classicalDetails}>
                 {CLASSICAL_FIELDS.map(([key, label]) => (
                   <View key={key} style={styles.classicalField}>
                     <Text style={styles.fieldLabel}>{label}</Text>
                     <TextInput
+                      placeholderTextColor={COLORS.textSoft}
                       accessibilityLabel={label}
                       value={classicalDetails[key] || ''}
                       onChangeText={value => setClassicalDetails(details => ({ ...details, [key]: value }))}
@@ -1207,11 +1202,12 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
                   </Pressable>
                 ))}
               </View>
-              <TextInput value={track.title} onChangeText={value => updateDraftTrack(track.key, 'title', value)} placeholder="Título de la canción o álbum" style={styles.input} maxLength={120} editable={!editorBusy} />
-              <TextInput value={track.url} onChangeText={value => updateDraftTrack(track.key, 'url', value)} placeholder={track.kind === 'album' ? 'https://www.youtube.com/playlist?list=…' : 'https://www.youtube.com/watch?v=…'} style={[styles.input, styles.urlInput]} autoCapitalize="none" autoCorrect={false} keyboardType="url" editable={!editorBusy} />
+              <TextInput placeholderTextColor={COLORS.textSoft} value={track.title} onChangeText={value => updateDraftTrack(track.key, 'title', value)} placeholder="Título de la canción o álbum" style={styles.input} maxLength={120} editable={!editorBusy} />
+              <TextInput placeholderTextColor={COLORS.textSoft} value={track.url} onChangeText={value => updateDraftTrack(track.key, 'url', value)} placeholder={track.kind === 'album' ? 'https://www.youtube.com/playlist?list=…' : 'https://www.youtube.com/watch?v=…'} style={[styles.input, styles.urlInput]} autoCapitalize="none" autoCorrect={false} keyboardType="url" editable={!editorBusy} />
               <View style={styles.mediaSection}>
                 <Text style={styles.fieldLabel}>Carátula (opcional)</Text>
                 {!localArtwork ? <TextInput
+                  placeholderTextColor={COLORS.textSoft}
                   accessibilityLabel="URL HTTPS de la carátula"
                   value={track.artworkUrl}
                   onChangeText={value => updateDraftTrack(track.key, 'artworkUrl', value)}
@@ -1257,6 +1253,7 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
                   </Pressable> : null}
                 </View>
                 {activeLyricsEditor ? <TextInput
+                  placeholderTextColor={COLORS.textSoft}
                   accessibilityLabel="Contenido del fichero LRC"
                   value={activeLyricsEditor.text}
                   onChangeText={value => changeLyricsText(activeLyricsEditor, value)}

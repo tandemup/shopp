@@ -1,3 +1,4 @@
+import { COLORS } from "@/src/constants/colors";
 import React, { useMemo, useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { I18nText as Text, I18nTextInput as TextInput } from "@/src/i18n";
@@ -288,6 +289,7 @@ export default function ShoppAdminContact({
 
       <Text style={styles.label}>Asunto</Text>
       <TextInput
+        placeholderTextColor={COLORS.textSoft}
         value={subject}
         onChangeText={setSubject}
         placeholder="Asunto del mensaje"
@@ -304,6 +306,7 @@ export default function ShoppAdminContact({
       </View>
 
       <TextInput
+        placeholderTextColor={COLORS.textSoft}
         value={message}
         onChangeText={setMessage}
         placeholder="Describe los hechos con claridad. No incluyas contraseñas ni datos bancarios."

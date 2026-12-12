@@ -1,3 +1,4 @@
+import { COLORS } from "@/src/constants/colors";
 import React, { useCallback, useLayoutEffect, useMemo, useState } from "react";
 
 import {
@@ -220,6 +221,7 @@ function CardNombreBarcode({
       <Text style={styles.label}>Nombre</Text>
 
       <TextInput
+        placeholderTextColor={COLORS.textSoft}
         style={styles.input}
         value={nameItem}
         onChangeText={onChangeName}
@@ -436,6 +438,7 @@ function CantidadPrecioCard({
           <Text style={styles.label}>Cantidad ({formatUnit(unit)})</Text>
 
           <TextInput
+            placeholderTextColor={COLORS.textSoft}
             keyboardType={unit === "u" ? "number-pad" : "decimal-pad"}
             inputMode={unit === "u" ? "numeric" : "decimal"}
             style={[styles.inputNum, showError && styles.inputDanger]}
@@ -456,6 +459,7 @@ function CantidadPrecioCard({
           </Text>
 
           <TextInput
+            placeholderTextColor={COLORS.textSoft}
             inputMode="decimal"
             keyboardType="decimal-pad"
             style={styles.inputNum}

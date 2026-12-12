@@ -1,3 +1,4 @@
+import { COLORS } from "@/src/constants/colors";
 import React, { useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
@@ -441,6 +442,7 @@ export default function ProfileScreen({ navigation }) {
       <View style={styles.card}>
         <Text style={styles.label}>Alias público</Text>
         <TextInput
+          placeholderTextColor={COLORS.textSoft}
           value={alias}
           onChangeText={handleChangeAlias}
           placeholder="Ej. 4104-BZG"
@@ -458,6 +460,7 @@ export default function ProfileScreen({ navigation }) {
       <View style={styles.card}>
         <Text style={styles.label}>Teléfono</Text>
         <TextInput
+          placeholderTextColor={COLORS.textSoft}
           value={phone}
           onChangeText={handleChangePhone}
           placeholder="Ej. 600 000 000"

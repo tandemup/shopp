@@ -1,3 +1,4 @@
+import { COLORS } from "@/src/constants/colors";
 import React, {
   useCallback,
   useContext,
@@ -3709,6 +3710,7 @@ function LibraryContent({ navigation, route, isFocused, getLinkPreview, onBack }
           <View style={styles.toolsPanel}>
             <View style={styles.addRow}>
               <TextInput
+                placeholderTextColor={COLORS.textSoft}
                 value={urlInput}
                 onChangeText={setUrlInput}
                 placeholder={
@@ -3741,6 +3743,7 @@ function LibraryContent({ navigation, route, isFocused, getLinkPreview, onBack }
               </Pressable>
             </View>
             <TextInput
+              placeholderTextColor={COLORS.textSoft}
               value={addTitleInput}
               onChangeText={setAddTitleInput}
               placeholder="Título descriptivo (opcional)"
@@ -3752,6 +3755,7 @@ function LibraryContent({ navigation, route, isFocused, getLinkPreview, onBack }
             <View style={styles.searchRow}>
               <Ionicons name="search-outline" size={19} color="#64748b" />
               <TextInput
+                placeholderTextColor={COLORS.textSoft}
                 value={search}
                 onChangeText={setSearch}
                 placeholder="Buscar por URL, dominio o autor…"
@@ -4197,6 +4201,7 @@ function LibraryContent({ navigation, route, isFocused, getLinkPreview, onBack }
                   <View style={styles.hashtagCatalogSearchRow}>
                     <Ionicons name="search-outline" size={18} color="#64748b" />
                     <TextInput
+                      placeholderTextColor={COLORS.textSoft}
                       value={hashtagSearch}
                       onChangeText={setHashtagSearch}
                       placeholder="Buscar hashtag…"
@@ -4427,6 +4432,7 @@ function LibraryContent({ navigation, route, isFocused, getLinkPreview, onBack }
             </View>
             <View style={styles.folderEditorRow}>
               <TextInput
+                placeholderTextColor={COLORS.textSoft}
                 value={folderName}
                 onChangeText={setFolderName}
                 placeholder="Nombre de la categoría"
@@ -4468,6 +4474,7 @@ function LibraryContent({ navigation, route, isFocused, getLinkPreview, onBack }
             </View>
             <View style={styles.folderEditorRow}>
               <TextInput
+                placeholderTextColor={COLORS.textSoft}
                 value={editingFolderName}
                 onChangeText={setEditingFolderName}
                 placeholder="Nombre de la subcategoría"
@@ -5099,6 +5106,7 @@ function LibraryContent({ navigation, route, isFocused, getLinkPreview, onBack }
               <View style={styles.integritySearchRow}>
                 <Ionicons name="search-outline" size={16} color="#64748b" />
                 <TextInput
+                  placeholderTextColor={COLORS.textSoft}
                   value={integritySearch}
                   onChangeText={setIntegritySearch}
                   placeholder="Buscar categoría o dominio..."
@@ -5220,6 +5228,7 @@ function LibraryContent({ navigation, route, isFocused, getLinkPreview, onBack }
               <View style={styles.integritySearchRow}>
                 <Ionicons name="search-outline" size={16} color="#64748b" />
                 <TextInput
+                  placeholderTextColor={COLORS.textSoft}
                   value={integritySearch}
                   onChangeText={setIntegritySearch}
                   placeholder="Buscar categoría o dominio..."
@@ -5339,7 +5348,7 @@ function LibraryContent({ navigation, route, isFocused, getLinkPreview, onBack }
                   value={exportFilename}
                   onChangeText={setExportFilename}
                   placeholder={defaultBackupFilename()}
-                  placeholderTextColor="#94a3b8"
+                  placeholderTextColor={COLORS.textSoft}
                   autoCapitalize="none"
                   autoCorrect={false}
                   selectTextOnFocus={false}
@@ -5871,6 +5880,7 @@ function LibraryContent({ navigation, route, isFocused, getLinkPreview, onBack }
               </Text>
               <Text style={styles.fieldLabel}>Nombre</Text>
               <TextInput
+                placeholderTextColor={COLORS.textSoft}
                 value={sourceNameInput}
                 onChangeText={setSourceNameInput}
                 placeholder={
@@ -5883,6 +5893,7 @@ function LibraryContent({ navigation, route, isFocused, getLinkPreview, onBack }
               />
               <Text style={styles.fieldLabel}>Dirección de portada</Text>
               <TextInput
+                placeholderTextColor={COLORS.textSoft}
                 value={sourceUrlInput}
                 onChangeText={setSourceUrlInput}
                 placeholder={
@@ -5935,6 +5946,7 @@ function LibraryContent({ navigation, route, isFocused, getLinkPreview, onBack }
               <Text style={styles.modalTitle}>Editar enlace</Text>
               <Text style={styles.fieldLabel}>Título descriptivo</Text>
               <TextInput
+                placeholderTextColor={COLORS.textSoft}
                 value={editingTitleInput}
                 onChangeText={setEditingTitleInput}
                 placeholder="Describe este enlace o vídeo…"
@@ -5943,6 +5955,7 @@ function LibraryContent({ navigation, route, isFocused, getLinkPreview, onBack }
               />
               <Text style={styles.fieldLabel}>Comentario</Text>
               <TextInput
+                placeholderTextColor={COLORS.textSoft}
                 value={notesInput}
                 onChangeText={setNotesInput}
                 placeholder="Añade una nota sobre este enlace…"
@@ -5952,6 +5965,7 @@ function LibraryContent({ navigation, route, isFocused, getLinkPreview, onBack }
               />
               <Text style={styles.fieldLabel}>Hashtags</Text>
               <TextInput
+                placeholderTextColor={COLORS.textSoft}
                 value={hashtagsInput}
                 onChangeText={setHashtagsInput}
                 placeholder="#javascript #tutorial #consulta"

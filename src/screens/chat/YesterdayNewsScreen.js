@@ -1,3 +1,4 @@
+import { COLORS } from "@/src/constants/colors";
 import React, { useEffect, useRef, useMemo, useState } from "react";
 import {
   ActivityIndicator,
@@ -310,6 +311,7 @@ export default function ChatScreen({
                     <Text style={styles.fieldLabel}>Username</Text>
 
                     <TextInput
+                      placeholderTextColor={COLORS.textSoft}
                       value={activeUsername}
                       onChangeText={setActiveUsername}
                       placeholder="anonymous"
@@ -362,6 +364,7 @@ export default function ChatScreen({
                 ]}
               >
                 <TextInput
+                  placeholderTextColor={COLORS.textSoft}
                   value={text}
                   onChangeText={handleChangeText}
                   placeholder="¿Qué está pasando en la compra?"

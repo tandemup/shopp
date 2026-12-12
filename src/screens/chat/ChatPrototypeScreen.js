@@ -1,3 +1,4 @@
+import { COLORS } from "@/src/constants/colors";
 import React, {
   useCallback,
   useEffect,
@@ -1119,6 +1120,7 @@ export default function ChatPrototypeScreen() {
             </View>
             <View style={styles.priceRow}>
               <TextInput
+                placeholderTextColor={COLORS.textSoft}
                 style={styles.priceInput}
                 value={productPrice}
                 onChangeText={setProductPrice}
@@ -1185,6 +1187,7 @@ export default function ChatPrototypeScreen() {
 
             <View style={styles.messageInputShell}>
               <TextInput
+                placeholderTextColor={COLORS.textSoft}
                 style={styles.input}
                 value={text}
                 onChangeText={setText}
@@ -1380,6 +1383,7 @@ export default function ChatPrototypeScreen() {
 
             <Text style={styles.playlistFieldLabel}>Nombre de la playlist</Text>
             <TextInput
+              placeholderTextColor={COLORS.textSoft}
               value={playlistTitle}
               onChangeText={setPlaylistTitle}
               maxLength={MAX_YOUTUBE_TITLE_LENGTH}

@@ -275,6 +275,8 @@ chatRouter.patch('/youtube-albums/:id', async (req, res) => {
   res.json({ ok: true });
 });
 
+const MAX_ACTIVE_PLAYLIST_SHARES = 20;
+
 chatRouter.post('/shared-playlists', async (req, res) => {
   const shared = sharedPlaylist(req.body);
   const row = await transaction(async client => {
@@ -283,7 +285,7 @@ chatRouter.post('/shared-playlists', async (req, res) => {
       `SELECT COUNT(*) AS count FROM chat_messages WHERE user_id = $1 AND shared_playlist IS NOT NULL
        AND status = 'visible' AND ${unexpired}`, [req.auth.user.id],
     );
-    if (Number(active.count) >= 5) throw new ChatError('Puedes tener hasta cinco playlists compartidas activas.', 429, 'share_limit');
+    if (Number(active.count) >= MAX_ACTIVE_PLAYLIST_SHARES) throw new ChatError(`Puedes tener hasta ${MAX_ACTIVE_PLAYLIST_SHARES} playlists compartidas activas.`, 429, 'share_limit');
     return insertMessage(client, req, { room: 'musica', text: 'Playlist compartida: ' + shared.title, shared });
   });
   await publishChatEvent(row.room, { type: 'chat.message.created', messageId: String(row.id) });

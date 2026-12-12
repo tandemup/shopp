@@ -1,3 +1,4 @@
+import { COLORS } from "@/src/constants/colors";
 import React, { useEffect, useState } from "react";
 import { Platform, SafeAreaView, StyleSheet, Switch, TouchableOpacity, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
@@ -172,16 +173,16 @@ export default function NodeProfileScreen({
       >
         <View style={styles.card}>
           <Text style={styles.label}>Alias público</Text>
-          <TextInput value={alias} onChangeText={setAlias} maxLength={40} autoCapitalize="none" autoCorrect={false}
+          <TextInput placeholderTextColor={COLORS.textSoft} value={alias} onChangeText={setAlias} maxLength={40} autoCapitalize="none" autoCorrect={false}
             editable={!saving} style={styles.input} accessibilityLabel="Alias público" />
           <Text style={[styles.label, nodeStyles.nextField]}>Nombre</Text>
-          <TextInput value={name} onChangeText={setName} maxLength={120} autoCapitalize="words"
+          <TextInput placeholderTextColor={COLORS.textSoft} value={name} onChangeText={setName} maxLength={120} autoCapitalize="words"
             editable={!saving} style={styles.input} accessibilityLabel="Nombre de perfil" />
         </View>
 
         <View style={styles.card}>
           <Text style={styles.label}>Teléfono de contacto</Text>
-          <TextInput value={phone} onChangeText={setPhone} placeholder="Ej. 600 000 000" placeholderTextColor="#64748b"
+          <TextInput value={phone} onChangeText={setPhone} placeholder="Ej. 600 000 000" placeholderTextColor={COLORS.textSoft}
             maxLength={30} keyboardType="phone-pad" textContentType="telephoneNumber" editable={!saving}
             style={styles.input} accessibilityLabel="Teléfono de contacto privado" />
           <Text style={styles.help}>El teléfono es opcional y solo se muestra en tu cuenta.</Text>

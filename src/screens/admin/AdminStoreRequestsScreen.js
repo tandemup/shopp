@@ -1,3 +1,4 @@
+import { COLORS } from "@/src/constants/colors";
 import React, { useCallback, useMemo, useState } from "react";
 import {
   ActivityIndicator,
@@ -52,8 +53,8 @@ function RequestCard({ item, busy, onUpdateStatus, onSaveLocation }) {
       {item.status === "pending" ? (
         <>
           <View style={styles.coordinateRow}>
-            <TextInput value={lat} onChangeText={setLat} placeholder="Latitud" keyboardType="decimal-pad" style={styles.coordinateInput} />
-            <TextInput value={lng} onChangeText={setLng} placeholder="Longitud" keyboardType="decimal-pad" style={styles.coordinateInput} />
+            <TextInput placeholderTextColor={COLORS.textSoft} value={lat} onChangeText={setLat} placeholder="Latitud" keyboardType="decimal-pad" style={styles.coordinateInput} />
+            <TextInput placeholderTextColor={COLORS.textSoft} value={lng} onChangeText={setLng} placeholder="Longitud" keyboardType="decimal-pad" style={styles.coordinateInput} />
             <Pressable style={styles.saveLocation} onPress={() => onSaveLocation(item, lat, lng)}><Ionicons name="save-outline" size={20} color="#1D4ED8" /></Pressable>
           </View>
           <View style={styles.actions}>

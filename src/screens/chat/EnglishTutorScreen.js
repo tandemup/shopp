@@ -1,3 +1,4 @@
+import { COLORS as APP_COLORS } from "@/src/constants/colors";
 import React, { useCallback, useState } from "react";
 import {
   ActivityIndicator,
@@ -17,6 +18,7 @@ import { I18nText as Text, I18nTextInput as TextInput } from "@/src/i18n";
 import { safeAlert } from "@/src/components/ui/alert/safeAlert";
 
 const COLORS = {
+  textSoft: APP_COLORS.textSoft,
   background: "#F4F7FB",
   surface: "#FFFFFF",
   text: "#172033",
@@ -89,6 +91,7 @@ export default function EnglishTutorScreen() {
 
         <Text style={styles.label}>URL de la fotografía</Text>
         <TextInput
+          placeholderTextColor={COLORS.textSoft}
           autoCapitalize="none"
           autoCorrect={false}
           keyboardType="url"
@@ -119,6 +122,7 @@ export default function EnglishTutorScreen() {
 
         <Text style={styles.label}>Tu descripción en inglés</Text>
         <TextInput
+          placeholderTextColor={COLORS.textSoft}
           multiline
           onChangeText={setDescription}
           placeholder="In this photo, I can see..."

@@ -15,7 +15,6 @@ export default function BarcodeInput({
   onPressScanner,
   onPressSearch,
   placeholder = "EAN-13",
-  placeholderTextColor = COLORS.textSoft,
   editable = true,
   autoFocus = false,
   style,
@@ -28,7 +27,7 @@ export default function BarcodeInput({
         value={value}
         onChangeText={onChangeText}
         placeholder={placeholder}
-        placeholderTextColor={placeholderTextColor}
+        placeholderTextColor={COLORS.textSoft}
         autoCapitalize="none"
         autoCorrect={false}
         editable={editable}

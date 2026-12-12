@@ -17,7 +17,6 @@ export default function PredictiveSearchBar({
   onChangeText,
   onSelect,
   placeholder = "Buscar productos",
-  placeholderTextColor = COLORS.textSoft,
   maxSuggestions = 8,
 }) {
   const [focused, setFocused] = useState(false);
@@ -59,7 +58,7 @@ export default function PredictiveSearchBar({
           value={value}
           onChangeText={onChangeText}
           placeholder={placeholder}
-          placeholderTextColor={placeholderTextColor}
+          placeholderTextColor={COLORS.textSoft}
           autoCapitalize="none"
           autoCorrect={false}
           onFocus={() => setFocused(true)}

@@ -1,3 +1,4 @@
+import { COLORS } from "@/src/constants/colors";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
@@ -211,7 +212,7 @@ export default function RecipesScreen({ guestMode = false }) {
         value={query}
         onChangeText={setQuery}
         placeholder="Buscar por receta o producto…"
-        placeholderTextColor="#64748b"
+        placeholderTextColor={COLORS.textSoft}
         style={styles.search}
       />
       {loading ? <View style={styles.center}><ActivityIndicator color="#15803d" /></View> : (
@@ -230,12 +231,12 @@ export default function RecipesScreen({ guestMode = false }) {
       )}
       <Modal visible={modalVisible} animationType="slide" transparent onRequestClose={() => setModalVisible(false)}>
         <View style={styles.modalOverlay}><View style={styles.modal}><Text style={styles.modalTitle}>{editingId ? "Editar receta" : "Nueva receta"}</Text>
-          <TextInput value={draft.title} onChangeText={(value) => setField("title", value)} placeholder="Nombre de la receta" placeholderTextColor="#64748b" style={styles.input} />
-          <TextInput value={draft.youtubeUrl} onChangeText={(value) => setField("youtubeUrl", value)} placeholder="Enlace de YouTube (opcional)" placeholderTextColor="#64748b" autoCapitalize="none" style={styles.input} />
-          <TextInput value={draft.productTags instanceof Array ? tagText(draft.productTags) : draft.productTags} onChangeText={(value) => setField("productTags", value)} placeholder="Productos: arroz, garbanzos, tomate" placeholderTextColor="#64748b" style={styles.input} />
-          <TextInput value={draft.category} onChangeText={(value) => setField("category", value)} placeholder="Categoría: legumbres, verduras…" placeholderTextColor="#64748b" style={styles.input} />
-          <View style={styles.inline}><TextInput value={String(draft.servings || "")} onChangeText={(value) => setField("servings", value)} keyboardType="number-pad" placeholder="Raciones" placeholderTextColor="#64748b" style={[styles.input, styles.smallInput]} /><TextInput value={String(draft.minutes || "")} onChangeText={(value) => setField("minutes", value)} keyboardType="number-pad" placeholder="Minutos" placeholderTextColor="#64748b" style={[styles.input, styles.smallInput]} /></View>
-          <TextInput value={draft.notes} onChangeText={(value) => setField("notes", value)} placeholder="Notas personales" placeholderTextColor="#64748b" multiline style={[styles.input, styles.notesInput]} />
+          <TextInput value={draft.title} onChangeText={(value) => setField("title", value)} placeholder="Nombre de la receta" placeholderTextColor={COLORS.textSoft} style={styles.input} />
+          <TextInput value={draft.youtubeUrl} onChangeText={(value) => setField("youtubeUrl", value)} placeholder="Enlace de YouTube (opcional)" placeholderTextColor={COLORS.textSoft} autoCapitalize="none" style={styles.input} />
+          <TextInput value={draft.productTags instanceof Array ? tagText(draft.productTags) : draft.productTags} onChangeText={(value) => setField("productTags", value)} placeholder="Productos: arroz, garbanzos, tomate" placeholderTextColor={COLORS.textSoft} style={styles.input} />
+          <TextInput value={draft.category} onChangeText={(value) => setField("category", value)} placeholder="Categoría: legumbres, verduras…" placeholderTextColor={COLORS.textSoft} style={styles.input} />
+          <View style={styles.inline}><TextInput value={String(draft.servings || "")} onChangeText={(value) => setField("servings", value)} keyboardType="number-pad" placeholder="Raciones" placeholderTextColor={COLORS.textSoft} style={[styles.input, styles.smallInput]} /><TextInput value={String(draft.minutes || "")} onChangeText={(value) => setField("minutes", value)} keyboardType="number-pad" placeholder="Minutos" placeholderTextColor={COLORS.textSoft} style={[styles.input, styles.smallInput]} /></View>
+          <TextInput value={draft.notes} onChangeText={(value) => setField("notes", value)} placeholder="Notas personales" placeholderTextColor={COLORS.textSoft} multiline style={[styles.input, styles.notesInput]} />
           <View style={styles.modalActions}><Pressable onPress={() => setModalVisible(false)} style={styles.cancel}><Text style={styles.cancelText}>Cancelar</Text></Pressable><Pressable disabled={saving} onPress={save} style={styles.save}><Text style={styles.saveText}>{saving ? "Guardando…" : "Guardar"}</Text></Pressable></View>
         </View></View>
       </Modal>

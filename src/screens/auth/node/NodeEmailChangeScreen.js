@@ -1,3 +1,4 @@
+import { COLORS } from "@/src/constants/colors";
 import React, { useState } from "react";
 import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
@@ -51,10 +52,10 @@ export default function NodeEmailChangeScreen({ user, onBack, onRequestCode, onC
             <Text style={styles.subtitle}>{step === "email" ? `Correo actual: ${user?.email || "—"}. Enviaremos un código a la nueva dirección.` : step === "code" ? `Introduce el código de 8 dígitos enviado a ${normalizedEmail}.` : "Tu cuenta ya usa la dirección verificada."}</Text>
             {step !== "success" ? <>
               <Text style={styles.label}>Nuevo correo electrónico</Text>
-              <TextInput accessibilityLabel="Nuevo correo electrónico" value={email} onChangeText={(value) => { setEmail(value); setError(""); }} placeholder="nombre@correo.com" placeholderTextColor="#94a3b8" keyboardType="email-address" autoCapitalize="none" autoCorrect={false} editable={step === "email" && !busy} style={[styles.input, step === "code" && styles.inputReadonly]} />
+              <TextInput accessibilityLabel="Nuevo correo electrónico" value={email} onChangeText={(value) => { setEmail(value); setError(""); }} placeholder="nombre@correo.com" placeholderTextColor={COLORS.textSoft} keyboardType="email-address" autoCapitalize="none" autoCorrect={false} editable={step === "email" && !busy} style={[styles.input, step === "code" && styles.inputReadonly]} />
               {step === "code" ? <>
                 <Text style={styles.label}>Código de confirmación</Text>
-                <TextInput accessibilityLabel="Código de confirmación" value={code} onChangeText={(value) => { setCode(value.replace(/\D/g, "").slice(0, 8)); setError(""); }} placeholder="8 dígitos" placeholderTextColor="#94a3b8" keyboardType="number-pad" maxLength={8} style={styles.input} />
+                <TextInput accessibilityLabel="Código de confirmación" value={code} onChangeText={(value) => { setCode(value.replace(/\D/g, "").slice(0, 8)); setError(""); }} placeholder="8 dígitos" placeholderTextColor={COLORS.textSoft} keyboardType="number-pad" maxLength={8} style={styles.input} />
               </> : null}
             </> : null}
             {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}

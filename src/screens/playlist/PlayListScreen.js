@@ -1,3 +1,4 @@
+import { COLORS } from "@/src/constants/colors";
 import React, {
   useCallback,
   useEffect,
@@ -2040,7 +2041,7 @@ export default function PlayListScreen({ guestMode = false }) {
                   ? "Buscar música clásica…"
                   : "Buscar playlists…"
           }
-          placeholderTextColor="#94a3b8"
+          placeholderTextColor={COLORS.textSoft}
           accessibilityLabel={
             isNews
               ? "Buscar noticias"
@@ -2534,6 +2535,7 @@ export default function PlayListScreen({ guestMode = false }) {
               extensión .json.
             </Text>
             <TextInput
+              placeholderTextColor={COLORS.textSoft}
               value={exportFileName}
               onChangeText={setExportFileName}
               placeholder={defaultExportName}
@@ -2723,6 +2725,7 @@ export default function PlayListScreen({ guestMode = false }) {
                     <View key={key} style={{ gap: 3 }}>
                       <Text style={{ fontWeight: "600" }}>{label}</Text>
                       <TextInput
+                        placeholderTextColor={COLORS.textSoft}
                         value={worksDraft[key] || ""}
                         onChangeText={(value) =>
                           setWorksDraft((draft) => ({ ...draft, [key]: value }))
@@ -2989,6 +2992,7 @@ export default function PlayListScreen({ guestMode = false }) {
                           Nombre de la obra o colección
                         </Text>
                         <TextInput
+                          placeholderTextColor={COLORS.textSoft}
                           value={title}
                           onChangeText={setTitle}
                           maxLength={120}
@@ -3007,6 +3011,7 @@ export default function PlayListScreen({ guestMode = false }) {
                             <View key={field} style={styles.classicalField}>
                               <Text style={styles.label}>{label}</Text>
                               <TextInput
+                                placeholderTextColor={COLORS.textSoft}
                                 value={classicalDetails[field]}
                                 onChangeText={(value) =>
                                   setClassicalDetails((current) => ({
@@ -3028,6 +3033,7 @@ export default function PlayListScreen({ guestMode = false }) {
                   <View style={styles.newsEditorFields}>
                     <Text style={styles.label}>Título descriptivo</Text>
                     <TextInput
+                      placeholderTextColor={COLORS.textSoft}
                       value={title}
                       onChangeText={setTitle}
                       maxLength={120}
@@ -3036,6 +3042,7 @@ export default function PlayListScreen({ guestMode = false }) {
                     />
                     <Text style={styles.label}>Enlace de YouTube</Text>
                     <TextInput
+                      placeholderTextColor={COLORS.textSoft}
                       value={tracks[0]?.url || ""}
                       onChangeText={(value) => updateTrack(0, "url", value)}
                       autoCapitalize="none"
@@ -3054,6 +3061,7 @@ export default function PlayListScreen({ guestMode = false }) {
                           : "Nombre del concierto o playlist"}
                     </Text>
                     <TextInput
+                      placeholderTextColor={COLORS.textSoft}
                       value={title}
                       onChangeText={setTitle}
                       maxLength={120}
@@ -3198,6 +3206,7 @@ export default function PlayListScreen({ guestMode = false }) {
                           </Pressable>
                         </View>
                         <TextInput
+                          placeholderTextColor={COLORS.textSoft}
                           value={track.title}
                           onChangeText={(value) =>
                             updateTrack(index, "title", value)
@@ -3219,6 +3228,7 @@ export default function PlayListScreen({ guestMode = false }) {
                           style={styles.trackInput}
                         />
                         <TextInput
+                          placeholderTextColor={COLORS.textSoft}
                           value={track.url}
                           onChangeText={(value) =>
                             updateTrack(index, "url", value)
@@ -3276,6 +3286,7 @@ export default function PlayListScreen({ guestMode = false }) {
                             )}
                             {!track.artworkUrl?.startsWith("data:image/") && (
                               <TextInput
+                                placeholderTextColor={COLORS.textSoft}
                                 value={track.artworkUrl || ""}
                                 onChangeText={(value) =>
                                   updateTrack(index, "artworkUrl", value)
@@ -3485,6 +3496,7 @@ export default function PlayListScreen({ guestMode = false }) {
               </Pressable>
             </View>
             <TextInput
+              placeholderTextColor={COLORS.textSoft}
               value={lyricsFileName}
               onChangeText={setLyricsFileName}
               placeholder="lyrics.lrc"
@@ -3493,6 +3505,7 @@ export default function PlayListScreen({ guestMode = false }) {
               autoCorrect={false}
             />
             <TextInput
+              placeholderTextColor={COLORS.textSoft}
               value={lyricsDraft}
               onChangeText={setLyricsDraft}
               multiline

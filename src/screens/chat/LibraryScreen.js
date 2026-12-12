@@ -1,3 +1,4 @@
+import { COLORS } from "@/src/constants/colors";
 import React, {
   useCallback,
   useEffect,
@@ -1791,6 +1792,7 @@ export default function LibraryScreen({ navigation }) {
           <View style={styles.toolsPanel}>
             <View style={styles.addRow}>
               <TextInput
+                placeholderTextColor={COLORS.textSoft}
                 value={urlInput}
                 onChangeText={setUrlInput}
                 placeholder={
@@ -1824,6 +1826,7 @@ export default function LibraryScreen({ navigation }) {
             <View style={styles.searchRow}>
               <Ionicons name="search-outline" size={19} color="#64748b" />
               <TextInput
+                placeholderTextColor={COLORS.textSoft}
                 value={search}
                 onChangeText={setSearch}
                 placeholder="Buscar por URL, dominio o autor…"
@@ -2152,6 +2155,7 @@ export default function LibraryScreen({ navigation }) {
             </View>
             <View style={styles.folderEditorRow}>
               <TextInput
+                placeholderTextColor={COLORS.textSoft}
                 value={folderName}
                 onChangeText={setFolderName}
                 placeholder="Nombre de la categoría"
@@ -2193,6 +2197,7 @@ export default function LibraryScreen({ navigation }) {
             </View>
             <View style={styles.folderEditorRow}>
               <TextInput
+                placeholderTextColor={COLORS.textSoft}
                 value={editingFolderName}
                 onChangeText={setEditingFolderName}
                 placeholder="Nombre de la subcategoría"
@@ -2753,6 +2758,7 @@ export default function LibraryScreen({ navigation }) {
               <View style={styles.integritySearchRow}>
                 <Ionicons name="search-outline" size={16} color="#64748b" />
                 <TextInput
+                  placeholderTextColor={COLORS.textSoft}
                   value={integritySearch}
                   onChangeText={setIntegritySearch}
                   placeholder="Buscar categoría o dominio..."
@@ -2821,6 +2827,7 @@ export default function LibraryScreen({ navigation }) {
 
                 <Text style={styles.fieldLabel}>Nombre del archivo JSON</Text>
                 <TextInput
+                  placeholderTextColor={COLORS.textSoft}
                   value={exportFilename}
                   onChangeText={setExportFilename}
                   placeholder="shopp-biblioteca.json"
@@ -3222,6 +3229,7 @@ export default function LibraryScreen({ navigation }) {
               </Text>
               <Text style={styles.fieldLabel}>Nombre</Text>
               <TextInput
+                placeholderTextColor={COLORS.textSoft}
                 value={sourceNameInput}
                 onChangeText={setSourceNameInput}
                 placeholder={
@@ -3234,6 +3242,7 @@ export default function LibraryScreen({ navigation }) {
               />
               <Text style={styles.fieldLabel}>Dirección de portada</Text>
               <TextInput
+                placeholderTextColor={COLORS.textSoft}
                 value={sourceUrlInput}
                 onChangeText={setSourceUrlInput}
                 placeholder={
@@ -3286,6 +3295,7 @@ export default function LibraryScreen({ navigation }) {
               <Text style={styles.modalTitle}>Comentario y hashtags</Text>
               <Text style={styles.fieldLabel}>Comentario</Text>
               <TextInput
+                placeholderTextColor={COLORS.textSoft}
                 value={notesInput}
                 onChangeText={setNotesInput}
                 placeholder="Añade una nota sobre este enlace…"
@@ -3295,6 +3305,7 @@ export default function LibraryScreen({ navigation }) {
               />
               <Text style={styles.fieldLabel}>Hashtags</Text>
               <TextInput
+                placeholderTextColor={COLORS.textSoft}
                 value={hashtagsInput}
                 onChangeText={setHashtagsInput}
                 placeholder="#javascript #tutorial #consulta"

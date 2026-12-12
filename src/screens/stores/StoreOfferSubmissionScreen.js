@@ -15,7 +15,6 @@ function Field({
   value,
   onChangeText,
   multiline = false,
-  placeholderTextColor = COLORS.textSoft,
   ...props
 }) {
   return (
@@ -25,10 +24,10 @@ function Field({
         value={value}
         onChangeText={onChangeText}
         placeholder={label}
-        placeholderTextColor={placeholderTextColor}
         multiline={multiline}
         style={[styles.input, multiline && styles.multiline]}
         {...props}
+        placeholderTextColor={COLORS.textSoft}
       />
     </View>
   );
