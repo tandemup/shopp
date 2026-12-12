@@ -305,13 +305,21 @@ function Message({
     youtubeMedia?.playlistId?.startsWith("OLAK5uy_") === true;
   const isYouTubePlaylist = Boolean(youtubeMedia?.playlistId);
   const customPlaylist = item.customYouTubePlaylist;
+  const sharedPlaylist = item.sharedPlaylist;
+  const sharedTrackCount = sharedPlaylist?.trackCount;
+  const messageIsOnlyYouTubeLink = youtubeMedia && /^\S+$/.test(content.text.trim()) &&
+    parseYouTubeUrl(content.text.trim()).isValid;
+  const showMessageText = content.text && !customPlaylist && !messageIsOnlyYouTubeLink &&
+    (!sharedPlaylist || content.text !== `Playlist compartida: ${sharedPlaylist.title}`);
   return (
     <View style={[styles.messageRow, mine && styles.messageRowMine]}>
       <View
         style={[
           styles.bubble,
           mine && styles.bubbleMine,
-          (youtubeMedia || customPlaylist) && styles.bubbleYouTube,
+          sharedPlaylist && styles.sharedPlaylistBubble,
+          customPlaylist && styles.bubbleYouTube,
+          youtubeMedia && styles.youtubePost,
           deletedForUsers && styles.bubbleDeletedAdmin,
         ]}
       >
@@ -434,7 +442,7 @@ function Message({
             ))}
           </View>
         ) : null}
-        {content.text && !customPlaylist ? (
+        {showMessageText ? (
           <Text
             style={[
               styles.messageText,
@@ -444,38 +452,28 @@ function Message({
             {content.text}
           </Text>
         ) : null}
-        {item.sharedPlaylist ? (
-          <View
-            style={{
-              padding: 10,
-              borderWidth: 1,
-              borderColor: "#93c5fd",
-              borderRadius: 8,
-              marginTop: 7,
-            }}
-          >
-            <Text style={{ fontWeight: "700" }}>
-              {item.sharedPlaylist.title}
-            </Text>
-            <Text>
-              {item.sharedPlaylist.collectionType === "classical"
-                ? "Música clásica"
-                : "Música"}{" "}
-              · {item.sharedPlaylist.trackCount} pistas
-            </Text>
+        {sharedPlaylist ? (
+          <View style={styles.sharedPlaylistCard}>
+            <View style={styles.sharedPlaylistSummary}>
+              <View style={styles.sharedPlaylistIcon}>
+                <Ionicons name="musical-notes-outline" size={22} color="#1d4ed8" />
+              </View>
+              <View style={styles.sharedPlaylistCopy}>
+                <Text style={styles.sharedPlaylistTitle}>{sharedPlaylist.title}</Text>
+                <Text style={styles.sharedPlaylistDetails}>
+                  {sharedPlaylist.collectionType === "classical" ? "Música clásica" : "Música"}
+                  {` · ${sharedTrackCount} ${sharedTrackCount === 1 ? "pista" : "pistas"}`}
+                </Text>
+              </View>
+            </View>
             <Pressable
               accessibilityRole="button"
+              accessibilityLabel={`Guardar playlist: ${sharedPlaylist.title}`}
               onPress={() => onImportSharedPlaylist?.(item)}
-              style={{
-                padding: 10,
-                backgroundColor: "#dbeafe",
-                marginTop: 6,
-                borderRadius: 6,
-              }}
+              style={({ pressed }) => [styles.sharedPlaylistImport, pressed && styles.sharedPlaylistPressed]}
             >
-              <Text style={{ color: "#1d4ed8", fontWeight: "700" }}>
-                Importar a IndexedDB
-              </Text>
+              <Ionicons name="download-outline" size={18} color="#1d4ed8" />
+              <Text style={styles.sharedPlaylistActionText}>Guardar en este dispositivo</Text>
             </Pressable>
           </View>
         ) : null}
@@ -492,26 +490,6 @@ function Message({
             onEdit={() => onEditCustomPlaylist?.(item)}
           />
         ) : null}
-        {youtubeLinks.map(({ playableUrl, playlistId }, index) => {
-          const label = language === "en"
-            ? playlistId ? "Open playlist on YouTube" : "Open video on YouTube"
-            : playlistId ? "Abrir playlist en YouTube" : "Abrir vídeo en YouTube";
-          return (
-            <Pressable
-              key={playableUrl}
-              accessibilityRole="link"
-              onPress={() => Linking.openURL(playableUrl).catch(() =>
-                safeAlert("YouTube", language === "en"
-                  ? "Could not open the YouTube link."
-                  : "No se pudo abrir el enlace de YouTube."),
-              )}
-            >
-              <Text style={styles.youtubeMessageLink}>
-                {label}{youtubeLinks.length > 1 ? ` (${index + 1})` : ""}
-              </Text>
-            </Pressable>
-          );
-        })}
         {youtubeMedia ? (
           <YouTubePlaylistPlayer
             playlistId={youtubeMedia.playlistId}
@@ -542,6 +520,32 @@ function Message({
                   : "Editar playlist"
             }
           />
+        ) : null}
+        {youtubeLinks.length ? (
+          <View style={styles.youtubeLinkActions}>
+            {youtubeLinks.map(({ playableUrl, playlistId }, index) => {
+              const label = language === "en"
+                ? playlistId ? "Open playlist on YouTube" : "Open video on YouTube"
+                : playlistId ? "Abrir playlist en YouTube" : "Abrir vídeo en YouTube";
+              return (
+                <Pressable
+                  key={playableUrl}
+                  accessibilityRole="link"
+                  style={({ pressed }) => [styles.youtubeLinkAction, pressed && styles.sharedPlaylistPressed]}
+                  onPress={() => Linking.openURL(playableUrl).catch(() =>
+                    safeAlert("YouTube", language === "en"
+                      ? "Could not open the YouTube link."
+                      : "No se pudo abrir el enlace de YouTube."),
+                  )}
+                >
+                  <Ionicons name="open-outline" size={16} color="#1d4ed8" />
+                  <Text style={styles.youtubeMessageLink}>
+                    {label}{youtubeLinks.length > 1 ? ` (${index + 1})` : ""}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
         ) : null}
       </View>
     </View>
@@ -2137,7 +2141,7 @@ export default function ChatScreen({ onBack, initialAlias, playlistOwnerId } = {
               </View>
             )}
             <View style={styles.titleBlock}>
-              <Text style={styles.title}>Chat de compras</Text>
+              <Text style={styles.title}>{room === "compras" ? "Chat de compras" : room === "musica" ? "Chat de música" : room === "youtube" ? "Chat de YouTube" : "Chat"}</Text>
               <View style={styles.profileBadges}>
                 <Pressable
                   onPress={() => openProfileEditor("alias")}
@@ -2440,20 +2444,15 @@ export default function ChatScreen({ onBack, initialAlias, playlistOwnerId } = {
         </Modal>
 
         {room === "musica" ? (
-          <View style={{ padding: 8 }}>
+          <View style={styles.mediaRoomActions}>
             <Pressable
               onPress={openSharePicker}
               accessibilityRole="button"
-              style={{
-                padding: 11,
-                backgroundColor: "#dbeafe",
-                alignSelf: "flex-start",
-                borderRadius: 7,
-              }}
+              accessibilityState={{ expanded: sharePickerOpen }}
+              style={({ pressed }) => [styles.musicRoomShare, pressed && styles.sharedPlaylistPressed]}
             >
-              <Text style={{ color: "#1d4ed8", fontWeight: "700" }}>
-                Compartir playlist local
-              </Text>
+              <Ionicons name="share-social-outline" size={18} color="#1d4ed8" />
+              <Text style={styles.sharedPlaylistActionText}>Compartir playlist local</Text>
             </Pressable>
           </View>
         ) : null}
@@ -2499,7 +2498,7 @@ export default function ChatScreen({ onBack, initialAlias, playlistOwnerId } = {
           </View>
         </Modal>
         {room === "youtube" ? (
-          <View style={styles.youtubeToolsBar}>
+          <View style={styles.mediaRoomActions}>
             <Pressable
               onPress={() => {
                 setEditingPlaylistMessageId(null);
@@ -2517,9 +2516,6 @@ export default function ChatScreen({ onBack, initialAlias, playlistOwnerId } = {
                 Nueva playlist
               </Text>
             </Pressable>
-            <Text style={styles.youtubeToolsHint} numberOfLines={1}>
-              Combina canciones individuales y álbumes
-            </Text>
           </View>
         ) : null}
 
@@ -2616,6 +2612,7 @@ export default function ChatScreen({ onBack, initialAlias, playlistOwnerId } = {
             style={styles.list}
             contentContainerStyle={[
               styles.listContent,
+              (room === "musica" || room === "youtube") && styles.mediaRoomMessages,
               visibleMessages.length === 0 && styles.listEmpty,
             ]}
             keyboardShouldPersistTaps="handled"
@@ -3643,12 +3640,13 @@ const styles = StyleSheet.create({
     backgroundColor: "#dbeafe",
   },
   bubbleMine: { backgroundColor: "#fff", borderColor: "#e5e7eb" },
-  youtubeMessageLink: {
-    color: "#1d4ed8",
-    fontWeight: "600",
-    textDecorationLine: "underline",
-    paddingVertical: 6,
+  youtubePost: { borderRadius: 10, padding: 8, backgroundColor: "#fff", borderColor: "#c9daec", gap: 5 },
+  youtubeLinkActions: { flexDirection: "row", flexWrap: "wrap", gap: 5 },
+  youtubeLinkAction: {
+    minHeight: 36, maxWidth: "100%", flexDirection: "row", alignItems: "center",
+    gap: 6, paddingHorizontal: 9, backgroundColor: "#edf4ff", borderRadius: 6,
   },
+  youtubeMessageLink: { color: "#1d4ed8", fontSize: 13, fontWeight: "700", flexShrink: 1 },
   bubbleYouTube: {
     paddingHorizontal: 0,
     paddingVertical: 0,
@@ -3721,6 +3719,34 @@ const styles = StyleSheet.create({
   },
   messageImage: { width: 108, height: 108, backgroundColor: "#e5e7eb" },
   messageImageFill: { width: "100%", height: "100%" },
+  mediaRoomMessages: { width: "100%", maxWidth: 1120, alignSelf: "center" },
+  mediaRoomActions: {
+    paddingHorizontal: 12, paddingVertical: 8, backgroundColor: "#eaf3f8",
+    borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: "#c5d8e6",
+  },
+  musicRoomShare: {
+    minHeight: 40, alignSelf: "flex-start", flexDirection: "row", alignItems: "center",
+    gap: 8, paddingHorizontal: 12, borderWidth: 1, borderColor: "#bfd5ed", borderRadius: 8, backgroundColor: "#fff",
+  },
+  sharedPlaylistBubble: { width: 460, borderRadius: 10 },
+  sharedPlaylistCard: {
+    marginTop: 4, padding: 12, gap: 10, borderWidth: 1,
+    borderColor: "#c9daec", backgroundColor: "#f8fbff", borderRadius: 8,
+  },
+  sharedPlaylistSummary: { flexDirection: "row", alignItems: "center", gap: 10 },
+  sharedPlaylistIcon: {
+    width: 40, height: 40, borderRadius: 8, backgroundColor: "#e0edff",
+    alignItems: "center", justifyContent: "center",
+  },
+  sharedPlaylistCopy: { flex: 1, minWidth: 0 },
+  sharedPlaylistTitle: { color: "#0f172a", fontSize: 15, fontWeight: "700" },
+  sharedPlaylistDetails: { color: "#475569", fontSize: 13, marginTop: 3 },
+  sharedPlaylistImport: {
+    minHeight: 40, flexDirection: "row", alignItems: "center", justifyContent: "center",
+    paddingHorizontal: 8, gap: 8, borderRadius: 6, backgroundColor: "#e0edff",
+  },
+  sharedPlaylistPressed: { opacity: 0.72 },
+  sharedPlaylistActionText: { color: "#1d4ed8", fontWeight: "700", flexShrink: 1 },
   sharePickerBackdrop: {
     flex: 1, justifyContent: "center", alignItems: "center", padding: 16, backgroundColor: "#0f172a88",
   },
@@ -3734,27 +3760,11 @@ const styles = StyleSheet.create({
   sharePickerDetails: { color: "#475569", marginTop: 3 },
   sharePickerClose: { alignSelf: "flex-end", padding: 10 },
   sharePickerCloseText: { color: "#1d4ed8", fontWeight: "700" },
-  youtubeToolsBar: {
-    minHeight: 42,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: "#d1d5db",
-    backgroundColor: "#fff",
-  },
   createPlaylistButton: {
-    minHeight: 30,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    paddingHorizontal: 11,
-    backgroundColor: "#dc2626",
+    minHeight: 40, alignSelf: "flex-start", flexDirection: "row", alignItems: "center",
+    gap: 8, paddingHorizontal: 12, borderRadius: 8, backgroundColor: "#b91c1c",
   },
-  createPlaylistButtonText: { fontSize: 11, fontWeight: "800", color: "#fff" },
-  youtubeToolsHint: { flex: 1, minWidth: 0, fontSize: 10, color: "#64748b" },
+  createPlaylistButtonText: { fontWeight: "700", color: "#fff" },
   playlistCreatorBackdrop: {
     flex: 1,
     alignItems: "center",
