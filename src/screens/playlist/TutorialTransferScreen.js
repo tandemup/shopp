@@ -1,3 +1,4 @@
+import { COLORS } from "@/src/constants/colors";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -153,6 +154,7 @@ function TutorialPane({
         seleccionados
       </Text>
       <TextInput
+        placeholderTextColor={COLORS.textSoft}
         value={query}
         onChangeText={setQuery}
         placeholder="Buscar elementos…"

@@ -476,9 +476,12 @@ export const createCustomYouTubePlaylist = mutation({
       };
     });
     const now = Date.now();
-    const previous = await ctx.db.query("chatPlaylistShares").withIndex("by_sender",q=>q.eq("senderId",userId)).take(30);
-    if (previous.filter(s => s.expiresAt > now).length >= 5)
-      throw new Error("Máximo cinco playlists compartidas activas. Espera a que caduquen.");
+    const active = await ctx.db.query("chatPlaylistShares")
+      .withIndex("by_sender", q => q.eq("senderId", userId))
+      .filter(q => q.gt(q.field("expiresAt"), now))
+      .take(MAX_ACTIVE_PLAYLIST_SHARES);
+    if (active.length >= MAX_ACTIVE_PLAYLIST_SHARES)
+      throw new Error(`Máximo ${MAX_ACTIVE_PLAYLIST_SHARES} playlists compartidas activas. Espera a que caduquen.`);
     const messageId = await ctx.db.insert("chatMessages", {
       userId: viewer.ownerId,
       room: "youtube",
@@ -991,6 +994,7 @@ export const deleteExpiredMessages = internalMutation({
 });
 
 // Adjuntos temporales: solo usuarios autenticados; no exponer el JSON en listMessages.
+const MAX_ACTIVE_PLAYLIST_SHARES = 20;
 const MAX_SHARED_PLAYLIST_BYTES = 180 * 1024;
 export const shareLocalPlaylist = mutation({
   args: { title: v.string(), username: v.string(), collectionType: v.union(v.literal("playlist"),v.literal("classical")), payload: v.string() },
@@ -1012,9 +1016,12 @@ export const shareLocalPlaylist = mutation({
             new TextEncoder().encode(t.lyricsBackup.text).length > 512 * 1024))))
       throw new Error("Playlist no válida o con contenido fuera de los límites.");
     const now = Date.now();
-    const previous = await ctx.db.query("chatPlaylistShares").withIndex("by_sender",q=>q.eq("senderId",userId)).take(30);
-    if (previous.filter(s => s.expiresAt > now).length >= 5)
-      throw new Error("Máximo cinco playlists compartidas activas. Espera a que caduquen.");
+    const active = await ctx.db.query("chatPlaylistShares")
+      .withIndex("by_sender", q => q.eq("senderId", userId))
+      .filter(q => q.gt(q.field("expiresAt"), now))
+      .take(MAX_ACTIVE_PLAYLIST_SHARES);
+    if (active.length >= MAX_ACTIVE_PLAYLIST_SHARES)
+      throw new Error(`Máximo ${MAX_ACTIVE_PLAYLIST_SHARES} playlists compartidas activas. Espera a que caduquen.`);
     const messageId = await ctx.db.insert("chatMessages", {
       userId: String(userId), room: "musica", username: cleanUsername(args.username),
       text: `Playlist compartida: ${args.title.trim().slice(0, 140)}`,

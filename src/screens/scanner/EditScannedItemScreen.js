@@ -437,7 +437,6 @@ function FormField({
   value,
   onChangeText,
   placeholder,
-  placeholderTextColor = COLORS.textSoft,
   autoCapitalize = "sentences",
   autoCorrect = true,
   keyboardType = "default",
@@ -451,7 +450,7 @@ function FormField({
         value={value}
         onChangeText={onChangeText}
         placeholder={placeholder}
-        placeholderTextColor={placeholderTextColor}
+        placeholderTextColor={COLORS.textSoft}
         style={[styles.input, multiline && styles.multilineInput]}
         autoCapitalize={autoCapitalize}
         autoCorrect={autoCorrect}
@@ -2151,6 +2150,7 @@ export default function EditScannedItemScreen({ route, navigation }) {
                       aplícala para rellenar los campos.
                     </Text>
                     <TextInput
+                      placeholderTextColor={COLORS.textSoft}
                       value={supermarketJson}
                       onChangeText={setSupermarketJson}
                       placeholder={'{"barcode":"...","name":"..."}'}
@@ -2205,6 +2205,7 @@ export default function EditScannedItemScreen({ route, navigation }) {
                       aplícala para rellenar los campos.
                     </Text>
                     <TextInput
+                      placeholderTextColor={COLORS.textSoft}
                       value={musicJson}
                       onChangeText={setMusicJson}
                       placeholder={'{"barcode":"...","title":"..."}'}
@@ -2255,6 +2256,7 @@ export default function EditScannedItemScreen({ route, navigation }) {
                       aplícala para rellenar los campos.
                     </Text>
                     <TextInput
+                      placeholderTextColor={COLORS.textSoft}
                       value={bookJson}
                       onChangeText={setBookJson}
                       placeholder={'{"barcode":"...","title":"..."}'}

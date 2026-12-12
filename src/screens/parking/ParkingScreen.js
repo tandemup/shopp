@@ -1,3 +1,4 @@
+import { COLORS } from "@/src/constants/colors";
 import React, {
   useCallback,
   useEffect,
@@ -2375,6 +2376,7 @@ export default function ParkingScreen({ navigation }) {
           </View>
 
           <TextInput
+            placeholderTextColor={COLORS.textSoft}
             value={note}
             onChangeText={setNote}
             placeholder="Ejemplo: estoy en doble fila, salgo en 2 minutos..."

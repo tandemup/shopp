@@ -8,7 +8,6 @@ export default function SearchBar({
   value,
   onChange,
   placeholder = "Buscar…",
-  placeholderTextColor = COLORS.textSoft,
   style,
 }) {
   return (
@@ -17,7 +16,7 @@ export default function SearchBar({
       <TextInput
         style={styles.input}
         placeholder={placeholder}
-        placeholderTextColor={placeholderTextColor}
+        placeholderTextColor={COLORS.textSoft}
         value={value}
         onChangeText={onChange}
         autoCorrect={false}

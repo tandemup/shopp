@@ -1,3 +1,4 @@
+import { COLORS } from "@/src/constants/colors";
 import React, { useState } from "react";
 import {
   ActivityIndicator,
@@ -278,6 +279,7 @@ export default function AdminUsersScreen() {
         <Text style={styles.summaryTitle}>Invitar betatester</Text>
         <Text style={styles.inviteHint}>Autoriza un correo durante 7 días. El tester completará su registro y verificación en Shopp.</Text>
         <TextInput
+          placeholderTextColor={COLORS.textSoft}
           style={styles.inviteInput} placeholder="tester@ejemplo.com"
           autoCapitalize="none" keyboardType="email-address" autoCorrect={false}
           value={invitationEmail} onChangeText={setInvitationEmail}

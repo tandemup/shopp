@@ -160,37 +160,37 @@ export default function CustomYouTubePlaylistCard({ playlist, userName, dateLabe
         </View>
       </Pressable>
       {menuOpen ? (
-        <View style={[styles.menu, referenceLayout && styles.referenceMenu]}>
+        <View style={styles.menu}>
           {canEdit ? (
-            <Pressable accessibilityRole="button" style={styles.menuItem} onPress={() => { setMenuOpen(false); onEdit?.(); }}>
-              <Ionicons name="create-outline" size={18} color="#334155" />
+            <Pressable accessibilityRole="button" style={({ pressed }) => [styles.menuItem, pressed && styles.menuItemPressed]} onPress={() => { setMenuOpen(false); onEdit?.(); }}>
+              <Ionicons name="create-outline" size={18} color="#1d4ed8" />
               <Text style={styles.menuText}>
                 {isNews ? "Editar" : isTutorial ? "Editar tutorial" : "Editar lista"}
               </Text>
             </Pressable>
           ) : null}
           {isClassical && onOpenCatalog ? (
-            <Pressable accessibilityRole="button" style={styles.menuItem} onPress={() => { setMenuOpen(false); onOpenCatalog(); }}>
-              <Ionicons name="library-outline" size={18} color="#334155" />
+            <Pressable accessibilityRole="button" style={({ pressed }) => [styles.menuItem, pressed && styles.menuItemPressed]} onPress={() => { setMenuOpen(false); onOpenCatalog(); }}>
+              <Ionicons name="library-outline" size={18} color="#1d4ed8" />
               <Text style={styles.menuText}>Gestionar catálogo ({worksCount})</Text>
             </Pressable>
           ) : null}
           {onExport ? (
-            <Pressable accessibilityRole="button" style={styles.menuItem} onPress={() => { setMenuOpen(false); onExport(); }}>
-              <Ionicons name="share-outline" size={18} color="#334155" />
+            <Pressable accessibilityRole="button" style={({ pressed }) => [styles.menuItem, pressed && styles.menuItemPressed]} onPress={() => { setMenuOpen(false); onExport(); }}>
+              <Ionicons name="share-outline" size={18} color="#1d4ed8" />
               <Text style={styles.menuText}>{exportLabel}</Text>
             </Pressable>
           ) : null}
           {onCreateCard ? (
-            <Pressable accessibilityRole="button" style={styles.menuItem} onPress={() => { setMenuOpen(false); onCreateCard(); }}>
-              <Ionicons name="print-outline" size={18} color="#334155" />
+            <Pressable accessibilityRole="button" style={({ pressed }) => [styles.menuItem, pressed && styles.menuItemPressed]} onPress={() => { setMenuOpen(false); onCreateCard(); }}>
+              <Ionicons name="print-outline" size={18} color="#1d4ed8" />
               <Text style={styles.menuText}>Crear tarjeta</Text>
             </Pressable>
           ) : null}
           {canDelete ? (
-            <Pressable accessibilityRole="button" disabled={deleting} style={styles.menuItem} onPress={() => { setMenuOpen(false); onDelete?.(); }}>
-              <Ionicons name="trash-outline" size={18} color="#dc2626" />
-              <Text style={styles.deleteText}>Borrar</Text>
+            <Pressable accessibilityRole="button" disabled={deleting} style={({ pressed }) => [styles.menuItem, styles.deleteItem, pressed && styles.deleteItemPressed, deleting && styles.menuItemDisabled]} onPress={() => { setMenuOpen(false); onDelete?.(); }}>
+              <Ionicons name="trash-outline" size={18} color="#b91c1c" />
+              <Text style={[styles.menuText, styles.deleteText]}>Borrar</Text>
             </Pressable>
           ) : null}
         </View>
@@ -281,11 +281,34 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  menu: { borderTopWidth: 1, borderTopColor: "#e2e8f0", paddingVertical: 4 },
-  referenceMenu: { paddingVertical: 3 },
-  menuItem: { minHeight: 44, flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16 },
-  menuText: { fontSize: 14, color: "#334155", fontWeight: "600" },
-  deleteText: { fontSize: 14, color: "#dc2626", fontWeight: "600" },
+  menu: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "flex-start",
+    gap: 8,
+    padding: 10,
+    borderTopWidth: 1,
+    borderTopColor: "#e2e8f0",
+  },
+  menuItem: {
+    minHeight: 32,
+    maxWidth: "100%",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 7,
+    paddingHorizontal: 12,
+    paddingVertical: 3,
+    borderWidth: 1,
+    borderColor: "#bfdbfe",
+    borderRadius: 0,
+    backgroundColor: "#eff6ff",
+  },
+  menuItemPressed: { backgroundColor: "#dbeafe", borderColor: "#93c5fd" },
+  deleteItem: { backgroundColor: "#fef2f2", borderColor: "#fca5a5" },
+  deleteItemPressed: { backgroundColor: "#fee2e2", borderColor: "#f87171" },
+  deleteText: { color: "#b91c1c" },
+  menuItemDisabled: { opacity: 0.55 },
+  menuText: { flexShrink: 1, fontSize: 13, color: "#1d4ed8", fontWeight: "700" },
   author: {
     marginTop: 0,
     flexShrink: 1,

@@ -1,3 +1,4 @@
+import { COLORS } from "@/src/constants/colors";
 import React, { useEffect, useMemo, useState } from "react";
 import {
   Platform,
@@ -732,6 +733,7 @@ export default function ParkingSettingsScreen({ navigation, route }) {
               <Text style={styles.fieldLabel}>Alias público</Text>
 
               <TextInput
+                placeholderTextColor={COLORS.textSoft}
                 value={draftParkingAlias}
                 onChangeText={setDraftParkingAlias}
                 placeholder="Ej. 4104-BZG"

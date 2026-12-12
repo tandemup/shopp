@@ -1,3 +1,4 @@
+import { COLORS } from "@/src/constants/colors";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -900,7 +901,7 @@ export default function P2PPlaylistExchangeScreen() {
 
       <View style={styles.card}>
         <Text style={styles.cardTitle}>1. Haz visible este dispositivo durante dos minutos</Text>
-        <TextInput value={alias} onChangeText={setAlias} editable={!myPresence && !busy} maxLength={30} placeholder="Alias público, por ejemplo Joshnash" placeholderTextColor="#94a3b8" style={styles.input} />
+        <TextInput value={alias} onChangeText={setAlias} editable={!myPresence && !busy} maxLength={30} placeholder="Alias público, por ejemplo Joshnash" placeholderTextColor={COLORS.textSoft} style={styles.input} />
         <Text style={styles.muted}>Suscríbete a los canales que te interesan. No se comparte ningún contenido automáticamente.</Text>
         <View style={styles.interestWrap}>{P2P_CHANNELS.map((channelName) => { const selected = channels.has(channelName); return <Pressable key={channelName} disabled={!!myPresence || busy} onPress={() => setChannels((current) => { const next = new Set(current); selected ? next.delete(channelName) : next.add(channelName); return next; })} style={[styles.interestChip, selected && styles.channelSelected]}><Text style={[styles.interestText, selected && styles.channelSelectedText]}>#{channelName}</Text></Pressable>; })}</View>
         <Pressable disabled={busy} onPress={togglePresence} style={[styles.primaryButton, myPresence && styles.stopButton]}><Ionicons name={myPresence ? "eye-off-outline" : "radio-outline"} size={18} color="#fff" /><Text style={styles.primaryButtonText}>{myPresence ? "Dejar de aparecer" : "Activar intercambio cerca"}</Text></Pressable>
@@ -989,7 +990,7 @@ export default function P2PPlaylistExchangeScreen() {
         <View style={styles.chatBox}>
           {chatMessages.length === 0 ? <Text style={styles.muted}>Hablad de intereses y decidid qué queréis compartir.</Text> : chatMessages.map((message) => message.kind === "profile" ? <View key={message.id} style={styles.remoteProfile}><Text style={styles.playlistName}>{message.profile?.displayName || activePairing.friendName}</Text>{message.profile?.channels?.length ? <Text style={styles.playlistMeta}>Canales: {message.profile.channels.map((name) => `#${name}`).join(" · ")}</Text> : null}</View> : <View key={message.id} style={[styles.chatBubble, message.incoming ? styles.chatIncoming : styles.chatOutgoing]}><Text style={styles.chatText}>{message.text}</Text></View>)}
         </View>
-        <View style={styles.chatComposer}><TextInput value={chatText} onChangeText={setChatText} onSubmitEditing={sendChatMessage} placeholder="Escribe un mensaje…" placeholderTextColor="#94a3b8" style={[styles.input, styles.chatInput]} /><Pressable onPress={sendChatMessage} disabled={!chatText.trim()} style={[styles.sendButton, !chatText.trim() && styles.disabledButton]}><Ionicons name="send" size={18} color="#fff" /></Pressable></View>
+        <View style={styles.chatComposer}><TextInput value={chatText} onChangeText={setChatText} onSubmitEditing={sendChatMessage} placeholder="Escribe un mensaje…" placeholderTextColor={COLORS.textSoft} style={[styles.input, styles.chatInput]} /><Pressable onPress={sendChatMessage} disabled={!chatText.trim()} style={[styles.sendButton, !chatText.trim() && styles.disabledButton]}><Ionicons name="send" size={18} color="#fff" /></Pressable></View>
       </View> : null}
 
       {receivedPlaylists.length > 0 ? <View style={styles.card}><Text style={styles.cardTitle}>Playlists recibidas por P2P</Text>{receivedPlaylists.map((playlist, index) => <View key={`${playlist.title || "playlist"}-${index}`} style={styles.receivedRow}><View style={styles.playlistInfo}><Text style={styles.playlistName} numberOfLines={1}>{playlist.title || "Playlist"}</Text><Text style={styles.playlistMeta}>{playlist.tracks?.length || 0} items</Text></View><Pressable onPress={() => downloadJson(playlist)} style={styles.downloadButton}><Ionicons name="download-outline" size={18} color="#1d4ed8" /><Text style={styles.downloadButtonText}>JSON</Text></Pressable></View>)}</View> : null}

@@ -1,3 +1,4 @@
+import { COLORS } from "@/src/constants/colors";
 import React, { useEffect, useState } from "react";
 import { Image, Linking, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
@@ -267,7 +268,7 @@ export function NodeStoresUtility({ accessToken, stores, storeError, storeLoadin
       {page === "request" && (
         <View style={styles.screen}>
           {Object.entries({ name: "Nombre", address: "Dirección", city: "Localidad", provincia: "Provincia", zipcode: "Código postal" }).map(([key, label]) =>
-            <TextInput key={key} accessibilityLabel={label} placeholder={label} style={styles.input} value={draft[key]} onChangeText={value => setDraft(current => ({ ...current, [key]: value }))} />
+            <TextInput placeholderTextColor={COLORS.textSoft} key={key} accessibilityLabel={label} placeholder={label} style={styles.input} value={draft[key]} onChangeText={value => setDraft(current => ({ ...current, [key]: value }))} />
           )}
           <UtilityCard icon="send-outline" title="Enviar propuesta" disabled={busy || !draft.name.trim() || !draft.address.trim()} onPress={() => run(async () => {
             await nodeStoresApi.submitRequest(accessToken, draft);
@@ -279,7 +280,7 @@ export function NodeStoresUtility({ accessToken, stores, storeError, storeLoadin
       )}
       {(["browse", "favorites", "nearby", "info"].includes(page) || (isAdmin && page === "catalog")) && (
         <View style={styles.screen}>
-          <TextInput accessibilityLabel="Buscar tiendas" placeholder="Nombre, dirección o localidad" style={styles.input} value={filter} onChangeText={setFilter} />
+          <TextInput placeholderTextColor={COLORS.textSoft} accessibilityLabel="Buscar tiendas" placeholder="Nombre, dirección o localidad" style={styles.input} value={filter} onChangeText={setFilter} />
           {storeLoading ? <Text>Cargando tiendas…</Text> : null}
           {storeError ? <UtilityCard icon="refresh-outline" title="Reintentar" subtitle={storeError} onPress={loadStores} /> : null}
           {!storeLoading && !busy && !storeError && !visibleStores.length ? <Text>No hay tiendas que mostrar.</Text> : null}
@@ -334,6 +335,7 @@ function ScannedProductForm({ result, onSave, busy, onRetry, onDelete, onCancel 
         <View key={field}>
           <Text style={styles.description}>{label}</Text>
           <TextInput
+            placeholderTextColor={COLORS.textSoft}
             accessibilityLabel={label}
             editable={!busy}
             style={[styles.input, field === "notes" && styles.productNotesInput]}
@@ -351,6 +353,7 @@ function ScannedProductForm({ result, onSave, busy, onRetry, onDelete, onCancel 
             <UtilityCard icon="refresh-outline" title="Reintentar consulta" disabled={busy} onPress={onRetry} />
           ) : null}
           <TextInput
+            placeholderTextColor={COLORS.textSoft}
             accessibilityLabel="Respuesta JSON de Google Modo IA"
             placeholder="Pega aquí el JSON de Google Modo IA"
             style={styles.input}
@@ -643,8 +646,8 @@ export function NodeScannerUtility({ accessToken, onCamera, onLookup, hint, isAd
                   </Pressable>
                 )}
               </View>
-              <TextInput accessibilityLabel="Información adicional" placeholder="Información adicional opcional" style={styles.input} value={notes} onChangeText={setNotes} />
-              <TextInput accessibilityLabel="Código de barras" placeholder="Código de barras" keyboardType="numeric" style={styles.input} value={barcode} onChangeText={setBarcode} />
+              <TextInput placeholderTextColor={COLORS.textSoft} accessibilityLabel="Información adicional" placeholder="Información adicional opcional" style={styles.input} value={notes} onChangeText={setNotes} />
+              <TextInput placeholderTextColor={COLORS.textSoft} accessibilityLabel="Código de barras" placeholder="Código de barras" keyboardType="numeric" style={styles.input} value={barcode} onChangeText={setBarcode} />
               <UtilityCard icon="arrow-forward" title="Continuar" disabled={busy || scanBusy || !barcode.trim()} onPress={() => run(() => onLookup({ data: barcode, productType: type, notes: notes.trim() }))} />
             </View>
           )}
@@ -667,7 +670,7 @@ export function NodeScannerUtility({ accessToken, onCamera, onLookup, hint, isAd
               <TextInput
                 accessibilityLabel="Buscar productos"
                 placeholder="Buscar productos…"
-                placeholderTextColor="#64748b"
+                placeholderTextColor={COLORS.textSoft}
                 autoCapitalize="none"
                 autoCorrect={false}
                 returnKeyType="search"

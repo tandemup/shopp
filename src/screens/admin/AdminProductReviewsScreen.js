@@ -1,3 +1,4 @@
+import { COLORS } from "@/src/constants/colors";
 import React, { useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
@@ -30,6 +31,7 @@ function Field({ label, value, onChangeText, multiline = false }) {
       <Text style={styles.label}>{label}</Text>
 
       <TextInput
+        placeholderTextColor={COLORS.textSoft}
         value={value}
         onChangeText={onChangeText}
         style={[styles.input, multiline && styles.multiline]}

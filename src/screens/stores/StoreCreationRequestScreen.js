@@ -27,7 +27,6 @@ function Field({
   value,
   onChangeText,
   placeholder,
-  placeholderTextColor = COLORS.textSoft,
   keyboardType,
 }) {
   return (
@@ -37,7 +36,7 @@ function Field({
         value={value}
         onChangeText={onChangeText}
         placeholder={placeholder || label}
-        placeholderTextColor={placeholderTextColor}
+        placeholderTextColor={COLORS.textSoft}
         keyboardType={keyboardType}
         style={styles.input}
       />

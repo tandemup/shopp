@@ -1,3 +1,4 @@
+import { COLORS } from "@/src/constants/colors";
 import React, { useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
@@ -315,6 +316,7 @@ export default function LoginScreen({ navigation, route }) {
                   />
 
                   <TextInput
+                    placeholderTextColor={COLORS.textSoft}
                     value={email}
                     onChangeText={handleEmailChange}
                     placeholder="tu@email.com"
@@ -348,6 +350,7 @@ export default function LoginScreen({ navigation, route }) {
                   />
 
                   <TextInput
+                    placeholderTextColor={COLORS.textSoft}
                     value={password}
                     onChangeText={handlePasswordChange}
                     placeholder="Tu contraseña"

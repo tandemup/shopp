@@ -1,3 +1,4 @@
+import { COLORS } from "@/src/constants/colors";
 import React, { useEffect, useState } from "react";
 import {
   ActivityIndicator,
@@ -53,7 +54,7 @@ function Field({ label, value, onChangeText, placeholder, secureTextEntry, keybo
         value={value}
         onChangeText={onChangeText}
         placeholder={placeholder}
-        placeholderTextColor="#94a3b8"
+        placeholderTextColor={COLORS.textSoft}
         secureTextEntry={secureTextEntry}
         keyboardType={keyboardType}
         autoCapitalize={autoCapitalize}

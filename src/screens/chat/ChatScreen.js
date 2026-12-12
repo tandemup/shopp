@@ -1,3 +1,4 @@
+import { COLORS } from "@/src/constants/colors";
 // src/screens/ChatScreen.js
 import React, {
   useCallback,
@@ -49,6 +50,28 @@ import * as playlistRepo from "@/src/storage/playlists/playlistRepository";
 import { makePlaylistBackupV2 } from "@/src/services/playlistBackupV2";
 import { validatePlaylistBackupV2 } from "@/src/services/playlistImportV2";
 import { importPlaylistsLocally } from "@/src/services/playlistLocalImport";
+
+function sharePreviewSources(playlist) {
+  const track = playlist.tracks?.[0];
+  const artwork = [track?.artworkUrl, playlist.artworkUrl, playlist.coverImage, playlist.imageUrl]
+    .find(uri => typeof uri === "string" && /^(https:\/\/[^\s]+$|data:image\/(jpeg|png|webp);base64,)/i.test(uri));
+  const id = track?.videoId || parseYouTubeUrl(track?.url || "").videoId;
+  const thumbnail = /^[\w-]{11}$/.test(id || "") ? `https://i.ytimg.com/vi/${id}/mqdefault.jpg` : null;
+  return [artwork, thumbnail].filter(Boolean);
+}
+
+function SharePreview({ playlist }) {
+  const [index, setIndex] = useState(0);
+  const uri = sharePreviewSources(playlist)[index];
+  return (
+    <View style={styles.sharePreview}>
+      {uri ? (
+        <Image key={uri} source={{ uri }} resizeMode="cover" accessible={false}
+          style={styles.sharePreviewImage} onError={() => setIndex(index + 1)} />
+      ) : <Ionicons name="musical-notes-outline" size={22} color="#475569" />}
+    </View>
+  );
+}
 
 function sharedPlaylistTrackLimit(nodeMode, collectionType) {
   if (!nodeMode) return 150;
@@ -627,6 +650,7 @@ function ComputerLinkLibrary({ clientId, language }) {
       <View style={styles.librarySearchRow}>
         <Ionicons name="search-outline" size={19} color="#64748b" />
         <TextInput
+          placeholderTextColor={COLORS.textSoft}
           value={search}
           onChangeText={setSearch}
           placeholder={language === "en" ? "Search links…" : "Buscar enlaces…"}
@@ -2397,6 +2421,7 @@ export default function ChatScreen({ onBack, initialAlias, playlistOwnerId } = {
                     : "Cambiar sala"}
               </Text>
               <TextInput
+                placeholderTextColor={COLORS.textSoft}
                 value={profileDraft}
                 onChangeText={(value) =>
                   setProfileDraft(
@@ -2475,11 +2500,14 @@ export default function ChatScreen({ onBack, initialAlias, playlistOwnerId } = {
                         accessibilityState={{ disabled }}
                         onPress={() => publishPlaylist(playlist)}
                         style={styles.sharePickerRow}>
-                        <Text style={styles.sharePickerName}>{playlist.title}</Text>
-                        <Text style={styles.sharePickerDetails}>
-                          {playlist.collectionType === "classical" ? "Clásica" : "Música"} · {trackCount} {trackCount === 1 ? "pista" : "pistas"}
-                        </Text>
-                        {reason ? <Text style={styles.sharePickerDetails}>{reason}</Text> : null}
+                        <SharePreview playlist={playlist} />
+                        <View style={styles.sharePickerCopy}>
+                          <Text style={styles.sharePickerName}>{playlist.title}</Text>
+                          <Text style={styles.sharePickerDetails}>
+                            {playlist.collectionType === "classical" ? "Clásica" : "Música"} · {trackCount} {trackCount === 1 ? "pista" : "pistas"}
+                          </Text>
+                          {reason ? <Text style={styles.sharePickerDetails}>{reason}</Text> : null}
+                        </View>
                       </Pressable>
                     );
                   })}
@@ -2753,7 +2781,7 @@ export default function ChatScreen({ onBack, initialAlias, playlistOwnerId } = {
                   ? "Pega un vídeo o playlist de YouTube…"
                   : "Escribe un mensaje…"
               }
-              placeholderTextColor="#94a3b8"
+              placeholderTextColor={COLORS.textSoft}
               style={styles.messageInput}
               editable={!sending}
               multiline
@@ -2853,6 +2881,7 @@ export default function ChatScreen({ onBack, initialAlias, playlistOwnerId } = {
                 Nombre del concierto o playlist
               </Text>
               <TextInput
+                placeholderTextColor={COLORS.textSoft}
                 value={playlistTitle}
                 onChangeText={setPlaylistTitle}
                 placeholder="Mozart · Concierto para piano · Daniel Barenboim"
@@ -2958,6 +2987,7 @@ export default function ChatScreen({ onBack, initialAlias, playlistOwnerId } = {
                       </Pressable>
                     </View>
                     <TextInput
+                      placeholderTextColor={COLORS.textSoft}
                       value={track.title}
                       onChangeText={(value) =>
                         updatePlaylistTrack(index, "title", value)
@@ -2971,6 +3001,7 @@ export default function ChatScreen({ onBack, initialAlias, playlistOwnerId } = {
                       maxLength={120}
                     />
                     <TextInput
+                      placeholderTextColor={COLORS.textSoft}
                       value={track.url}
                       onChangeText={(value) =>
                         updatePlaylistTrack(index, "url", value)
@@ -3126,6 +3157,7 @@ export default function ChatScreen({ onBack, initialAlias, playlistOwnerId } = {
                   : "Nombre de la playlist"}
               </Text>
               <TextInput
+                placeholderTextColor={COLORS.textSoft}
                 value={albumTitle}
                 onChangeText={(value) => setAlbumTitle(value.slice(0, 120))}
                 placeholder={
@@ -3751,14 +3783,17 @@ const styles = StyleSheet.create({
     flex: 1, justifyContent: "center", alignItems: "center", padding: 16, backgroundColor: "#0f172a88",
   },
   sharePickerPanel: {
-    width: "100%", maxWidth: 560, maxHeight: "85%", padding: 16, gap: 12, borderRadius: 12, backgroundColor: "#fff",
+    width: "100%", maxWidth: 560, maxHeight: "85%", padding: 16, gap: 12, borderRadius: 0, backgroundColor: "#fff",
   },
   sharePickerTitle: { fontSize: 19, fontWeight: "700", color: "#0f172a" },
   sharePickerList: { flexShrink: 1 },
-  sharePickerRow: { paddingVertical: 11, borderBottomWidth: 1, borderBottomColor: "#e2e8f0" },
+  sharePreview: { width: 56, height: 56, flexShrink: 0, overflow: "hidden", borderRadius: 0, backgroundColor: "#f1f5f9", alignItems: "center", justifyContent: "center" },
+  sharePreviewImage: { width: "100%", height: "100%", borderRadius: 0 },
+  sharePickerCopy: { flex: 1, minWidth: 0 },
+  sharePickerRow: { flexDirection: "row", alignItems: "center", gap: 10, borderRadius: 0, paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: "#e2e8f0" },
   sharePickerName: { color: "#0f172a", fontWeight: "700" },
   sharePickerDetails: { color: "#475569", marginTop: 3 },
-  sharePickerClose: { alignSelf: "flex-end", padding: 10 },
+  sharePickerClose: { borderRadius: 0, alignSelf: "flex-end", padding: 10 },
   sharePickerCloseText: { color: "#1d4ed8", fontWeight: "700" },
   createPlaylistButton: {
     minHeight: 40, alignSelf: "flex-start", flexDirection: "row", alignItems: "center",

@@ -35,7 +35,6 @@ export default function SearchCombinedBar({
   currentList,
   onAddFromHistory,
   onCreateNew,
-  placeholderTextColor = COLORS.textSoft,
 }) {
   const inputRef = useRef(null);
 
@@ -138,7 +137,7 @@ export default function SearchCombinedBar({
           ref={inputRef}
           style={styles.searchInput}
           placeholder="Buscar producto (actual o histórico)…"
-          placeholderTextColor={placeholderTextColor}
+          placeholderTextColor={COLORS.textSoft}
           value={query}
           onChangeText={setQuery}
           onSubmitEditing={() => {

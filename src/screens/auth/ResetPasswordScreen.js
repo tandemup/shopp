@@ -1,3 +1,4 @@
+import { COLORS } from "@/src/constants/colors";
 import React, { useMemo, useState } from "react";
 import {
   ActivityIndicator,
@@ -353,6 +354,7 @@ function EmailStep({
         <Text style={styles.label}>Correo electrónico</Text>
 
         <TextInput
+          placeholderTextColor={COLORS.textSoft}
           value={email}
           onChangeText={setEmail}
           placeholder="nombre@correo.com"
@@ -428,6 +430,7 @@ function CodeStep({
         <Text style={styles.label}>Código de seguridad</Text>
 
         <TextInput
+          placeholderTextColor={COLORS.textSoft}
           value={code}
           onChangeText={(value) =>
             setCode(value.replace(/[^0-9]/g, "").slice(0, 8))
@@ -449,6 +452,7 @@ function CodeStep({
 
         <View style={styles.passwordContainer}>
           <TextInput
+            placeholderTextColor={COLORS.textSoft}
             value={newPassword}
             onChangeText={setNewPassword}
             placeholder="Nueva contraseña"
@@ -477,6 +481,7 @@ function CodeStep({
         <Text style={styles.label}>Repetir contraseña</Text>
 
         <TextInput
+          placeholderTextColor={COLORS.textSoft}
           value={confirmPassword}
           onChangeText={setConfirmPassword}
           placeholder="Repite la contraseña"

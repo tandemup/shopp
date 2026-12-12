@@ -1,3 +1,4 @@
+import { COLORS } from "@/src/constants/colors";
 import React, { useEffect, useMemo, useState } from "react";
 import {
   Image,
@@ -2847,7 +2848,7 @@ export function MusicCardPrintEditor({
               updateGridStyle(side, "color", value.slice(0, 7))
             }
             placeholder=""
-            placeholderTextColor="#94a3b8"
+            placeholderTextColor={COLORS.textSoft}
             autoCapitalize="none"
             autoCorrect={false}
             maxLength={7}
@@ -3401,7 +3402,7 @@ export function MusicCardPrintEditor({
                     keyboardType="url"
                     autoCapitalize="none"
                     placeholder="https://mi-shopp.netlify.app"
-                    placeholderTextColor="#94a3b8"
+                    placeholderTextColor={COLORS.textSoft}
                   />
                   <Text style={styles.fieldHelp}>
                     Para entregar tarjetas, utiliza la URL HTTPS publicada, no
@@ -3498,7 +3499,7 @@ export function MusicCardPrintEditor({
                   onChangeText={setAuthor}
                   style={styles.input}
                   placeholder="Alan Parsons Project"
-                  placeholderTextColor="#94a3b8"
+                  placeholderTextColor={COLORS.textSoft}
                 />
               </View>
               <View style={styles.inputField}>
@@ -3508,7 +3509,7 @@ export function MusicCardPrintEditor({
                   onChangeText={setSingle}
                   style={styles.input}
                   placeholder="Eye in the Sky"
-                  placeholderTextColor="#94a3b8"
+                  placeholderTextColor={COLORS.textSoft}
                 />
               </View>
               <View style={styles.inputField}>
@@ -3518,7 +3519,7 @@ export function MusicCardPrintEditor({
                   onChangeText={setSubtitle}
                   style={styles.input}
                   placeholder={convexCard ? "Opcional" : "1 item"}
-                  placeholderTextColor="#94a3b8"
+                  placeholderTextColor={COLORS.textSoft}
                 />
               </View>
             </View>
@@ -3579,7 +3580,7 @@ export function MusicCardPrintEditor({
                   autoCapitalize="none"
                   keyboardType="email-address"
                   placeholder="info@ramshopp.com"
-                  placeholderTextColor="#94a3b8"
+                  placeholderTextColor={COLORS.textSoft}
                 />
               </View>
               <View style={styles.inputField}>
@@ -3591,7 +3592,7 @@ export function MusicCardPrintEditor({
                   autoCapitalize="none"
                   keyboardType="url"
                   placeholder="https://..."
-                  placeholderTextColor="#94a3b8"
+                  placeholderTextColor={COLORS.textSoft}
                 />
               </View>
             </View>
@@ -4256,7 +4257,7 @@ export function MusicCardPrintEditor({
                   value={templateName}
                   onChangeText={setTemplateName}
                   placeholder="Nombre de plantilla (p. ej. Beethoven - 10 obras)"
-                  placeholderTextColor="#64748b"
+                  placeholderTextColor={COLORS.textSoft}
                   style={styles.modalInput}
                   accessibilityLabel="Nombre de plantilla"
                 />
@@ -4642,6 +4643,7 @@ export function MusicCardPrintEditor({
                   <View>
                     <Text style={styles.fieldLabel}>Título</Text>
                     <TextInput
+                      placeholderTextColor={COLORS.textSoft}
                       style={styles.cardEditorInput}
                       value={selectedSettings.title}
                       onChangeText={(value) =>
@@ -4652,6 +4654,7 @@ export function MusicCardPrintEditor({
                   <View>
                     <Text style={styles.fieldLabel}>Subtítulo</Text>
                     <TextInput
+                      placeholderTextColor={COLORS.textSoft}
                       style={styles.cardEditorInput}
                       value={selectedSettings.subtitle}
                       placeholder="Artista, álbum o texto personalizado"
@@ -4685,6 +4688,7 @@ export function MusicCardPrintEditor({
                         <View key={field}>
                           <Text style={styles.fieldLabel}>{label}</Text>
                           <TextInput
+                            placeholderTextColor={COLORS.textSoft}
                             style={styles.cardEditorInput}
                             value={workMetadata[field]}
                             placeholder={placeholder}

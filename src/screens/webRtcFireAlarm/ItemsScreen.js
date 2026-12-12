@@ -1,3 +1,4 @@
+import { COLORS } from "@/src/constants/colors";
 import React, { useState } from "react";
 import { View, Pressable, FlatList } from "react-native";
 import { I18nText as Text, I18nTextInput as TextInput } from "@/src/i18n";
@@ -33,6 +34,7 @@ export default function ItemsScreen() {
   return (
     <View style={{ flex: 1, padding: 16 }}>
       <TextInput
+        placeholderTextColor={COLORS.textSoft}
         value={name}
         onChangeText={setName}
         placeholder="Nombre del producto"

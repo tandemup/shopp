@@ -1,3 +1,4 @@
+import { COLORS } from "@/src/constants/colors";
 import React, { useMemo, useState } from "react";
 import {
   ActivityIndicator,
@@ -489,6 +490,7 @@ export default function RegisterScreen({ navigation, route }) {
               />
 
               <TextInput
+                placeholderTextColor={COLORS.textSoft}
                 value={name}
                 onChangeText={(value) => {
                   setName(value);
@@ -517,6 +519,7 @@ export default function RegisterScreen({ navigation, route }) {
               />
 
               <TextInput
+                placeholderTextColor={COLORS.textSoft}
                 value={alias}
                 onChangeText={(value) => {
                   setAlias(value);
@@ -547,6 +550,7 @@ export default function RegisterScreen({ navigation, route }) {
             />
 
             <TextInput
+              placeholderTextColor={COLORS.textSoft}
               value={phone}
               onChangeText={(value) => {
                 setPhone(value);
@@ -580,6 +584,7 @@ export default function RegisterScreen({ navigation, route }) {
             />
 
             <TextInput
+              placeholderTextColor={COLORS.textSoft}
               value={email}
               onChangeText={(value) => {
                 setEmail(value);
@@ -617,6 +622,7 @@ export default function RegisterScreen({ navigation, route }) {
               />
 
               <TextInput
+                placeholderTextColor={COLORS.textSoft}
                 value={password}
                 onChangeText={(value) => {
                   setPassword(value);
@@ -672,6 +678,7 @@ export default function RegisterScreen({ navigation, route }) {
               />
 
               <TextInput
+                placeholderTextColor={COLORS.textSoft}
                 value={passwordConfirmation}
                 onChangeText={(value) => {
                   setPasswordConfirmation(value);
@@ -836,6 +843,7 @@ export default function RegisterScreen({ navigation, route }) {
         <Text style={styles.label}>Código de verificación</Text>
 
         <TextInput
+          placeholderTextColor={COLORS.textSoft}
           value={code}
           onChangeText={(value) => {
             const digitsOnly = value.replace(/\D/g, "");
