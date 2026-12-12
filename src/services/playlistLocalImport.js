@@ -4,7 +4,7 @@ import * as repository from "@/src/storage/playlists/playlistRepository";
 import { newLyricsStorageKey } from "@/src/storage/lyricsStorage";
 
 const length = value => new TextEncoder().encode(String(value || "")).length;
-export async function importPlaylistsLocally({ playlists, collection, replace = false }) {
+export async function importPlaylistsLocally({ playlists, collection, replace = false, ownerId }) {
   if (!["playlist", "classical"].includes(collection)) throw new Error("Colección local incorrecta");
   const lyricsByKey = [];
   const prepared = playlists.map(playlist => {
@@ -42,5 +42,5 @@ export async function importPlaylistsLocally({ playlists, collection, replace = 
       }),
     };
   });
-  return repository.importBatch(collection, prepared, lyricsByKey, { replace });
+  return repository.importBatch(collection, prepared, lyricsByKey, { replace, ownerId });
 }

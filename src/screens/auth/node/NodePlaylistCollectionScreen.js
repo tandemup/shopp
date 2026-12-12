@@ -263,6 +263,8 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
   const [local, setLocal] = useState([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [unassigned, setUnassigned] = useState([]);
+  const [recovering, setRecovering] = useState(false);
   const [pendingImport, setPendingImport] = useState(null);
   const [exportRequest, setExportRequest] = useState(null);
   const [exportName, setExportName] = useState('');
@@ -291,7 +293,7 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
   const catalog = local.find(item => String(item.id || item._id) === catalogId);
 
   const sortable = Platform.OS === 'web';
-  const orderKey = collectionOrderKey(collection);
+  const orderKey = `${collectionOrderKey(collection)}:${playlistOwnerId}`;
   const [savedCollectionOrder, setSavedCollectionOrder] = useState(() => sortable ? readCollectionOrder(orderKey) : []);
   const [draftCollectionOrder, setDraftCollectionOrder] = useState(null);
   const reordering = draftCollectionOrder !== null;
@@ -409,10 +411,11 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
     setError('');
     try {
       const items = await localRepo.list(collection);
-      setLocal(items);
+      setLocal(items.filter(item => playlistOwnerId && item.localOwnerId === playlistOwnerId));
+      setUnassigned(items.filter(item => !item.localOwnerId));
     } catch (cause) { setError(`No se pudieron leer las playlists locales: ${explain(cause)}`); }
     finally { setLoading(false); }
-  }, [collection]);
+  }, [collection, playlistOwnerId]);
 
   useEffect(() => { refresh(); }, [refresh]);
   useEffect(() => {
@@ -573,7 +576,7 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
     setBusy(true);
     setPendingImport(null);
     try {
-      const result = await importPlaylistsLocally({ playlists, collection, replace });
+      const result = await importPlaylistsLocally({ playlists, collection, replace, ownerId: playlistOwnerId });
       await refresh();
       const counts = `Añadidas: ${result.added} · Duplicadas omitidas: ${result.skipped} · Letras LRC restauradas: ${result.lyricsRestored}`;
       setMessage(replace ? `Reemplazo local completado. Listas anteriores retiradas: ${result.replaced}. ${counts}.` : `Importación combinada. ${counts}.`);
@@ -597,7 +600,8 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
     setBusy(true);
     setError(''); setMessage('');
     try {
-      const current = item ? [item] : await localRepo.list(collection);
+      const current = item ? [item] : (await localRepo.list(collection))
+        .filter(entry => playlistOwnerId && entry.localOwnerId === playlistOwnerId);
       if (!current.length) throw new Error('No hay playlists locales que exportar.');
       const backup = await makePlaylistBackupV2(
         current.map(withoutPlaylistArtwork),
@@ -665,6 +669,18 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
     };
     const next = workDraft.id ? works.map(work => work.id === saved.id ? saved : work) : [...works, saved];
     return updateCard(catalog, { works: next });
+  };
+
+  const recoverPlaylist = async item => {
+    if (busy || !playlistOwnerId) return;
+    setBusy(true);
+    try {
+      await localRepo.update(collectionId(item), { localOwnerId: playlistOwnerId }, { unassignedOnly: true });
+      await refresh();
+    } catch (cause) {
+      setRecovering(false);
+      setError(explain(cause));
+    } finally { setBusy(false); }
   };
 
   const renderItem = ({ item, index }) => {
@@ -924,6 +940,33 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
         Almacenamiento en este dispositivo · Disponible sin conexión
       </Text>
     </View>
+    {playlistOwnerId && unassigned.length > 0 ? (
+      <Pressable accessibilityRole="button" disabled={busy} onPress={() => setRecovering(true)}
+        style={[styles.secondary, { alignSelf: 'center', marginVertical: 6 }]}>
+        <Text style={styles.secondaryText}>Recuperar playlists sin cuenta ({unassigned.length})</Text>
+      </Pressable>
+    ) : null}
+    {recovering ? (
+      <Modal visible transparent animationType="fade" onRequestClose={() => !busy && setRecovering(false)}>
+        <View style={styles.modalBackdrop}>
+          <View style={[styles.modal, styles.importDialog]} accessibilityViewIsModal>
+            <Text accessibilityRole="header" style={styles.modalTitle}>Playlists guardadas sin cuenta</Text>
+            <Text style={styles.modalSubtitle}>Selecciona sólo las que quieras vincular a tu cuenta actual.</Text>
+            <ScrollView style={styles.cardPicker}>
+              {unassigned.map(item => (
+                <Pressable key={collectionId(item)} accessibilityRole="button" disabled={busy}
+                  onPress={() => recoverPlaylist(item)} style={[styles.secondary, styles.cardChoice]}>
+                  <Text style={styles.secondaryText}>{item.title}</Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+            <Pressable accessibilityRole="button" disabled={busy} onPress={() => setRecovering(false)} style={styles.secondary}>
+              <Text style={styles.secondaryText}>Cerrar</Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
+    ) : null}
     {message ? <Text style={styles.notice}>{message}</Text> : null}
     {error ? <Text style={styles.error}>{error}</Text> : null}
     <FlatList
@@ -1060,7 +1103,7 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
               <View style={styles.modalHeading}>
                 <Text style={styles.importReplaceTitle}>Reemplazar en este dispositivo</Text>
                 <Text style={styles.hint}>
-                  Sustituye las listas de esta utilidad en este dispositivo por las del archivo.
+                  Sustituye las listas de tu cuenta en esta sección por las del archivo.
                 </Text>
               </View>
             </Pressable>

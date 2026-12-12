@@ -19,13 +19,15 @@ function splitAuthorAndSingle(value) {
     : { author: "", single: text };
 }
 
-export default function CustomYouTubePlaylistCard({ playlist, userName, dateLabel, canDelete, canEdit, deleting, onDelete, onEdit, onExport, onCreateCard, shareable = false, onToggleShareable, shareDescription, isTutorial = false, isNews = false, isClassical = false, onOpenCatalog, worksCount = 0, squareArtwork = false, showItemCount = false, exportLabel = "Exportar JSON", referenceLayout = false, compactCollection = false, style }) {
+export default function CustomYouTubePlaylistCard({ playlist, userName, dateLabel, canDelete, canEdit, deleting, onDelete, onEdit, onExport, onCreateCard, shareable = false, onToggleShareable, showShareControl = false, shareDescription, isTutorial = false, isNews = false, isClassical = false, onOpenCatalog, worksCount = 0, squareArtwork = false, showItemCount = false, exportLabel = "Exportar JSON", referenceLayout = false, compactCollection = false, style }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const { width: viewportWidth } = useWindowDimensions();
   const compactCard = viewportWidth < 520;
   const coverWidth = viewportWidth < 375 ? 112 : 136;
   const playback = usePlayback();
   const displayName = String(playlist?.title || "").trim() || userName || "Mi playlist";
+  const showShareCheckbox = showShareControl || Boolean(onToggleShareable);
+  const shareDisabled = deleting || !onToggleShareable;
   const tracks = Array.isArray(playlist?.tracks) ? playlist.tracks : [];
   const activeTrack = tracks[0];
   const parsedTrack = splitAuthorAndSingle(activeTrack?.title || "");
@@ -124,20 +126,20 @@ export default function CustomYouTubePlaylistCard({ playlist, userName, dateLabe
               <Text style={styles.title} numberOfLines={compactCollection ? 2 : 1} ellipsizeMode="tail">{single}</Text>
             </>
           )}
-          {onToggleShareable ? (
+          {showShareCheckbox ? (
             <View style={[styles.shareRow, compactCollection && styles.collectionShareRow]}>
               <Text style={styles.itemCount}>{tracks.length} {isClassical ? (tracks.length === 1 ? "movimiento" : "movimientos") : (tracks.length === 1 ? "item" : "items")}</Text>
               <Pressable
                 accessibilityRole="checkbox"
                 accessibilityLabel={`Compartir ${displayName}`}
                 accessibilityHint={shareDescription}
-                accessibilityState={{ checked: shareable, disabled: deleting }}
-                disabled={deleting}
+                accessibilityState={{ checked: shareable, disabled: shareDisabled }}
+                disabled={shareDisabled}
                 onPress={(event) => {
                   event.stopPropagation();
-                  onToggleShareable(!shareable);
+                  onToggleShareable?.(!shareable);
                 }}
-                style={[styles.shareControl, compactCollection && styles.collectionShareControl]}
+                style={[styles.shareControl, compactCollection && styles.collectionShareControl, shareDisabled && styles.shareControlDisabled]}
                 hitSlop={6}
               >
                 <Ionicons
@@ -146,10 +148,11 @@ export default function CustomYouTubePlaylistCard({ playlist, userName, dateLabe
                   color={shareable ? "#2563eb" : "#64748b"}
                 />
                 <Text style={styles.shareLabel}>Compartir</Text>
+                {!onToggleShareable ? <Ionicons name="lock-closed-outline" size={13} color="#64748b" /> : null}
               </Pressable>
             </View>
           ) : null}
-          {showItemCount && !onToggleShareable ? (
+          {showItemCount && !showShareCheckbox ? (
             <Text style={[styles.itemCount, styles.standaloneItemCount]}>
               {tracks.length === 1 ? "1 elemento" : `${tracks.length} elementos`}
             </Text>
@@ -270,6 +273,7 @@ const styles = StyleSheet.create({
     gap: 5,
     minHeight: 24,
   },
+  shareControlDisabled: { opacity: 0.65 },
   shareLabel: { fontSize: 12, color: "#334155", fontWeight: "600" },
   menuButton: {
     width: 36,

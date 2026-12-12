@@ -62,11 +62,11 @@ export async function create(item) {
   await transaction([STORE], 'readwrite', tx => tx.objectStore(STORE).add(record));
   return id;
 }
-export async function update(id, changes) {
+export async function update(id, changes, { unassignedOnly = false } = {}) {
   return transaction([STORE], 'readwrite', (tx, done) => {
     const store=tx.objectStore(STORE), r=store.get(id);
     r.onsuccess=()=>{
-      if (!r.result) { tx.abort(); return; }
+      if (!r.result || (unassignedOnly && r.result.localOwnerId)) { tx.abort(); return; }
       const next={...r.result,...changes,id,_id:id,collectionType:r.result.collectionType,updatedAt:Date.now()};
       store.put(next); done(next);
     };
@@ -140,7 +140,7 @@ export async function stageBackup(type, items, lyrics, migrationId) {
 // Merge or replace a whole collection and its LRC in ONE IndexedDB transaction.
 // Music and classical share the database, but never replace one another.
 const playlistSignature = p => `${String(p.title || "").trim().toLowerCase()}|${(p.tracks || []).map(t => t.videoId || t.playlistId || "").join(",")}`;
-export async function importBatch(type, items, lyrics, { replace = false } = {}) {
+export async function importBatch(type, items, lyrics, { replace = false, ownerId } = {}) {
   assertType(type);
   if (!Array.isArray(items) || items.some(p => p.collectionType !== type) || !Array.isArray(lyrics)) {
     throw new Error('Datos de importación no válidos');
@@ -156,7 +156,8 @@ export async function importBatch(type, items, lyrics, { replace = false } = {})
     const request = store.getAll();
     request.onsuccess = () => {
       const all = request.result || [];
-      const current = all.filter(p => p.collectionType === type);
+      const inScope = p => p.collectionType === type && (ownerId === undefined || p.localOwnerId === ownerId);
+      const current = all.filter(inScope);
       const known = new Set(replace ? [] : current.map(playlistSignature));
       if (replace) current.forEach(p => store.delete(p.id));
       const result = { added: 0, skipped: 0, lyricsRestored: 0, conflicts: 0,
@@ -166,13 +167,13 @@ export async function importBatch(type, items, lyrics, { replace = false } = {})
         const signature = playlistSignature(item);
         if (known.has(signature)) { result.skipped++; continue; }
         const now = Date.now(), id = makeId();
-        const record = { ...item, id, _id: id, createdAt: now, updatedAt: now };
+        const record = { ...item, ...(ownerId === undefined ? {} : { localOwnerId: ownerId }), id, _id: id, createdAt: now, updatedAt: now };
         store.add(record);
         added.push(record);
         known.add(signature);
         result.added++;
       }
-      const retained = [...all.filter(p => !replace || p.collectionType !== type), ...added];
+      const retained = [...all.filter(p => !replace || !inScope(p)), ...added];
       const inUse = referencedLyrics(retained);
       for (const { key, record } of lyrics) {
         // Do not write orphan LRC data from skipped duplicate playlists.

@@ -155,3 +155,20 @@ test('Importación de respaldo v1 usa un lote transaccional y evita duplicados',
  assert.equal((await repo.list('playlist')).length,1);
  assert.equal((await repo.list('classical')).length,1);
 });
+
+test('Importar y recuperar playlists conserva las bibliotecas de otras cuentas', async () => {
+  const repo = loadRepo(makeDatabase());
+  const playlist = { title: 'Bach', collectionType: 'classical', tracks: [media] };
+  const legacy = await repo.create({ ...playlist, title: 'Sin cuenta' });
+  assert.equal((await repo.importBatch('classical', [playlist], [], { ownerId: 'a' })).added, 1);
+  assert.equal((await repo.importBatch('classical', [playlist], [], { ownerId: 'b' })).added, 1);
+  assert.equal((await repo.importBatch('classical', [playlist], [], { ownerId: 'a' })).skipped, 1);
+  const result = await repo.importBatch('classical', [{ ...playlist, title: 'Mozart' }], [], { ownerId: 'a', replace: true });
+  assert.equal(result.replaced, 1);
+  assert.deepEqual((await repo.list('classical')).map(item => [item.title, item.localOwnerId]).sort(), [
+    ['Bach', 'b'], ['Mozart', 'a'], ['Sin cuenta', undefined],
+  ]);
+  assert.equal((await repo.update(legacy, { localOwnerId: 'a' }, { unassignedOnly: true })).localOwnerId, 'a');
+  await assert.rejects(repo.update(legacy, { localOwnerId: 'b' }, { unassignedOnly: true }));
+  assert.equal((await repo.get(legacy)).localOwnerId, 'a');
+});
