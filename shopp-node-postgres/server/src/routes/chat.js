@@ -1,3 +1,4 @@
+import { duplicateLink } from './chatLinks.js';
 import { Router } from 'express';
 import { pool } from '../db.js';
 import { requireAdmin, requireAuth, requireChat } from '../middleware/auth.js';
@@ -143,6 +144,10 @@ chatRouter.get('/messages', async (req, res) => {
 async function insertMessage(client, req, { room, text, details = {}, shared = null, attachments = [] }) {
   const exists = await client.query('SELECT id FROM chat_rooms WHERE id = $1 FOR SHARE', [room]);
   if (!exists.rowCount) throw missingRoom();
+  if (!shared && !details.customYouTubePlaylist) {
+    const duplicate = await duplicateLink(client, room, text);
+    if (duplicate) throw new ChatError(duplicate, 409, "duplicate_link");
+  }
   const { rows: [row] } = await client.query(
     `INSERT INTO chat_messages (user_id, room, username, text, expires_at, details, shared_playlist, author_email)
      VALUES ($1, $2, $3, $4, NOW() + INTERVAL '24 hours', $5::jsonb, $6::jsonb, $7)
