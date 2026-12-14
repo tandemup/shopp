@@ -1,4 +1,4 @@
-import { duplicateLink } from './chatLinks.js';
+import { duplicateLink, playlistKey, playlistExists, firstPlaylist } from './chatLinks.js';
 import { Router } from 'express';
 import { pool } from '../db.js';
 import { requireAdmin, requireAuth, requireChat } from '../middleware/auth.js';
@@ -69,6 +69,7 @@ chatRouter.get('/rooms', async (req, res) => {
          SELECT 1 FROM chat_messages m WHERE m.room = r.id
            AND (m.status = 'visible' OR ($1::boolean AND m.status = 'hidden'))
            AND (m.expires_at IS NULL OR m.expires_at > NOW())
+           AND ${firstPlaylist}
          LIMIT 201
        ) messages
      ) counts
@@ -131,7 +132,7 @@ chatRouter.get('/messages', async (req, res) => {
   const beforeId = validMessageId(req.query.beforeId) ? req.query.beforeId : null;
   const { rows } = await pool.query(
     `SELECT ${messageColumns}, shared_playlist - 'payload' AS shared_playlist
-     FROM chat_messages WHERE room = $1 AND (status = 'visible' OR ($4::boolean AND status = 'hidden'))
+     FROM chat_messages m WHERE room = $1 AND ${firstPlaylist} AND (status = 'visible' OR ($4::boolean AND status = 'hidden'))
        AND ${unexpired} AND ($2::bigint IS NULL OR id < $2::bigint)
      ORDER BY id DESC LIMIT $3`,
     [room, beforeId, limit, isAdmin(req)],
@@ -144,17 +145,21 @@ chatRouter.get('/messages', async (req, res) => {
 async function insertMessage(client, req, { room, text, details = {}, shared = null, attachments = [] }) {
   const exists = await client.query('SELECT id FROM chat_rooms WHERE id = $1 FOR SHARE', [room]);
   if (!exists.rowCount) throw missingRoom();
+  const key = playlistKey({ text, details, shared_playlist: shared });
+  if (await playlistExists(client, room, key)) {
+    throw new ChatError('Esta playlist ya está compartida en esta sala.', 409, 'duplicate_playlist');
+  }
   if (!shared && !details.customYouTubePlaylist) {
     const duplicate = await duplicateLink(client, room, text);
     if (duplicate) throw new ChatError(duplicate, 409, "duplicate_link");
   }
   const { rows: [row] } = await client.query(
-    `INSERT INTO chat_messages (user_id, room, username, text, expires_at, details, shared_playlist, author_email)
-     VALUES ($1, $2, $3, $4, NOW() + INTERVAL '24 hours', $5::jsonb, $6::jsonb, $7)
+    `INSERT INTO chat_messages (user_id, room, username, text, expires_at, details, shared_playlist, author_email, playlist_key)
+     VALUES ($1, $2, $3, $4, NOW() + INTERVAL '24 hours', $5::jsonb, $6::jsonb, $7, $8)
      RETURNING ${messageColumns}`,
     [
       req.auth.user.id, room, cleanUsername(req.body?.username, req.auth.user), text,
-      JSON.stringify(details), shared && JSON.stringify(shared), req.auth.user.email,
+      JSON.stringify(details), shared && JSON.stringify(shared), req.auth.user.email, key,
     ],
   );
   await attachMedia(client, req.auth.user.id, row.id, attachments);
@@ -224,6 +229,10 @@ async function editMediaMessage(req, update) {
     );
     if (!current) throw missingMessage();
     const { text = current.text, details, attachments, previousIds } = update(current);
+    const key = playlistKey({ text, details });
+    if (await playlistExists(client, current.room, key, id)) {
+      throw new ChatError('Esta playlist ya está compartida en esta sala.', 409, 'duplicate_playlist');
+    }
     await attachMedia(client, req.auth.user.id, id, attachments);
     const retained = new Set(attachments.map(item => item.storageId));
     for (const removed of previousIds) {
@@ -231,7 +240,7 @@ async function editMediaMessage(req, update) {
         await client.query('DELETE FROM chat_attachments WHERE id = $1 AND message_id = $2', [removed, id]);
       }
     }
-    await client.query('UPDATE chat_messages SET text = $2, details = $3::jsonb WHERE id = $1', [id, text, JSON.stringify(details)]);
+    await client.query('UPDATE chat_messages SET text = $2, details = $3::jsonb, playlist_key = $4 WHERE id = $1', [id, text, JSON.stringify(details), key]);
     return current;
   });
   await publishChatEvent(row.room, { type: 'chat.message.updated', messageId: id });
