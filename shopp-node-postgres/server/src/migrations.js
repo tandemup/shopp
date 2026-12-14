@@ -1,3 +1,4 @@
+import { backfillPlaylists } from './routes/chatLinks.js';
 import { readdir, readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -23,6 +24,7 @@ export async function runMigrations() {
       await client.query('BEGIN');
       try {
         await client.query(sql);
+        if (version === '027_chat_playlist_key') await backfillPlaylists(client);
         await client.query('INSERT INTO schema_migrations (version) VALUES ($1)', [version]);
         await client.query('COMMIT');
         console.log(`Migración aplicada: ${version}`);

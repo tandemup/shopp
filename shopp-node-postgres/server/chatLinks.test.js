@@ -27,3 +27,35 @@ test('Bloqueo previo y búsqueda limitada a la sala activa', async () => {
   assert.match(calls[1],/room = .*visible.*expires_at/);
   assert.equal(await duplicateLink(client,'chat','https://c.es'),null);
 });
+
+import { playlistKey, playlistExists, backfillPlaylists } from './src/routes/chatLinks.js';
+test('Un mismo list prevalece sobre distintos vídeos de inicio', () => {
+  const key = playlistKey({text:'https://youtube.com/playlist?list=PLabcdefghij'});
+  assert.equal(key,'playlist:PLabcdefghij');
+  for (const video of ['a','b']) assert.equal(key,playlistKey({text:'https://youtu.be/'+video+'?list=PLabcdefghij&index=2'}));
+});
+test('Misma secuencia en JSON y lista personalizada, con títulos diferentes', () => {
+  const tracks=[{videoId:'abcdefghijk'},{kind:'album',playlistId:'PLabcdefghij'}];
+  const shared = playlistKey({shared_playlist:{payload:JSON.stringify({title:'A',tracks})}});
+  const custom = items=>playlistKey({details:{customYouTubePlaylist:{title:'B',tracks:items}}});
+  assert.ok(shared);
+  assert.equal(shared,custom(tracks));
+  assert.notEqual(shared,custom([...tracks].reverse()));
+  assert.notEqual(shared,custom([{videoId:'abcdefghijl'},tracks[1]]));
+});
+test('Aplicación a mensajes antiguos sin borrar filas',async()=>{
+  const rows=[{id:'4',text:'https://youtube.com/playlist?list=PLabcdefghij'}];
+  const writes=[];
+  await backfillPlaylists({async query(sql,args){
+    if(sql.startsWith('SELECT'))return {rows:args[0]==='0'?rows:[]};
+    assert.match(sql,/^UPDATE/);
+    writes.push(args);
+  }});
+  assert.deepEqual(writes,[['playlist:PLabcdefghij','4']]);
+});
+test('Edición excluye el propio mensaje y adquiere el bloqueo antes de buscar',async()=>{
+  const calls=[];
+  assert.ok(await playlistExists({async query(sql,args){calls.push([sql,args]);return {rowCount:1};}},'musica','tracks:xyz','12'));
+  assert.match(calls[0][0],/advisory_xact_lock/);
+  assert.deepEqual(calls[1][1],['musica','tracks:xyz','12']);
+});
