@@ -1,3 +1,4 @@
+import { parseTransfer } from "@/src/services/jsonTransfer";
 import { COLORS } from "@/src/constants/colors";
 import React, {
   useCallback,
@@ -3410,7 +3411,7 @@ function LibraryContent({ navigation, route, isFocused, getLinkPreview, onBack }
         });
       }
 
-      const rawParsed = JSON.parse(jsonText);
+      const rawParsed = parseTransfer(jsonText);
       const isHistoricalNewsArray = Array.isArray(rawParsed);
       const parsed = isHistoricalNewsArray
         ? buildHistoricalNewsBackup(rawParsed)
@@ -3593,7 +3594,7 @@ function LibraryContent({ navigation, route, isFocused, getLinkPreview, onBack }
           : await FileSystem.readAsStringAsync(asset.uri, {
               encoding: FileSystem.EncodingType.UTF8,
             });
-      const repaired = repairBackupLocally(JSON.parse(jsonText));
+      const repaired = repairBackupLocally(parseTransfer(jsonText));
       setIntegrityReport({
         kind: "local",
         ...repaired,

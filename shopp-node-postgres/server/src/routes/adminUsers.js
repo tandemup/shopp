@@ -70,8 +70,8 @@ adminUsersRouter.patch('/:userId/role', async (req, res, next) => {
   try {
     const result = await pool.query(
       `UPDATE app_users SET role = $1,
-         permissions = CASE WHEN $1 = 'tester' AND permissions = '{}'::jsonb
-           THEN '{"scanner":true,"stores":true,"musicPlaylist":true,"classicalMusic":true,"tutorials":true,"p2pPlaylistExchange":true}'::jsonb
+         permissions = CASE WHEN $1 = 'tester' AND permissions IN ('{}'::jsonb, '{"chat":true}'::jsonb)
+           THEN '{"chat":true,"scanner":true,"stores":true,"musicPlaylist":true,"classicalMusic":true,"tutorials":true,"p2pPlaylistExchange":true}'::jsonb
            ELSE permissions END,
          updated_at = NOW()
        WHERE id = $2 RETURNING id, email, name, role, status, permissions, email_verified_at`,

@@ -1,3 +1,4 @@
+import { parseTransfer } from "@/src/services/jsonTransfer";
 // screens/scanner/ScannedHistoryScreen.js
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
@@ -14,7 +15,7 @@ import { I18nText as Text } from "@/src/i18n";
 import { StatusBar } from "expo-status-bar";
 import { Image } from "expo-image";
 import * as DocumentPicker from "expo-document-picker";
-import * as FileSystem from "expo-file-system";
+import * as FileSystem from "expo-file-system/legacy";
 import { Ionicons } from "@expo/vector-icons";
 import { useIsFocused } from "@react-navigation/native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -410,7 +411,7 @@ export default function ScannedHistoryScreen({ navigation, route }) {
           : await FileSystem.readAsStringAsync(asset.uri, {
               encoding: FileSystem.EncodingType.UTF8,
             });
-      const importedProducts = getImportedProducts(JSON.parse(jsonText));
+      const importedProducts = getImportedProducts(parseTransfer(jsonText));
 
       if (!importedProducts.length) {
         throw new Error(

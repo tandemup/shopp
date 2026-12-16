@@ -1,3 +1,4 @@
+import { parseTransfer, readShoppingBackup } from "@/src/services/jsonTransfer";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Linking,
@@ -341,7 +342,7 @@ async function exportUserDataToJsonFile({
   destination,
   nodeMode,
 }) {
-  const scanHistory = await getScannedHistory();
+  const scanHistory = await getScannedHistory({ strict: true });
   const profile = currentUser?.profile ?? null;
 
   const exportData = {
@@ -843,6 +844,7 @@ export function SettingsContent({
 }) {
   const { language, setLanguage } = useI18n();
   const { height: screenHeight } = useWindowDimensions();
+  const availableExports = JSON_EXPORT_UTILITIES.filter(({ id }) => !node || !["tutoriales", "noticias"].includes(id));
   const [utilityExportVisible, setUtilityExportVisible] = useState(false);
   const [utilityExportBusy, setUtilityExportBusy] = useState(null);
   const [nativeCameraPermission, requestNativeCameraPermission] =
@@ -1169,6 +1171,7 @@ export function SettingsContent({
         ? await node.getLists() : lists;
       await saveUtilityJson(id, {
         convex,
+        exportLibrary: node?.exportLibrary,
         getNodePlaylists: node?.getPlaylists,
         getScannedHistory: scanHistoryStorage.getScannedHistory,
         ...snapshot,
@@ -1241,14 +1244,7 @@ export function SettingsContent({
         : Platform.OS === "web"
           ? await (await fetch(asset.uri)).text()
           : await FileSystem.readAsStringAsync(asset.uri);
-      const payload = JSON.parse(raw);
-      if (payload?.app !== "Shopp" || payload?.type !== "user-data-export" || payload?.version !== USER_EXPORT_VERSION) {
-        throw new Error("El fichero no es una exportación de datos de usuario Shopp compatible (versión 1).");
-      }
-      const data = payload.data;
-      if (!data || !["shoppingLists", "archivedLists", "scanHistory", "purchaseHistory"].every((key) => Array.isArray(data[key]))) {
-        throw new Error("Faltan conjuntos de datos obligatorios en el JSON.");
-      }
+      const { data, partial } = readShoppingBackup(parseTransfer(raw));
       const incomingLists = [
         ...data.shoppingLists.map((item) => ({ ...item, archived: false, archivedAt: null })),
         ...data.archivedLists.map((item) => ({ ...item, archived: true })),
@@ -1263,7 +1259,7 @@ export function SettingsContent({
       safeAlert("Importar datos de Shopp", `${asset.name || "Archivo JSON"}\n${summary}\n\nElige cómo importarlos:`, [
         { text: "Cancelar", style: "cancel" },
         { text: "Combinar", onPress: () => applyUserDataImport(incomingLists, data.scanHistory, "merge") },
-        { text: "Reemplazar", style: "destructive", onPress: () => applyUserDataImport(incomingLists, data.scanHistory, "replace") },
+        ...(!partial ? [{ text: "Reemplazar", style: "destructive", onPress: () => applyUserDataImport(incomingLists, data.scanHistory, "replace") }] : []),
       ]);
     } catch (error) {
       safeAlert("Importación no disponible", error?.message || "No se pudo leer el JSON.");
@@ -1281,7 +1277,7 @@ export function SettingsContent({
           : "Las listas se han actualizado.");
         return;
       }
-      const previousScans = mode === "merge" ? await readLocalScans() : [];
+      const previousScans = mode === "merge" && incomingScans.length ? await readLocalScans({ strict: true }) : [];
       const mergedScans = [...previousScans];
       const positions = new Map(mergedScans.map((item, index) => [String(item.barcode || item.id || item._id || index), index]));
       for (const item of incomingScans) {
@@ -1294,7 +1290,7 @@ export function SettingsContent({
           mergedScans[index] = item;
         }
       }
-      await writeLocalScans(mergedScans);
+      if (mode === "replace" || incomingScans.length) await writeLocalScans(mergedScans);
       await importUserLists(incomingLists, mode);
       safeAlert("Datos importados", `Importación ${mode === "merge" ? "combinada" : "reemplazada"} completada. Las listas ya están actualizadas. Si tienes sincronización de escaneos activada, revisa el historial después de sincronizar.`);
     } catch (error) {
@@ -1714,7 +1710,7 @@ export function SettingsContent({
           >
             <View style={styles.utilityExportOverlay}>
               <View style={[styles.utilityExportModal, { maxHeight: screenHeight * 0.85 }]}>
-                <Text style={styles.utilityExportTitle}>Copias JSON independientes</Text>
+                <Text style={styles.utilityExportTitle}>Copias independientes</Text>
                 <Text style={styles.utilityExportDescription}>
                   Pulsa el icono de exportación de una utilidad para guardar sus registros.
                   {node ? " Tutoriales y Noticias requieren una sesión de Convex." : ""}
@@ -1726,7 +1722,7 @@ export function SettingsContent({
                   showsVerticalScrollIndicator
                   keyboardShouldPersistTaps="handled"
                 >
-                  {JSON_EXPORT_UTILITIES.map(({ id, label }) => (
+                  {availableExports.map(({ id, label }) => (
                     <View key={id} style={styles.utilityExportRow}>
                       <View style={styles.utilityExportInfo}>
                         <View style={styles.utilityExportInfoIconBox}>
@@ -1734,13 +1730,13 @@ export function SettingsContent({
                         </View>
                         <View style={styles.utilityExportTextBox}>
                           <Text style={styles.utilityExportLabel} numberOfLines={2}>{label}</Text>
-                          <Text style={styles.utilityExportMeta}>Documento independiente en formato JSON</Text>
+                          <Text style={styles.utilityExportMeta}>{["music", "classic"].includes(id) ? "ZIP con JSON y letras LRC" : "Documento independiente en formato JSON"}</Text>
                         </View>
                       </View>
                       <Pressable
                         accessibilityRole="button"
-                        accessibilityLabel={`Exportar ${label} a JSON`}
-                        accessibilityHint="Genera y descarga el archivo JSON de esta utilidad"
+                        accessibilityLabel={`Exportar ${label}`}
+                        accessibilityHint="Descarga la copia de esta utilidad"
                         disabled={!!utilityExportBusy}
                         onPress={() => handleUtilityExport(id)}
                         hitSlop={6}
@@ -1814,12 +1810,12 @@ export function SettingsContent({
 
             <SettingsCard
               icon="documents-outline"
-              title="Copias JSON por utilidad"
-              subtitle="Biblioteca, Música, Clásica, Tutoriales, Noticias, Escaneos, Listas e Historial de compras"
-              badge="9 JSON"
+              title="Copias por utilidad"
+              subtitle={availableExports.map(item => item.label).join(", ")}
+              badge={String(availableExports.length)}
               onPress={() => confirmDataAction(
-                "Copias JSON por utilidad",
-                "Se abrirá el selector de utilidades. Podrás elegir cuál exportar a un archivo JSON independiente.",
+                "Copias por utilidad",
+                "Se abrirá el selector de utilidades. Música y Clásica se guardan en ZIP con JSON y letras LRC. Las demás utilidades se guardan en JSON.",
                 () => setUtilityExportVisible(true),
               )}
             />

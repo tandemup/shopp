@@ -1,3 +1,4 @@
+import { parseTransfer } from "@/src/services/jsonTransfer";
 import { Platform, Share } from "react-native";
 import * as DocumentPicker from "expo-document-picker";
 
@@ -59,11 +60,11 @@ async function saveJsonFile(fileName, payload) {
 }
 
 async function readJsonAsset(asset) {
-  if (asset?.file?.text) return JSON.parse(await asset.file.text());
+  if (asset?.file?.text) return parseTransfer(await asset.file.text());
   if (!asset?.uri) throw new Error("No se pudo leer el fichero seleccionado.");
   const FileSystem = await import("expo-file-system/legacy");
   const text = await FileSystem.readAsStringAsync(asset.uri, { encoding: FileSystem.EncodingType.UTF8 });
-  return JSON.parse(text);
+  return parseTransfer(text);
 }
 
 export async function exportArchivedLists(archivedLists = []) {
@@ -87,7 +88,7 @@ export async function pickArchivedListsImport() {
 
   const payload = await readJsonAsset(result.assets?.[0]);
   const entries = Array.isArray(payload) ? payload : payload?.archivedLists;
-  if (payload?.type && payload.type !== ARCHIVED_LISTS_FORMAT) {
+  if ((payload?.version != null && payload.version !== 1) || (payload?.type && payload.type !== ARCHIVED_LISTS_FORMAT)) {
     throw new Error("El fichero no contiene una exportación de listas archivadas de Shopp.");
   }
   if (!Array.isArray(entries)) throw new Error("El fichero no contiene listas archivadas válidas.");

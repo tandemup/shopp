@@ -1,3 +1,4 @@
+import { createPostgresLibraryApi } from "@/src/services/libraryJsonApi";
 import React from "react";
 import DialogHost from "@/src/components/ui/alert/DialogHost";
 import { SettingsContent } from "@/src/screens/settings/MenuScreen";
@@ -10,6 +11,7 @@ import { buildPurchaseHistoryFromArchivedLists } from "@/src/utils/buildPurchase
 export default function NodeSettingsSections({ user, accessToken, openBarcodeSettings, openSearchEngines }) {
   const getData = () => nodeShoppingListsApi.exportData(accessToken);
   const node = {
+    exportLibrary: () => createPostgresLibraryApi(() => accessToken).exportBackup(),
     openBarcodeSettings,
     openSearchEngines,
     async getLists() {

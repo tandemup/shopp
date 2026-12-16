@@ -1,3 +1,4 @@
+import { parseTransfer } from "@/src/services/jsonTransfer";
 // screens/scanner/ScannerTabScreen.js
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
@@ -11,7 +12,7 @@ import {
   Modal,
 } from "react-native";
 import * as DocumentPicker from "expo-document-picker";
-import * as FileSystem from "expo-file-system";
+import * as FileSystem from "expo-file-system/legacy";
 import { I18nText as Text, I18nTextInput as TextInput } from "@/src/i18n";
 
 import { StatusBar } from "expo-status-bar";
@@ -186,7 +187,7 @@ export default function ScannerTabScreen({ navigation }) {
     const text = Platform.OS === "web" && asset?.file
       ? await asset.file.text()
       : await FileSystem.readAsStringAsync(asset.uri, { encoding: FileSystem.EncodingType.UTF8 });
-    const parsed = JSON.parse(text);
+    const parsed = parseTransfer(text);
     if (parsed?.format !== SCANNER_JSON_FORMAT || parsed?.version !== 1 || !Array.isArray(parsed?.data?.products)) {
       throw new Error("El fichero no es compatible con el scanner.");
     }

@@ -1,3 +1,4 @@
+import { parseTransfer } from "@/src/services/jsonTransfer";
 import React, { useMemo, useState } from "react";
 import {
   ActivityIndicator,
@@ -10,7 +11,7 @@ import {
 import { I18nText as Text } from "@/src/i18n";
 
 import * as DocumentPicker from "expo-document-picker";
-import * as FileSystem from "expo-file-system";
+import * as FileSystem from "expo-file-system/legacy";
 import { useMutation, useQuery } from "convex/react";
 import { Ionicons } from "@expo/vector-icons";
 
@@ -125,11 +126,11 @@ async function readStoresFromDocument() {
     throw new Error("No se pudo leer el archivo seleccionado.");
   }
 
-  const text = await FileSystem.readAsStringAsync(asset.uri, {
+  const text = asset.file?.text ? await asset.file.text() : await FileSystem.readAsStringAsync(asset.uri, {
     encoding: FileSystem.EncodingType.UTF8,
   });
-  const payload = JSON.parse(text);
-  const stores = Array.isArray(payload) ? payload : payload?.stores;
+  const payload = parseTransfer(text);
+  const stores = Array.isArray(payload) ? payload : payload?.data?.stores ?? payload?.stores;
 
   if (!Array.isArray(stores)) {
     throw new Error("El JSON debe contener un array de tiendas.");

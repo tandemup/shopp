@@ -1,3 +1,4 @@
+import { parseTransfer } from "@/src/services/jsonTransfer";
 import { COLORS } from "@/src/constants/colors";
 import React, {
   useCallback,
@@ -20,7 +21,7 @@ import {
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import * as DocumentPicker from "expo-document-picker";
-import * as FileSystem from "expo-file-system";
+import * as FileSystem from "expo-file-system/legacy";
 import {
   useAction,
   useMutation,
@@ -1616,7 +1617,7 @@ export default function LibraryScreen({ navigation }) {
         });
       }
 
-      const parsed = JSON.parse(jsonText);
+      const parsed = parseTransfer(jsonText);
       if (parsed?.format !== "shopp-library-backup" || parsed?.version !== 1) {
         throw new Error("El fichero no es una copia de Biblioteca compatible.");
       }

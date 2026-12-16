@@ -11,8 +11,8 @@ const FEATURES = [
   ['shoppLive', 'Shopp en directo'], ['p2pPlaylistExchange', 'Intercambio P2P'],
   ['fireAlarm', 'Alarma de incendios'], ['investments', 'Inversiones'],
 ];
-const TESTER_DEFAULTS = { scanner: true, stores: true, musicPlaylist: true, classicalMusic: true, tutorials: true, p2pPlaylistExchange: true };
-const defaultPermissions = () => Object.fromEntries(FEATURES.map(([key]) => [key, key === 'classicalMusic']));
+const TESTER_DEFAULTS = { chat: true, scanner: true, stores: true, musicPlaylist: true, classicalMusic: true, tutorials: true, p2pPlaylistExchange: true };
+const defaultPermissions = () => Object.fromEntries(FEATURES.map(([key]) => [key, key === 'chat' || key === 'classicalMusic']));
 
 function confirmAction(title, message, action) {
   Alert.alert(title, message, [{ text: 'Cancelar', style: 'cancel' }, { text: 'Confirmar', onPress: action }]);
