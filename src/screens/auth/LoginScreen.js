@@ -265,8 +265,6 @@ export default function LoginScreen({ navigation, route }) {
               onPress={() => {
                 if (navigation.canGoBack()) {
                   navigation.goBack();
-                } else if (developmentMode) {
-                  navigation.navigate("Development");
                 } else {
                   navigation.navigate("AuthHome");
                 }

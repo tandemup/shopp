@@ -28,7 +28,7 @@ const permissionsValidator = v.object({
 
 function normalizePermissions(permissions = {}) {
   return Object.fromEntries(
-    PERMISSION_FIELDS.map((feature) => [feature, permissions[feature] === true]),
+    PERMISSION_FIELDS.map((feature) => [feature, (permissions[feature] ?? (feature === "chat")) === true]),
   );
 }
 
@@ -161,6 +161,7 @@ export const listForAdmin = query({
 
 
 const DEFAULT_TESTER_PERMISSIONS = Object.freeze({
+  chat: true,
   scanner: true, stores: true, musicPlaylist: true, classicalMusic: true,
   tutorials: true, p2pPlaylistExchange: true,
 });

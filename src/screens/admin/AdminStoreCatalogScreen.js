@@ -10,7 +10,7 @@ import {
 } from "react-native";
 import { I18nText as Text } from "@/src/i18n";
 import * as DocumentPicker from "expo-document-picker";
-import * as FileSystem from "expo-file-system";
+import * as FileSystem from "expo-file-system/legacy";
 import { useConvex, useMutation } from "convex/react";
 import { Ionicons } from "@expo/vector-icons";
 

@@ -7,7 +7,6 @@ import WelcomeSurveyScreen from "@/src/screens/auth/WelcomeSurveyScreen";
 import LoginScreen from "@/src/screens/auth/LoginScreen";
 import RegisterScreen from "@/src/screens/auth/RegisterScreen";
 import ResetPasswordScreen from "@/src/screens/auth/ResetPasswordScreen";
-import DevelopmentScreen from "@/src/screens/system/DevelopmentScreen";
 import InformationScreen from "@/src/screens/system/InformationScreen";
 import ContactScreen from "@/src/screens/system/ContactScreen";
 import {
@@ -33,11 +32,9 @@ function getInitialAuthRoute(accessMode) {
     case "survey":
       return "WelcomeSurvey";
 
+    case "development":
     case "login":
       return "Login";
-
-    case "development":
-      return "Development";
 
     case "auto":
     case "landing":
@@ -65,11 +62,6 @@ export default function AuthStack({
         headerShown: false,
       }}
     >
-      <Stack.Screen name="Development">
-        {(props) => (
-          <DevelopmentScreen {...props} onGuestContinue={onGuestContinue} />
-        )}
-      </Stack.Screen>
       <Stack.Screen name="Information" component={InformationScreen} />
       <Stack.Screen name="Contact" component={ContactScreen} />
       <Stack.Screen name="AuthHome">
@@ -84,7 +76,11 @@ export default function AuthStack({
       </Stack.Screen>
       <Stack.Screen name="WelcomeSurvey" component={WelcomeSurveyScreen} />
       <Stack.Screen name="Login" component={LoginComponent} />
-      <Stack.Screen name="Register" component={RegisterComponent} />
+      <Stack.Screen
+        name="Register"
+        component={RegisterComponent}
+        initialParams={normalizeAccessMode(accessMode) === "development" ? { testerAccount: true } : undefined}
+      />
       <Stack.Screen
         name="ResetPassword"
         component={ResetPasswordComponent}

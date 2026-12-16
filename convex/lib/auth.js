@@ -42,7 +42,7 @@ export async function requireFeature(ctx, feature) {
     return user;
   }
 
-  if (user.permissions?.[feature] === true) {
+  if ((user.permissions?.[feature] ?? (feature === "chat")) === true) {
     return user;
   }
 

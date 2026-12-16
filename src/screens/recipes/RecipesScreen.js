@@ -1,3 +1,4 @@
+import { parseTransfer } from "@/src/services/jsonTransfer";
 import { COLORS } from "@/src/constants/colors";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
@@ -175,7 +176,7 @@ export default function RecipesScreen({ guestMode = false }) {
       });
       const asset = result.assets?.[0];
       if (result.canceled || !asset?.uri) return;
-      const incoming = parseRecipesImport(JSON.parse(await (await fetch(asset.uri)).text()));
+      const incoming = parseRecipesImport(parseTransfer(asset.file?.text ? await asset.file.text() : await (await fetch(asset.uri)).text()));
       const byTitle = new Map(recipes.map((recipe) => [recipe.title.toLocaleLowerCase("es"), recipe]));
       incoming.forEach((recipe) => byTitle.set(recipe.title.toLocaleLowerCase("es"), recipe));
       await persist([...byTitle.values()].sort((a, b) => b.updatedAt - a.updatedAt));

@@ -1,8 +1,9 @@
+import { parseTransfer } from "@/src/services/jsonTransfer";
 import React, { useEffect, useMemo, useState } from "react";
 import { View, ScrollView, StyleSheet, Pressable, Platform, Share } from "react-native";
 import { I18nText as Text } from "@/src/i18n";
 import * as DocumentPicker from "expo-document-picker";
-import * as FileSystem from "expo-file-system";
+import * as FileSystem from "expo-file-system/legacy";
 import { useCurrentUser } from "@/src/hooks/useCurrentUser";
 
 import { StatusBar } from "expo-status-bar";
@@ -211,7 +212,7 @@ export default function StoresHomeScreen() {
           : await FileSystem.readAsStringAsync(asset.uri, {
               encoding: FileSystem.EncodingType.UTF8,
             });
-      const payload = JSON.parse(jsonText);
+      const payload = parseTransfer(jsonText);
 
       if (payload?.format && payload.format !== STORES_JSON_FORMAT) {
         throw new Error("El fichero no corresponde a una exportación de tiendas de Shopp.");

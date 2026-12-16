@@ -37,6 +37,7 @@ const FEATURE_OPTIONS = [
 
 const DEFAULT_ACCESS_PROFILE = Object.freeze({
   stores: true,
+  chat: true,
   scanner: true,
   musicPlaylist: true,
   classicalMusic: true,
@@ -45,7 +46,7 @@ const DEFAULT_ACCESS_PROFILE = Object.freeze({
 });
 
 const emptyPermissions = () =>
-  Object.fromEntries(FEATURE_OPTIONS.map(({ key }) => [key, false]));
+  Object.fromEntries(FEATURE_OPTIONS.map(({ key }) => [key, key === "chat"]));
 
 function UserCard({ user, busy, onChangeRole, onChangeBlocked, onManagePermissions }) {
   const isAdmin = user.role === "admin";

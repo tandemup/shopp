@@ -1,3 +1,4 @@
+import { readPlaylistImportAsset } from "@/src/services/playlistArchiveImport";
 import { COLORS } from "@/src/constants/colors";
 // src/screens/ChatScreen.js
 import React, {
@@ -1524,10 +1525,7 @@ export default function ChatScreen({ onBack, initialAlias, playlistOwnerId } = {
       });
       const asset = result.assets?.[0];
       if (result.canceled || !asset?.uri) return;
-      const response = await fetch(asset.uri);
-      const imported = parsePlaylistJsonForEditor(
-        JSON.parse(await response.text()),
-      );
+      const imported = parsePlaylistJsonForEditor(await readPlaylistImportAsset(asset));
       setEditingPlaylistMessageId(null);
       setPlaylistTitle(imported.title);
       setPlaylistTracks(imported.tracks);

@@ -7,6 +7,7 @@ import { ResendOTPPasswordReset } from "./ResendOTPPasswordReset";
 // Estas son las utilidades disponibles automáticamente al crear una cuenta.
 // Los permisos del administrador siguen siendo implícitamente completos.
 const DEFAULT_NEW_USER_PERMISSIONS = {
+  chat: true,
   scanner: true,
   stores: true,
   musicPlaylist: true,

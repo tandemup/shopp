@@ -125,10 +125,13 @@ export function decodePlaylistArchive(buffer) {
 }
 
 export async function readPlaylistImportAsset(asset) {
+  const zip = /\.zip$/i.test(String(asset.name || "")) || /zip/i.test(String(asset.mimeType || ""));
+  if (zip && asset.file?.arrayBuffer) return decodePlaylistArchive(await asset.file.arrayBuffer());
+  if (!zip && asset.file?.text) return JSON.parse((await asset.file.text()).replace(/^\uFEFF/, ""));
   const response = await fetch(asset.uri);
   if (!response.ok) throw new Error("No se pudo leer el archivo seleccionado.");
-  if (/\.zip$/i.test(String(asset.name || "")) || /zip/i.test(String(asset.mimeType || ""))) {
+  if (zip) {
     return decodePlaylistArchive(await response.arrayBuffer());
   }
-  return JSON.parse(await response.text());
+  return JSON.parse((await response.text()).replace(/^\uFEFF/, ""));
 }

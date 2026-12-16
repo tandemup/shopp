@@ -1,3 +1,4 @@
+import { parseTransfer } from "@/src/services/jsonTransfer";
 import React, { useRef } from "react";
 import {
   Platform,
@@ -8,7 +9,7 @@ import {
 } from "react-native";
 import { useRoute, useNavigation } from "@react-navigation/native";
 import * as DocumentPicker from "expo-document-picker";
-import * as FileSystem from "expo-file-system";
+import * as FileSystem from "expo-file-system/legacy";
 import { I18nText as Text } from "@/src/i18n";
 
 import BarcodeScannerView from "@/src/components/features/scanner/BarcodeScannerView";
@@ -340,7 +341,7 @@ export default function ScannerScreen() {
           : await FileSystem.readAsStringAsync(asset.uri, {
               encoding: FileSystem.EncodingType.UTF8,
             });
-      const importedProducts = getImportedProducts(JSON.parse(jsonText));
+      const importedProducts = getImportedProducts(parseTransfer(jsonText));
 
       if (!importedProducts.length) {
         throw new Error("El fichero no contiene productos con código de barras.");

@@ -50,7 +50,7 @@ export function publicUser(user) {
     id: user.id, email: user.email, name: user.name,
     alias: user.public_alias || user.alias || user.name,
     emailVerified: Boolean(user.email_verified_at), role: user.role,
-    status: user.status, permissions: user.permissions || {},
+    status: user.status, permissions: { ...user.permissions, chat: user.permissions?.chat ?? true },
     scanHistorySyncEnabled: user.scan_history_sync_enabled === true,
   };
 }

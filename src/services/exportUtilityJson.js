@@ -54,7 +54,7 @@ function playlistItem(item) {
   };
 }
 
-export async function readUtilityExport(id, { convex, getNodePlaylists, getScannedHistory, activeLists, archivedLists, purchaseHistory } = {}) {
+export async function readUtilityExport(id, { convex, exportLibrary, getNodePlaylists, getScannedHistory, activeLists, archivedLists, purchaseHistory } = {}) {
   if (!formats[id]) throw new Error("Utilidad desconocida.");
   let data;
   if (id === "listas-compra") {
@@ -74,14 +74,10 @@ export async function readUtilityExport(id, { convex, getNodePlaylists, getScann
     }
     data = { purchaseHistory, archivedLists };
   } else if (id === "biblioteca") {
-    const { folders, links } = await libraryJsonApi.getSnapshot();
-    if (!Array.isArray(folders) || !Array.isArray(links)) {
-      throw new Error("La instantánea de Biblioteca no contiene carpetas y enlaces válidos.");
-    }
-    data = { folders, links }; // Todos los bloques; no usa list() paginada ni Convex.
+    return exportLibrary ? exportLibrary() : libraryJsonApi.exportBackup();
   } else if (id === "escaneos") {
     if (typeof getScannedHistory !== "function") throw new Error("No está disponible el historial de escaneos.");
-    data = await getScannedHistory();
+    data = await getScannedHistory({ strict: true });
     if (!Array.isArray(data)) throw new Error("El historial de escaneos no es válido.");
   } else {
     const type = id === "classic" ? "classical" : "playlist";
@@ -113,15 +109,26 @@ export async function readUtilityExport(id, { convex, getNodePlaylists, getScann
     const source = getPlaylistSource(id === "classic" ? "classical" : "playlist");
     return makePlaylistBackupV2(data, formats[id], { allowRemoteLyrics: source !== "local" });
   }
+  if (id === "escaneos") {
+    return { app: "Shopp", format: "shopp-scanner-products", version: 1,
+      exportedAt: new Date().toISOString(), data: { products: data } };
+  }
+  if (id === "tutoriales" || id === "noticias") {
+    data = data.map(item => ({
+      ...item, version: 1, type: id === "noticias" ? "shopp-youtube-news-item" : "shopp-youtube-tutorial",
+      tracks: item.tracks.map(track => ({
+        ...track, url: track.url || (track.kind === "album"
+          ? `https://www.youtube.com/playlist?list=${track.playlistId}`
+          : `https://www.youtube.com/watch?v=${track.videoId}`),
+      })),
+    }));
+  }
   return {
     app: "Shopp",
     type: formats[id],
     version: 1,
     exportedAt: new Date().toISOString(),
-    ...(id === "biblioteca"
-      ? { ...data }
-      : id === "escaneos" ? { items: data }
-      : id === "listas-compra" ? { shoppingLists: data }
+    ...(id === "listas-compra" ? { shoppingLists: data }
       : id === "listas-archivadas" ? { archivedLists: data }
       : id === "historial-compras" ? data
       : { playlists: data }),
@@ -157,7 +164,8 @@ export async function saveUtilityJson(id, options = {}) {
       throw new Error("No está disponible la opción de guardar o compartir archivos JSON en este dispositivo.");
     }
   }
-  const count = id === "biblioteca" ? data.links.length
+  const count = id === "biblioteca" ? data.data.links.length
+    : id === "escaneos" ? data.data.products.length
     : id === "listas-compra" ? data.shoppingLists.length
     : id === "listas-archivadas" ? data.archivedLists.length
     : id === "historial-compras" ? data.purchaseHistory.length
