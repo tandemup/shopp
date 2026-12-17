@@ -26,7 +26,7 @@ function Lines({prefs, original, translation, bilingual}) {
   </View>;
 }
 
-export default function LyricsDisplay({original, translation='', bilingual=false, showSettings=true, containerStyle}) {
+export default function LyricsDisplay({original, translation='', bilingual=false, showSettings=true, renderLauncher, containerStyle}) {
   const [prefs,setPrefs] = useState(DEFAULT_SETTINGS);
   const [draft,setDraft] = useState(null);
   const [error,setError] = useState('');
@@ -46,11 +46,14 @@ export default function LyricsDisplay({original, translation='', bilingual=false
     finally { setSaving(false); }
   }
   const cancel=()=>{if(!saving)setDraft(null);};
-  if (!showSettings && prefs.displayMode === "hidden") return null;
+  if (!renderLauncher && !showSettings && prefs.displayMode === "hidden") return null;
   const data={original,translation,bilingual};
-  return <View style={[s.strip,containerStyle]}>
+  return <>
+    {renderLauncher ? renderLauncher(() => setDraft(prefs), ready) : (
+    <View style={[s.strip,containerStyle]}>
     <Lines {...data} prefs={prefs}/>
     {showSettings && <Button label="Aa" disabled={!ready} action={()=>setDraft(prefs)}/>}
+    </View>)}
     {draft && <Modal transparent animationType="fade" visible onRequestClose={cancel}>
       <View style={s.shade}><View style={s.panel}>
         <Text style={[s.title,{fontSize:20}]}>Estilo de las letras</Text>
@@ -92,7 +95,7 @@ export default function LyricsDisplay({original, translation='', bilingual=false
         </View>
       </View></View>
     </Modal>}
-  </View>;
+  </>;
 }
 const s=StyleSheet.create({
   strip:{width:'100%',backgroundColor:'#17171b',padding:6,flexDirection:'row',alignItems:'center',gap:6},
