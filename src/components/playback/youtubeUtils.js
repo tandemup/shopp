@@ -9,12 +9,12 @@ export function normalizeTrack(track) {
   return { ...track, kind: album ? "album" : "single", videoId: videoId || "", playlistId: album ? playlistId : "" };
 }
 
-export function parseLrc(text) {
+export function parseLrc(text, keepPauses = false) {
   const offset = Number(String(text || "").match(/\[offset:([+-]?\d+)\]/i)?.[1] || 0) / 1000;
   const lines = [];
   for (const raw of String(text || "").split(/\r?\n/)) {
     const lyric = raw.replace(/\[[^\]]*\]/g, "").trim();
-    if (!lyric) continue;
+    if (!lyric && !keepPauses) continue;
     for (const match of raw.matchAll(/\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?\]/g)) {
       lines.push({ time: Math.max(0, Number(match[1]) * 60 + Number(match[2]) + Number(`0.${match[3] || 0}`) - offset), text: lyric });
     }

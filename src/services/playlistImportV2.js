@@ -72,6 +72,10 @@ export function validatePlaylistBackupV2(payload, expectedType, { minimumTracks 
       const parsedUrl = parseYouTubeUrl(String(track.url || (kind === 'album' ? `https://www.youtube.com/playlist?list=${track.playlistId || ''}` : `https://www.youtube.com/watch?v=${track.videoId || ''}`)));
       if (!parsedUrl.isValid || (kind === 'album' ? !parsedUrl.playlistId : !parsedUrl.videoId))
         throw new Error(`URL no válida en «${playlist.title}», elemento ${i+1}.`);
+      const translated = track.translationLrc;
+      if (translated != null && (typeof translated.text !== 'string' || utf8Size(translated.text) > MAX_LRC_BYTES ||
+          typeof translated.fileName !== 'string' || !translated.fileName.toLowerCase().endsWith('.lrc')))
+        throw new Error('Traducción LRC inválida en el elemento ' + (i + 1));
       const backup = track.lyricsBackup;
       if (backup != null && (typeof backup.text !== 'string' || utf8Size(backup.text) > MAX_LRC_BYTES ||
           typeof backup.fileName !== 'string' || !backup.fileName.toLowerCase().endsWith('.lrc')))
@@ -85,6 +89,7 @@ export function validatePlaylistBackupV2(payload, expectedType, { minimumTracks 
         playlistId: parsedUrl.playlistId || undefined,
         title: String(track.title || '').trim() || `Elemento ${i+1}`,
         ...(preserveArtwork && isPlaylistArtwork(track.artworkUrl) ? { artworkUrl: track.artworkUrl } : {}),
+        ...(translated ? { translationLrc: { fileName: translated.fileName, text: translated.text } } : {}),
         lyricsBackup: backup || null,
         lyricsDisabled: !backup && track.lyricsDisabled === true,
       };
