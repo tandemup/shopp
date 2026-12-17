@@ -4,7 +4,7 @@ import { getLocalLyrics } from "@/src/storage/lyricsStorage";
 const MAX_LRC_BYTES = 512 * 1024;
 
 function mediaUrl(track) {
-  return track.url || (track.playlistId
+  return track.url || ((track.kind === "album" || !track.videoId) && track.playlistId
     ? `https://www.youtube.com/playlist?list=${track.playlistId}`
     : track.videoId ? `https://www.youtube.com/watch?v=${track.videoId}` : "");
 }

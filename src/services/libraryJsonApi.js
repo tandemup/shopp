@@ -387,9 +387,13 @@ function emptySharedLibrary() {
   return database;
 }
 
-function createLibraryApi({ loadSnapshot, saveSnapshot } = {}) {
+function createLibraryApi({ loadSnapshot, saveSnapshot, onChange } = {}) {
   const listeners = new Set();
   let writeQueue = Promise.resolve();
+  const notifyChange = (event) => {
+    onChange?.();
+    listeners.forEach(listener => listener(event));
+  };
 
   const read = loadSnapshot
     ? async () => (await loadSnapshot()).document ?? emptySharedLibrary()
@@ -409,7 +413,7 @@ function createLibraryApi({ loadSnapshot, saveSnapshot } = {}) {
           if (error.code === "library_conflict" && attempt < 3) continue;
           throw error;
         }
-        listeners.forEach((listener) => listener(database));
+        notifyChange(database);
         return result;
       }
     });
@@ -419,6 +423,7 @@ function createLibraryApi({ loadSnapshot, saveSnapshot } = {}) {
 
   return {
     storageKey: STORAGE_KEY,
+    notifyChange,
     async getDiagnostics() {
       const manifest = await storage.getJSON(CHUNK_MANIFEST_KEY, null);
       if (manifest?.version === 1) {
@@ -1221,15 +1226,99 @@ export const libraryJsonApi = createLibraryApi();
 
 export function createPostgresLibraryApi(getAccessToken) {
   const path = "/api/v1/link-library";
-  const request = (options = {}) => apiClient.request(path, {
+  const request = (suffix = "", options = {}) => apiClient.request(path + suffix, {
     ...options,
     accessToken: getAccessToken(),
   });
-  return createLibraryApi({
+
+  // Instance belongs to the authenticated user (PostgresLibraryScreen key).
+  // Short-lived bounded read cache, coalescing concurrent requests. Never
+  // repopulate the cache with a response from before a successful mutation.
+  let generation = 0;
+  const cache = new Map();
+  const pending = new Map();
+  const invalidate = () => { generation++; cache.clear(); pending.clear(); };
+  const cachedRead = (suffix) => {
+    const current = cache.get(suffix);
+    if (current && Date.now() - current.at < 8000) return Promise.resolve(current.value);
+    if (pending.has(suffix)) return pending.get(suffix);
+    const started = generation;
+    const task = request(suffix).then(value => {
+      if (started === generation) {
+        cache.delete(suffix);
+        cache.set(suffix, { value, at: Date.now() });
+        while (cache.size > 16) cache.delete(cache.keys().next().value);
+      }
+      return value;
+    }).finally(() => {
+      if (pending.get(suffix) === task) pending.delete(suffix);
+    });
+    pending.set(suffix, task);
+    return task;
+  };
+
+  const api = createLibraryApi({
     loadSnapshot: () => request(),
-    saveSnapshot: (revision, document, backup) => request({
+    saveSnapshot: (revision, document, backup) => request("", {
       method: "PUT",
       body: { revision, document, backup },
     }),
+    onChange: invalidate,
   });
+
+  // Keep the methods for JSON import/export and repair, but normal navigation
+  // never requests the monolithic snapshot.
+  api.listFolders = async () => {
+    const result = await cachedRead("/folders");
+    const folders = result.initialized ? result.items : emptySharedLibrary().folders;
+    return [...folders].sort((a,b) => a.order - b.order);
+  };
+  api.list = async (options = {}) => {
+    const params = new URLSearchParams();
+    for (const key of ["search","folderId","onlyFavorites","onlyUnclassified",
+      "excludeNewsSources","linkType","newsSort","page","limit"]) {
+      if (options[key] !== undefined && options[key] !== null) params.set(key, String(options[key]));
+    }
+    return cachedRead("/links?" + params.toString());
+  };
+  api.getLinksByIds = async (ids = []) => request("/by-ids", {
+    method: "POST", body: { ids: ids.map(String) },
+  });
+  api.getHashtagCatalog = () => request("/hashtags");
+
+  // Direct mutations are serialized locally too, so rapid taps cannot
+  // produce out-of-order local notifications.
+  let mutations = Promise.resolve();
+  const write = (operation) => {
+    const task = mutations.then(operation);
+    mutations = task.catch(() => undefined);
+    return task;
+  };
+  api.patchLink = (linkId, patch) => write(async () => {
+    const unset = Object.keys(patch).filter(key => patch[key] === undefined);
+    const item = await request("/links/" + encodeURIComponent(String(linkId)), {
+      method: "PATCH", body: { patch, unset },
+    });
+    api.notifyChange({ type: "link", item });
+    return item;
+  });
+  api.toggleFavorite = ({ linkId }) => write(async () => {
+    const item = await request("/links/" + encodeURIComponent(String(linkId)), {
+      method: "PATCH", body: { toggleFavorite: true },
+    });
+    api.notifyChange({ type: "favorite", item });
+    return { favorite: item.favorite };
+  });
+  api.addUrl = ({ url, username, folderId, linkType = "general", customTitle }) => write(async () => {
+    const normalized = normalizeUrl(url);
+    if (!normalized) throw new Error("Introduce una URL http o https válida.");
+    const result = await request("/links", {
+      method: "POST",
+      body: { url: normalized.normalizedUrl, username, folderId, linkType, customTitle,
+        initialFolders: emptySharedLibrary().folders },
+    });
+    api.notifyChange({ type: "add" });
+    return result;
+  });
+  return api;
 }

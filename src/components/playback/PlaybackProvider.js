@@ -24,6 +24,7 @@ import Slider from "@react-native-community/slider";
 import { I18nText as Text, tr } from "@/src/i18n";
 import YouTubeSurface from "./YouTubeSurface";
 import { formatTime, normalizeTrack, parseLrc } from "./youtubeUtils";
+import { concertGroups, nextConcertIndex } from "@/src/services/classicalConcerts";
 import { getLocalLyrics } from "@/src/storage/lyricsStorage";
 
 const PlaybackContext = createContext(null);
@@ -443,6 +444,12 @@ export default function PlaybackProvider({ children }) {
         .map(normalizeTrack)
         .filter(Boolean);
       if (!tracks.length) return;
+      // Inherit the first movement's cover, without modifying stored tracks.
+      for (const group of concertGroups(tracks)) {
+        if (group.id && group.tracks[0].artworkUrl) {
+          group.tracks.forEach(item => { if (!item.artworkUrl) item.artworkUrl = group.tracks[0].artworkUrl; });
+        }
+      }
       const discHeaders = buildDiscHeaders(playlist.works, tracks);
       const sourceKey = JSON.stringify([
         playlist._id || playlist.title,
@@ -496,6 +503,7 @@ export default function PlaybackProvider({ children }) {
     return () => subscription.remove();
   }, [Boolean(session), expanded]);
   const track = session?.tracks[session.index];
+  const logicalQueue = useMemo(() => concertGroups(session?.tracks || []), [session?.tracks]);
   const lyricsUri = track?.lyricsUri || track?.lyricsUrl;
   const select = (index) => {
     if (index === session.index) {
@@ -668,7 +676,7 @@ export default function PlaybackProvider({ children }) {
   }, []);
   const selectRelative = (direction) => {
     if (!session?.tracks?.length) return;
-    if (shuffle && session.tracks.length > 1) {
+    if (shuffle && !logicalQueue.some(group => group.id) && session.tracks.length > 1) {
       let next = session.index;
       while (next === session.index)
         next = Math.floor(Math.random() * session.tracks.length);
@@ -682,11 +690,12 @@ export default function PlaybackProvider({ children }) {
   };
   useEffect(() => {
     if (!session || status.state !== 0) return;
-    if (repeat) {
+    const next = nextConcertIndex(session.tracks, session.index, { repeat, autoNext, shuffle });
+    if (next === session.index) {
       player.current?.seek(0);
       player.current?.play();
-    } else if (autoNext && session.tracks.length > 1) {
-      selectRelative(1);
+    } else if (next !== null) {
+      select(next);
     }
   }, [status.state]);
   const currentTitle =
@@ -1440,6 +1449,11 @@ export default function PlaybackProvider({ children }) {
                           })}
                     >
                       {session.tracks.map((item, index) => {
+                        const groupIndex = logicalQueue.findIndex(g => index >= g.start && index < g.start + g.tracks.length);
+                        const group = logicalQueue[groupIndex];
+                        const groupActive = session.index >= group.start && session.index < group.start + group.tracks.length;
+                        const first = index === group.start;
+                        if (group.id && !groupActive && !first) return null;
                         const active = index === session.index;
                         const itemTitle =
                           item.title ||
@@ -1460,8 +1474,20 @@ export default function PlaybackProvider({ children }) {
                               {header.subtitle ? <Text style={styles.discHeaderSubtitle}>{header.subtitle}</Text> : null}
                             </View>
                           ) : null}
-                          <View
-                            style={[styles.queueEntry, active && styles.queueEntryActive]}
+                          {group.id && first ? (
+                            <Pressable accessibilityRole="button" accessibilityLabel={`Reproducir ${group.title}`}
+                              onPress={() => select(group.start)}
+                              style={[styles.queueRow, groupActive && styles.queueRowActive]}>
+                              <View style={styles.queueRowIndex}><Text style={styles.queueRowIndexText}>{groupIndex + 1}</Text></View>
+                              <View style={styles.queueRowText}>
+                                <Text style={styles.queueRowTitle}>{group.title}</Text>
+                                <Text style={styles.queueRowMeta}>{group.tracks.length} movimientos</Text>
+                              </View>
+                              <Ionicons name={groupActive ? "albums-outline" : "play-circle-outline"} size={24} color="#9ca3af" />
+                            </Pressable>
+                          ) : null}
+                          {(!group.id || groupActive) ? <View
+                            style={[styles.queueEntry, active && styles.queueEntryActive, group.id && { marginLeft: 18 }]}
                           >
                           <Pressable
                             accessibilityRole="button"
@@ -1487,7 +1513,7 @@ export default function PlaybackProvider({ children }) {
                                   color="#ec1970"
                                 />
                               ) : (
-                                <Text style={styles.queueRowIndexText}>{index + 1}</Text>
+                                <Text style={styles.queueRowIndexText}>{group.id ? index - group.start + 1 : groupIndex + 1}</Text>
                               )}
                             </View>
                             <View style={styles.queueRowText}>
@@ -1556,7 +1582,7 @@ export default function PlaybackProvider({ children }) {
                               </Pressable>
                             </View>
                           ) : null}
-                          </View>
+                          </View> : null}
                           </React.Fragment>
                         );
                       })}

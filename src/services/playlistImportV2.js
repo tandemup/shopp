@@ -18,6 +18,7 @@ export function validatePlaylistImport(payload, itemType, options) {
       ...playlist,
       tracks: playlist.tracks.map(track => track && typeof track === 'object' ? {
         kind: track.kind,
+        concertId: track.concertId, concertTitle: track.concertTitle,
         title: track.title,
         url: track.url,
         videoId: track.videoId,
@@ -45,9 +46,29 @@ export function validatePlaylistBackupV2(payload, expectedType, { minimumTracks 
     if (!playlist || typeof playlist.title !== 'string' || !playlist.title.trim() || !Array.isArray(playlist.tracks) ||
         playlist.tracks.length < minimumTracks || playlist.tracks.length > maximumTracks)
       throw new Error(`Playlist ${p + 1}: título o número de elementos no válido.`);
+    const isClassical = expectedType.includes('classical');
+    const seenConcerts = new Set();
+    let previousConcert = null;
+    let previousTitle = null;
+    let movementCount = 0;
     const tracks = playlist.tracks.map((track, i) => {
       if (!track || typeof track !== 'object') throw new Error(`Elemento ${i+1} no válido.`);
       const kind = track.kind === 'album' ? 'album' : 'single';
+      const id = isClassical ? track.concertId : null;
+      const title = track.concertTitle;
+      if (id != null) {
+        if (kind !== 'single' || typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,100}$/.test(id) ||
+            typeof title !== 'string' || !title.trim() || title.length > 120 ||
+            (previousConcert !== id && seenConcerts.has(id)) ||
+            (previousConcert === id && previousTitle !== title))
+          throw new Error(`Concierto inválido en «${playlist.title}», elemento ${i+1}.`);
+        movementCount = previousConcert === id ? movementCount + 1 : 1;
+        if (movementCount > 100) throw new Error('Un concierto admite hasta 100 movimientos.');
+        seenConcerts.add(id);
+      }
+      previousConcert = id || null;
+      previousTitle = title;
+
       const parsedUrl = parseYouTubeUrl(String(track.url || (kind === 'album' ? `https://www.youtube.com/playlist?list=${track.playlistId || ''}` : `https://www.youtube.com/watch?v=${track.videoId || ''}`)));
       if (!parsedUrl.isValid || (kind === 'album' ? !parsedUrl.playlistId : !parsedUrl.videoId))
         throw new Error(`URL no válida en «${playlist.title}», elemento ${i+1}.`);
@@ -59,6 +80,7 @@ export function validatePlaylistBackupV2(payload, expectedType, { minimumTracks 
         throw new Error(`Faltan letras LRC en «${playlist.title}», elemento ${i+1}.`);
       return {
         kind,
+        ...(id ? { concertId: id, concertTitle: title.trim() } : {}),
         videoId: parsedUrl.videoId || undefined,
         playlistId: parsedUrl.playlistId || undefined,
         title: String(track.title || '').trim() || `Elemento ${i+1}`,
