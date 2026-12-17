@@ -12,6 +12,8 @@ const CARD_HEIGHT = 90;
 const VIDEO_THUMBNAIL_WIDTH = 160;
 const YOUTUBE_VIDEO_THUMBNAIL = /^https:\/\/(?:(?:[\w-]+\.)?ytimg\.com|img\.youtube\.com)\/vi(?:_webp)?\//i;
 
+const DEFAULT_COVER_FIT = "square";
+
 const COVER_FIT_MODES = [
   { id: "original", label: "Imagen completa" },
   { id: "fill", label: "Rellenar recuadro" },
@@ -19,7 +21,7 @@ const COVER_FIT_MODES = [
 ];
 
 function normalizeCoverFit(value) {
-  return COVER_FIT_MODES.some((mode) => mode.id === value) ? value : "original";
+  return COVER_FIT_MODES.some((mode) => mode.id === value) ? value : DEFAULT_COVER_FIT;
 }
 
 function coverFitPreferenceKey(playlist) {
@@ -54,10 +56,10 @@ export default function CustomYouTubePlaylistCard({ playlist, userName, dateLabe
   const fitKey = referenceLayout && !isTutorial && !isNews
     ? coverFitPreferenceKey(playlist)
     : null;
-  const [coverFitPreference, setCoverFitPreference] = useState({ key: null, mode: "original", touched: false });
+  const [coverFitPreference, setCoverFitPreference] = useState({ key: null, mode: DEFAULT_COVER_FIT, touched: false });
   const coverFit = fitKey && coverFitPreference.key === fitKey
     ? normalizeCoverFit(coverFitPreference.mode)
-    : "original";
+    : fitKey ? DEFAULT_COVER_FIT : "original";
   useEffect(() => {
     let current = true;
     if (fitKey) {
