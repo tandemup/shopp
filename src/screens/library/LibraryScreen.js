@@ -1,4 +1,3 @@
-import { parseTransfer } from "@/src/services/jsonTransfer";
 import { COLORS } from "@/src/constants/colors";
 import React, {
   useCallback,
@@ -307,9 +306,10 @@ function getDomainFaviconUrl(hostname) {
   return `https://www.google.com/s2/favicons?domain=${encodeURIComponent(cleanHostname)}&sz=64`;
 }
 
-function DomainFavicon({ hostname }) {
+const DomainFavicon = React.memo(function DomainFavicon({ hostname }) {
   const [failed, setFailed] = useState(false);
   const faviconUrl = getDomainFaviconUrl(hostname);
+  useEffect(() => setFailed(false), [faviconUrl]);
 
   if (!faviconUrl || failed) {
     return (
@@ -329,7 +329,7 @@ function DomainFavicon({ hostname }) {
       />
     </View>
   );
-}
+});
 
 function isValidHttpUrl(value) {
   const candidate = String(value || "").trim();
@@ -1430,7 +1430,7 @@ function ImportCheckbox({
   );
 }
 
-function MinimalLinkTitle({ item, getLinkPreview, previewMode = "default" }) {
+const MinimalLinkTitle = React.memo(function MinimalLinkTitle({ item, getLinkPreview, previewMode = "default" }) {
   const libraryJsonApi = useContext(LibraryApiContext);
   // `bind` crea una función nueva en cada render. Al estar incluida en las
   // dependencias del efecto de vista previa, eso provocaba un bucle de
@@ -1554,7 +1554,7 @@ function MinimalLinkTitle({ item, getLinkPreview, previewMode = "default" }) {
       ) : null}
     </>
   );
-}
+});
 
 function getClientId() {
   if (typeof window !== "undefined") {
@@ -1667,6 +1667,7 @@ function LibraryContent({ navigation, route, isFocused, getLinkPreview, onBack }
   const [newsSortModalVisible, setNewsSortModalVisible] = useState(false);
   const [searchPage, setSearchPage] = useState(0);
   const [browsePage, setBrowsePage] = useState(0);
+  const libraryListRef = useRef(null);
   const [slowTask, setSlowTask] = useState(null);
   const [resumeImportModalVisible, setResumeImportModalVisible] =
     useState(false);
@@ -1682,8 +1683,19 @@ function LibraryContent({ navigation, route, isFocused, getLinkPreview, onBack }
   const [exportStatus, setExportStatus] = useState("Idle");
   useEffect(
     () =>
-      libraryJsonApi.subscribe(() => setLocalRevision((value) => value + 1)),
-    [],
+      libraryJsonApi.subscribe((event) => {
+        // Acknowledge a favorite immediately after the small PATCH succeeds.
+        // Reconcile against a fresh server page, especially in Favorites.
+        if (event?.type === "favorite" && event.item) {
+          const patchItems = (items) => items.map(item =>
+            String(item._id) === String(event.item._id) ? { ...item, favorite: event.item.favorite } : item);
+          setTextLibraryResult(current => current?.items
+            ? { ...current, items: patchItems(current.items) } : current);
+          setSelectedHashtagLinks(current => patchItems(current));
+        }
+        setLocalRevision((value) => value + 1);
+      }),
+    [libraryJsonApi],
   );
 
   useEffect(() => {
@@ -1858,11 +1870,13 @@ function LibraryContent({ navigation, route, isFocused, getLinkPreview, onBack }
   );
   useEffect(() => {
     if (!isFocused || !selectedHashtagFilter) return;
+    let cancelled = false;
     libraryJsonApi
       .getLinksByIds(selectedHashtagPageIds)
-      .then(setSelectedHashtagLinks)
+      .then(items => { if (!cancelled) setSelectedHashtagLinks(items); })
       .catch(console.warn);
-  }, [isFocused, selectedHashtagFilter, selectedHashtagPage, localRevision]);
+    return () => { cancelled = true; };
+  }, [isFocused, selectedHashtagFilter, selectedHashtagPage, localRevision, libraryJsonApi]);
   const libraryResult = selectedHashtagFilter
     ? {
         items: selectedHashtagLinks || [],
@@ -1900,6 +1914,9 @@ function LibraryContent({ navigation, route, isFocused, getLinkPreview, onBack }
   // Usar sus metadatos evita que Periódicos parezca tener una sola página
   // cuando en pantalla sólo se han cargado los primeros 50 resultados.
   const activePage = isSearchingLibrary ? searchPage : browsePage;
+  useEffect(() => {
+    libraryListRef.current?.scrollToOffset({ offset: 0, animated: false });
+  }, [activePage, folderFilter, submittedSearch, selectedHashtagFilter, newsSort, newsView]);
   const showPagination = searchTotalPages > 1;
   const canGoToPreviousPage = activePage > 0;
   const canGoToNextPage = activePage < searchTotalPages - 1;
@@ -3411,7 +3428,7 @@ function LibraryContent({ navigation, route, isFocused, getLinkPreview, onBack }
         });
       }
 
-      const rawParsed = parseTransfer(jsonText);
+      const rawParsed = JSON.parse(jsonText);
       const isHistoricalNewsArray = Array.isArray(rawParsed);
       const parsed = isHistoricalNewsArray
         ? buildHistoricalNewsBackup(rawParsed)
@@ -3594,7 +3611,7 @@ function LibraryContent({ navigation, route, isFocused, getLinkPreview, onBack }
           : await FileSystem.readAsStringAsync(asset.uri, {
               encoding: FileSystem.EncodingType.UTF8,
             });
-      const repaired = repairBackupLocally(parseTransfer(jsonText));
+      const repaired = repairBackupLocally(JSON.parse(jsonText));
       setIntegrityReport({
         kind: "local",
         ...repaired,
@@ -4706,10 +4723,11 @@ function LibraryContent({ navigation, route, isFocused, getLinkPreview, onBack }
         </View>
 
         <FlatList
+          ref={libraryListRef}
           key={
             isSourceCatalog
-              ? `source-catalog-${libraryView}-${activePage}`
-              : `library-links-${libraryView}-${cardColumns}-${newsSort}-${activePage}`
+              ? `source-catalog-${libraryView}`
+              : `library-links-${libraryView}-${cardColumns}`
           }
           data={links || []}
           horizontal={isSourceCatalogCards}
