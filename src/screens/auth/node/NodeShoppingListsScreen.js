@@ -1,5 +1,7 @@
+import ShoppingAnalysisScreen from "./ShoppingAnalysisScreen";
 import { COLORS } from "@/src/constants/colors";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import {
   ActivityIndicator,
   Animated,
@@ -62,7 +64,7 @@ function parseAmount(value, fallback = 0) {
   return Number.isFinite(parsed) ? parsed : fallback;
 }
 
-function ProductsAndTotalRow({ checkedCount, total, currency, onAddProduct, onCheckout, disabled }) {
+function ProductsAndTotalRow({ checkedCount, onAddProduct }) {
   return (
     <View style={styles.bottomRow}>
       <View style={styles.iconRow}>
@@ -74,21 +76,7 @@ function ProductsAndTotalRow({ checkedCount, total, currency, onAddProduct, onCh
           <Ionicons name="add-circle-outline" size={20} color="#2563eb" />
           <Text style={styles.addProductText}>Añadir producto</Text>
         </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          disabled={disabled}
-          onPress={onCheckout}
-          style={({ pressed }) => [
-            styles.checkoutInlineButton,
-            pressed && styles.checkoutInlineButtonPressed,
-            disabled && styles.checkoutInlineButtonDisabled,
-          ]}
-        >
-          <Ionicons name="cart-outline" size={17} color="#FFFFFF" />
-          <Text style={styles.checkoutInlineText} numberOfLines={1}>
-            Finalizar · {formatMoney(total, currency)}
-          </Text>
-        </Pressable>
+
       </View>
     </View>
   );
@@ -100,6 +88,19 @@ function formatMoney(value, currency = "EUR") {
   } catch {
     return `${Number(value || 0).toFixed(2)} ${currency}`;
   }
+}
+
+function getListSummary(list) {
+  const items = list.archived ? getPurchasedItems(list) : list.items || [];
+  const currency = typeof list.currency === "string" ? list.currency : list.currency?.code;
+  const created = new Date(list.createdAt);
+  return {
+    count: items.length,
+    date: list.createdAt && Number.isFinite(created.getTime())
+      ? created.toLocaleDateString("es-ES", { day: "2-digit", month: "2-digit", year: "numeric" })
+      : "",
+    total: formatMoney(items.reduce((sum, item) => sum + getItemSubtotal(item), 0), currency || DEFAULT_CURRENCY.code),
+  };
 }
 
 function confirmDeletion(title, message, onConfirm) {
@@ -204,6 +205,26 @@ export const openNodeDashboard = async (user) => {
       safeAlert("Panel del servidor", "No se pudo abrir el panel. Revisa la URL del servidor Node.");
     }
   };
+
+
+const ShoppingStack = createNativeStackNavigator();
+
+function ShoppingOverview({ navigation, listId, children }) {
+  // A newly created list becomes available after the server refresh.
+  useEffect(() => {
+    if (listId != null && navigation.isFocused()) {
+      navigation.push("ShoppingDetail", { listId });
+    }
+  }, [navigation, listId]);
+  return children;
+}
+
+function ShoppingDetail({ navigation, available, children }) {
+  useEffect(() => {
+    if (!available && navigation.isFocused()) navigation.goBack();
+  }, [available, navigation]);
+  return available ? children : null;
+}
 
 export default function NodeShoppingListsScreen({ section = "shopping", storePage, onBackFromStores, user, accessToken, onSignOut, onOpenProfile, onOpenMusic, onOpenClassical, onOpenLibrary }) {
   const { width } = useWindowDimensions();
@@ -323,6 +344,8 @@ export default function NodeShoppingListsScreen({ section = "shopping", storePag
   const visibleLists = showArchived ? archivedLists : activeLists;
   const selectedList = lists.find((list) => list.id === selectedId) || null;
   const purchasedItems = getPurchasedItems(selectedList);
+  const selectedTotal = purchasedItems.reduce((sum, item) => sum + getItemSubtotal(item), 0);
+  const listCurrency = typeof selectedList?.currency === "string" ? selectedList.currency : selectedList?.currency?.code || DEFAULT_CURRENCY.code;
   const detailItems = selectedList?.archived ? purchasedItems : selectedList?.items || [];
   const storeOffers = selectedList?.storeId ? offers.filter((offer) => {
     if (offer.storeId !== selectedList.storeId) return false;
@@ -604,12 +627,23 @@ export default function NodeShoppingListsScreen({ section = "shopping", storePag
 
   const toggleItem = (item) => run(() => nodeShoppingListsApi.updateItem(accessToken, selectedList.id, item.id, { checked: !item.checked }));
   const deleteItem = (item) => confirmDeletion("Eliminar producto", `¿Quieres quitar «${item.name}» de la lista?`, () => run(() => nodeShoppingListsApi.removeItem(accessToken, selectedList.id, item.id)));
-  const archiveList = (list) => safeConfirm(
-    "Archivar lista",
-    `¿Quieres archivar «${list.name}»? Solo los productos marcados se incluirán en el historial de compras.`,
-    () => run(() => nodeShoppingListsApi.update(accessToken, list.id, { archived: true, archivedAt: Date.now() })),
-    { confirmText: "Archivar" },
-  );
+  const archiveList = (list) => {
+    if (busy || list.archived) return;
+    const commit = () => run(() => nodeShoppingListsApi.update(accessToken, list.id, { archived: true, archivedAt: Date.now() }));
+    safeConfirm(
+      "Archivar lista",
+      `¿Quieres archivar «${list.name}»? Solo los productos marcados se incluirán en el historial de compras.`,
+      () => safeAlert(
+        "Confirmar archivado",
+        `Productos marcados: ${purchasedItems.length} de ${list.items?.length || 0}. Total: ${formatMoney(selectedTotal, listCurrency)}. ¿Confirmas que quieres archivar «${list.name}»?`,
+        [
+          { key: "confirm", text: "Sí, archivar", style: "default", onPress: commit },
+          { key: "cancel", text: "Cancelar", style: "cancel" },
+        ],
+      ),
+      { confirmText: "Archivar" },
+    );
+  };
   const restoreList = (list) => run(() => nodeShoppingListsApi.update(accessToken, list.id, { archived: false, archivedAt: null }));
   const chooseStore = async (store) => {
     if (!selectedList) return;
@@ -698,39 +732,42 @@ export default function NodeShoppingListsScreen({ section = "shopping", storePag
     if (selectedId === list.id) setSelectedId(null);
   }));
 
-  const renderList = ({ item }) => (
-    <Pressable accessibilityRole="button" onPress={() => setSelectedId(item.id)} style={({ pressed }) => [styles.listCard, selectedId === item.id && styles.listCardSelected, pressed && styles.pressed]}>
-      <View style={styles.listIcon}><Ionicons name={item.archived ? "archive-outline" : "basket-outline"} size={22} color="#2563eb" /></View>
-      <View style={styles.listCopy}>
-        <Text style={styles.listName} numberOfLines={1}>{item.name}</Text>
-        <Text style={styles.listMeta}>{(item.archived ? getPurchasedItems(item) : item.items || []).length} productos · {typeof item.currency === "string" ? item.currency : item.currency?.code || DEFAULT_CURRENCY.code}</Text>
-      </View>
-      <Ionicons name="chevron-forward" size={18} color="#94a3b8" />
-    </Pressable>
-  );
+  const renderList = ({ item }) => {
+    const { count, date, total } = getListSummary(item);
+    return (
+      <Pressable accessibilityRole="button" onPress={() => setSelectedId(item.id)} style={({ pressed }) => [styles.listCard, selectedId === item.id && styles.listCardSelected, pressed && styles.pressed]}>
+        <View style={styles.listIcon}><Ionicons name={item.archived ? "archive-outline" : "basket-outline"} size={22} color="#2563eb" /></View>
+        <View style={styles.listCopy}>
+          <Text style={styles.listName} numberOfLines={1}>{item.name}</Text>
+          <Text style={styles.listMeta}>{count} {count === 1 ? "producto" : "productos"}{date ? ` · Creada el ${date}` : ""}</Text>
+        </View>
+        <Text style={styles.listTotal} accessibilityLabel={`Total: ${total}`}>{total}</Text>
+        <Ionicons name="chevron-forward" size={18} color="#94a3b8" />
+      </Pressable>
+    );
+  };
 
-  return (
-    <SafeAreaView style={styles.safe}>
-      <DialogHost />
-      <View style={[styles.header, compactWeb && styles.compactHeader]}>
-        <View style={styles.brandRow}><View style={styles.logo}><Text style={styles.logoText}>S</Text></View><Text style={styles.brand}>Shopp</Text><View style={styles.mode}><Text style={styles.modeText}>NODE.JS</Text></View></View>
-        <View style={styles.headerActions}>
-          <Pressable accessibilityRole="button" accessibilityLabel="Abrir mi perfil" onPress={onOpenProfile} style={styles.accountButton}>
-          <Ionicons name="person-circle-outline" size={19} color="#475569" /><Text style={[styles.accountText, compactWeb && styles.compactAccountText]} numberOfLines={1}>{user?.name || user?.email || "Cuenta"}</Text><Ionicons name="chevron-forward" size={16} color="#64748b" />
-        </Pressable><Pressable accessibilityRole="button" accessibilityLabel="Cerrar sesión" onPress={onSignOut} style={styles.headerIconButton}><Ionicons name="log-out-outline" size={19} color="#64748b" /></Pressable></View>
-      </View>
 
-      {section === "scanner" ? (
-          <NodeScannerUtility accessToken={accessToken} onCamera={openScanner} hint={scannerTabHint} scannedProduct={scannedProduct}
-            scanBusy={scannerLocked} syncHistory={user?.scanHistorySyncEnabled === true}
-            onScrollToTop={scrollToTop} scrollRef={screenScrollRef} compactWeb={compactWeb}
-            onDismissProduct={() => { setScannedProduct(null); setScannerTabHint(""); }}
-            isAdmin={isDashboardAdmin && __DEV__}
-            onLookup={input => {
-              if (!isSupportedRetailBarcode(normalizeBarcode(input.data))) throw new Error("Introduce un código de barras válido.");
-              return handleBarcodeScanned(input);
-            }} />
-      ) : (
+  useEffect(() => {
+    if (section !== "shopping") setSelectedId(null);
+  }, [section]);
+
+  const createSuggestedList = async (draft, navigation) => {
+    if (busy) return;
+    let created;
+    const saved = await run(async () => {
+      created = await nodeShoppingListsApi.create(accessToken, draft);
+    });
+    if (!saved) return;
+    setLists(current => current.some(l => l.id === created.id) ? current : [created, ...current]);
+    if (!navigation.isFocused()) return;
+    setShowArchived(false);
+    setShowHistory(false);
+    setSelectedId(created.id);
+    navigation.replace("ShoppingDetail", { listId: created.id });
+  };
+
+  const renderOverview = (navigation) => (
       <ScrollView ref={screenScrollRef} contentContainerStyle={[styles.content, compactWeb && styles.compactContent]} keyboardShouldPersistTaps="handled">
         {section === "stores" ? (
           <NodeStoresUtility key={storePage || "home"} initialPage={storePage} onBackFromEntry={onBackFromStores} accessToken={accessToken} stores={stores}
@@ -798,6 +835,10 @@ export default function NodeShoppingListsScreen({ section = "shopping", storePag
           <View style={[styles.statCard, compactWeb && styles.compactStatCard]}><View style={[styles.statIcon, compactWeb && styles.compactStatIcon, styles.statIconGreen]}><Ionicons name="archive-outline" size={20} color="#15803d" /></View><View style={styles.statCopy}><Text style={styles.statNumber}>{archivedLists.length}</Text><Text style={styles.statLabel}>Archivadas</Text></View></View>
         </View>
 
+        <View style={{ marginTop: 12, alignSelf: "flex-start" }}>
+          <ActionButton icon="bar-chart-outline" label="Análisis de compras" onPress={() => navigation.push("ShoppingAnalysis")} />
+        </View>
+
         <View style={[styles.sectionHeader, compactWeb && styles.compactSectionHeader]}>
           <View><Text style={styles.sectionTitle}>{showHistory ? "Historial de compras" : "Mis listas"}</Text><Text style={styles.sectionSubtitle}>{showHistory ? `${purchaseHistory.length} productos comprados` : showArchived ? "Listas archivadas" : `${activeLists.length} listas activas`}</Text></View>
           <View style={styles.sectionActions}>
@@ -814,36 +855,38 @@ export default function NodeShoppingListsScreen({ section = "shopping", storePag
           </View>
         )) : <View style={styles.empty}><Ionicons name="receipt-outline" size={30} color="#94a3b8" /><Text style={styles.emptyTitle}>Aún no hay compras registradas</Text><Text style={styles.emptyText}>Al archivar una lista, sus productos marcados aparecerán aquí.</Text></View> : visibleLists.length ? <FlatList data={visibleLists} keyExtractor={(item) => item.id} renderItem={renderList} scrollEnabled={false} /> : <View style={styles.empty}><Ionicons name={showArchived ? "archive-outline" : "basket-outline"} size={30} color="#94a3b8" /><Text style={styles.emptyTitle}>{showArchived ? "No hay listas archivadas" : "Aún no tienes listas"}</Text><Text style={styles.emptyText}>{showArchived ? "Las listas que archives aparecerán aquí." : "Crea una lista para empezar a organizar tus compras."}</Text></View>}
 
+        {busy ? <View style={styles.busy}><ActivityIndicator size="small" color="#2563eb" /><Text style={styles.busyText}>Guardando cambios…</Text></View> : null}
+        <Text style={styles.footer}>Listas Node · sesión protegida con JWT</Text>
+          </>
+        )}
+      </ScrollView>
+  );
+
+  const renderDetail = ({ navigation, route }) => (
+    <ShoppingDetail navigation={navigation} available={selectedList?.id === route.params.listId}>
+      <ScrollView contentContainerStyle={[styles.content, compactWeb && styles.compactContent]} keyboardShouldPersistTaps="handled">
+        {error ? <View style={styles.errorBox}><Ionicons name="alert-circle-outline" size={19} color="#b91c1c" /><Text style={styles.errorText}>{error}</Text><Pressable onPress={() => loadLists()}><Text style={styles.retry}>Reintentar</Text></Pressable></View> : null}
         {selectedList ? (
           <View style={styles.detailCard}>
             <View style={styles.detailHeader}>
+              <Pressable accessibilityRole="button" accessibilityLabel="Volver a las listas" onPress={() => navigation.goBack()} style={styles.closeButton} hitSlop={6}>
+                <Ionicons name="arrow-back" size={23} color="#334155" />
+              </Pressable>
               <View style={{ flex: 1 }}><Text style={styles.detailTitle}>{selectedList.name}</Text><Text style={styles.detailMeta}>{selectedList.archived ? `${purchasedItems.length} productos comprados` : `${purchasedItems.length} de ${detailItems.length} productos marcados`}</Text></View>
-              <Pressable accessibilityRole="button" onPress={() => setSelectedId(null)} style={styles.closeButton}><Ionicons name="close" size={20} color="#64748b" /></Pressable>
             </View>
             {canUseStores ? <View style={styles.storeSection}>
               <View style={styles.storeInfo}><Ionicons name="storefront-outline" size={19} color="#2563eb" /><View style={styles.storeTextBlock}><Text style={styles.storeLabel}>Tienda</Text><Text style={styles.storeName}>{stores.find((store) => store.id === selectedList.storeId)?.name || (selectedList.storeId ? `Tienda ${selectedList.storeId}` : "Sin tienda asignada")}</Text></View></View>
               {!selectedList.archived ? <View style={styles.storeActions}><Pressable accessibilityRole="button" onPress={() => { setStoreError(""); setStorePickerVisible(true); if (!stores.length) loadStores(); }} style={styles.storeChoose}><Text style={styles.storeChooseText}>{selectedList.storeId ? "Cambiar" : "Asignar"}</Text></Pressable>{selectedList.storeId ? <Pressable accessibilityRole="button" onPress={openStoreOffers} style={styles.storeChoose}><Ionicons name="pricetag-outline" size={15} color="#2563eb" /><Text style={styles.storeChooseText}>Ofertas</Text></Pressable> : null}</View> : null}
             </View> : null}
             {offerSubmitted ? <View style={styles.offerSubmitted}><Ionicons name="checkmark-circle-outline" size={19} color="#15803d" /><Text style={styles.offerSubmittedText}>Solicitud de oferta enviada; queda pendiente de revisión.</Text><Pressable onPress={() => setOfferSubmitted(false)}><Ionicons name="close" size={18} color="#64748b" /></Pressable></View> : null}
-            {(() => {
-              const selectedTotal = purchasedItems.reduce((sum, item) => sum + getItemSubtotal(item), 0);
-              const currency = typeof selectedList.currency === "string" ? selectedList.currency : selectedList.currency?.code || DEFAULT_CURRENCY.code;
-              return selectedList.archived ? (
-                <View style={styles.subtotalRow}>
-                  <Text style={styles.subtotalLabel}>Total de la compra</Text>
-                  <Text style={styles.subtotalValue}>{formatMoney(selectedTotal, currency)}</Text>
-                </View>
-              ) : (
-                <ProductsAndTotalRow
-                  checkedCount={purchasedItems.length}
-                  total={selectedTotal}
-                  currency={currency}
-                  onAddProduct={() => openItemEditor()}
-                  onCheckout={() => archiveList(selectedList)}
-                  disabled={busy || purchasedItems.length === 0}
-                />
-              );
-            })()}
+            {selectedList.archived ? (
+              <View style={styles.subtotalRow}>
+                <Text style={styles.subtotalLabel}>Total de la compra</Text>
+                <Text style={styles.subtotalValue}>{formatMoney(selectedTotal, listCurrency)}</Text>
+              </View>
+            ) : (
+              <ProductsAndTotalRow checkedCount={purchasedItems.length} onAddProduct={() => openItemEditor()} />
+            )}
             {detailItems.length ? detailItems.map((item) => {
               const unit = item.unit || item.priceInfo?.unit || "u";
               const currency = typeof selectedList.currency === "string" ? selectedList.currency : selectedList.currency?.code || DEFAULT_CURRENCY.code;
@@ -876,14 +919,70 @@ export default function NodeShoppingListsScreen({ section = "shopping", storePag
               <ActionButton icon="create-outline" label="Renombrar" onPress={() => openRename(selectedList)} />
               {selectedList.archived ? <ActionButton icon="refresh-outline" label="Restaurar" onPress={() => restoreList(selectedList)} /> : <ActionButton icon="archive-outline" label="Archivar" onPress={() => archiveList(selectedList)} />}
               <ActionButton icon="trash-outline" label="Eliminar" danger onPress={() => deleteList(selectedList)} />
+              {!selectedList.archived && (
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={busy || purchasedItems.length === 0}
+                  onPress={() => archiveList(selectedList)}
+                  style={({ pressed }) => [
+                    styles.checkoutInlineButton,
+                    pressed && styles.checkoutInlineButtonPressed,
+                    (busy || purchasedItems.length === 0) && styles.checkoutInlineButtonDisabled,
+                  ]}
+                >
+                  <Ionicons name="cart-outline" size={17} color="#FFFFFF" />
+                  <Text style={styles.checkoutInlineText} numberOfLines={1}>
+                    Finalizar · {formatMoney(selectedTotal, listCurrency)}
+                  </Text>
+                </Pressable>
+              )}
             </View>
           </View>
         ) : null}
         {busy ? <View style={styles.busy}><ActivityIndicator size="small" color="#2563eb" /><Text style={styles.busyText}>Guardando cambios…</Text></View> : null}
-        <Text style={styles.footer}>Listas Node · sesión protegida con JWT</Text>
-          </>
-        )}
       </ScrollView>
+    </ShoppingDetail>
+  );
+
+  return (
+    <SafeAreaView style={styles.safe}>
+      <DialogHost />
+      <View style={[styles.header, compactWeb && styles.compactHeader]}>
+        <View style={styles.brandRow}><View style={styles.logo}><Text style={styles.logoText}>S</Text></View><Text style={styles.brand}>Shopp</Text><View style={styles.mode}><Text style={styles.modeText}>NODE.JS</Text></View></View>
+        <View style={styles.headerActions}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Abrir mi perfil" onPress={onOpenProfile} style={styles.accountButton}>
+          <Ionicons name="person-circle-outline" size={19} color="#475569" /><Text style={[styles.accountText, compactWeb && styles.compactAccountText]} numberOfLines={1}>{user?.name || user?.email || "Cuenta"}</Text><Ionicons name="chevron-forward" size={16} color="#64748b" />
+        </Pressable><Pressable accessibilityRole="button" accessibilityLabel="Cerrar sesión" onPress={onSignOut} style={styles.headerIconButton}><Ionicons name="log-out-outline" size={19} color="#64748b" /></Pressable></View>
+      </View>
+
+      {section === "scanner" ? (
+          <NodeScannerUtility accessToken={accessToken} onCamera={openScanner} hint={scannerTabHint} scannedProduct={scannedProduct}
+            scanBusy={scannerLocked} syncHistory={user?.scanHistorySyncEnabled === true}
+            onScrollToTop={scrollToTop} scrollRef={screenScrollRef} compactWeb={compactWeb}
+            onDismissProduct={() => { setScannedProduct(null); setScannerTabHint(""); }}
+            isAdmin={isDashboardAdmin && __DEV__}
+            onLookup={input => {
+              if (!isSupportedRetailBarcode(normalizeBarcode(input.data))) throw new Error("Introduce un código de barras válido.");
+              return handleBarcodeScanned(input);
+            }} />
+      ) : section === "stores" ? renderOverview() : (
+        <ShoppingStack.Navigator screenOptions={{ headerShown: false, animation: "slide_from_right", contentStyle: styles.safe }}>
+          <ShoppingStack.Screen name="ShoppingOverview" listeners={{ focus: () => setSelectedId(null) }}>
+            {({ navigation }) => (
+              <ShoppingOverview navigation={navigation} listId={selectedList?.id}>
+                {renderOverview(navigation)}
+              </ShoppingOverview>
+            )}
+          </ShoppingStack.Screen>
+          <ShoppingStack.Screen name="ShoppingAnalysis">
+            {({ navigation }) => (
+              <ShoppingAnalysisScreen accessToken={accessToken} userId={user?.id} navigation={navigation} lists={lists} stores={stores}
+                subtotal={getItemSubtotal} formatMoney={formatMoney} create={createSuggestedList}
+                busy={busy} error={error} />
+            )}
+          </ShoppingStack.Screen>
+          <ShoppingStack.Screen name="ShoppingDetail">{renderDetail}</ShoppingStack.Screen>
+        </ShoppingStack.Navigator>
       )}
 
       <Modal visible={createVisible} transparent animationType="fade" onRequestClose={() => { setCreateVisible(false); setNewListName(""); setEditingListId(null); }}>
@@ -1042,7 +1141,8 @@ const styles = StyleSheet.create({
   hero: { minHeight: 260, overflow: "hidden", borderRadius: 24, backgroundColor: "#2563eb" }, heroContent: { zIndex: 2, padding: 22 }, heroDecorativeCircleOne: { position: "absolute", top: -80, right: -55, width: 210, height: 210, borderRadius: 105, backgroundColor: "rgba(255,255,255,0.10)" }, heroDecorativeCircleTwo: { position: "absolute", right: 35, bottom: -105, width: 190, height: 190, borderRadius: 95, backgroundColor: "rgba(255,255,255,0.08)" }, heroLabelRow: { flexDirection: "row", alignItems: "center", marginBottom: 18 }, heroIcon: { width: 40, height: 40, marginRight: 11, borderRadius: 13, borderWidth: 1, borderColor: "rgba(255,255,255,0.24)", backgroundColor: "rgba(255,255,255,0.18)", alignItems: "center", justifyContent: "center" }, eyebrow: { color: "rgba(255,255,255,0.88)", fontSize: 14, fontWeight: "700" }, heroTitle: { maxWidth: 400, color: "#fff", fontSize: 28, fontWeight: "800", lineHeight: 34, letterSpacing: -0.5 }, heroSubtitle: { marginTop: 10, maxWidth: 500, color: "rgba(255,255,255,0.82)", fontSize: 15, lineHeight: 22 }, primaryButton: { minHeight: 50, marginTop: 22, alignSelf: "flex-start", flexDirection: "row", alignItems: "center", borderRadius: 15, borderWidth: 1, borderColor: "rgba(255,255,255,0.20)", paddingHorizontal: 14, backgroundColor: "#1d4ed8" }, primaryButtonIcon: { width: 30, height: 30, marginRight: 10, borderRadius: 10, backgroundColor: "#fff", alignItems: "center", justifyContent: "center" }, primaryButtonText: { marginRight: 18, color: "#fff", fontSize: 15, fontWeight: "800" },
   statsRow: { flexDirection: "row", gap: 10, marginTop: 12 }, statCard: { flex: 1, minWidth: 0, minHeight: 80, paddingHorizontal: 13, paddingVertical: 13, flexDirection: "row", alignItems: "center", borderRadius: 18, backgroundColor: "#fff", borderWidth: 1, borderColor: "#e4e7ec" }, statIcon: { width: 42, height: 42, marginRight: 11, borderRadius: 13, alignItems: "center", justifyContent: "center" }, statIconBlue: { backgroundColor: "#eaf2ff" }, statIconGreen: { backgroundColor: "#ecfdf3" }, statCopy: { flex: 1 }, statNumber: { color: "#172033", fontSize: 25, fontWeight: "800" }, statLabel: { marginTop: 3, color: "#667085", fontSize: 13, fontWeight: "600" },
   sectionHeader: { marginTop: 30, marginBottom: 13, flexDirection: "row", alignItems: "center", justifyContent: "space-between" }, sectionActions: { flexDirection: "row", gap: 7 }, sectionTitle: { color: "#172033", fontSize: 23, fontWeight: "800" }, sectionSubtitle: { color: "#64748b", fontSize: 13, marginTop: 3 }, switchButton: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 13, paddingVertical: 10, borderRadius: 12, backgroundColor: "#eaf1ff" }, switchText: { color: "#2563eb", fontSize: 13, fontWeight: "700" },
-  listCard: { flexDirection: "row", alignItems: "center", borderRadius: 17, padding: 15, backgroundColor: "#fff", borderWidth: 1, borderColor: "#e2e8f0", marginBottom: 10 }, listCardSelected: { borderColor: "#93b4ff", backgroundColor: "#f8fbff" }, listIcon: { width: 48, height: 48, borderRadius: 15, backgroundColor: "#eaf1ff", alignItems: "center", justifyContent: "center" }, listCopy: { flex: 1, marginLeft: 13 }, listName: { color: "#172033", fontSize: 17, fontWeight: "700" }, listMeta: { color: "#64748b", fontSize: 13, marginTop: 4 },
+  listTotal: { color: "#172033", fontSize: 16, fontWeight: "700", marginHorizontal: 8, maxWidth: "42%", textAlign: "right" },
+  listCard: { flexDirection: "row", alignItems: "center", borderRadius: 17, padding: 15, backgroundColor: "#fff", borderWidth: 1, borderColor: "#e2e8f0", marginBottom: 10 }, listCardSelected: { borderColor: "#93b4ff", backgroundColor: "#f8fbff" }, listIcon: { width: 48, height: 48, borderRadius: 15, backgroundColor: "#eaf1ff", alignItems: "center", justifyContent: "center" }, listCopy: { flex: 1, minWidth: 0, marginLeft: 13 }, listName: { color: "#172033", fontSize: 17, fontWeight: "700" }, listMeta: { color: "#64748b", fontSize: 13, marginTop: 4 },
   historyCard: { flexDirection: "row", alignItems: "center", borderRadius: 15, padding: 13, backgroundColor: "#fff", borderWidth: 1, borderColor: "#e2e8f0", marginBottom: 9 }, historyIcon: { width: 42, height: 42, borderRadius: 13, backgroundColor: "#f3e8ff", alignItems: "center", justifyContent: "center" }, historyCopy: { flex: 1, marginLeft: 12 },
   empty: { alignItems: "center", padding: 30, borderRadius: 17, backgroundColor: "#fff", borderWidth: 1, borderColor: "#e2e8f0" }, emptyTitle: { marginTop: 12, color: "#334155", fontSize: 16, fontWeight: "700" }, emptyText: { marginTop: 5, color: "#64748b", textAlign: "center", fontSize: 13 }, loader: { marginVertical: 30 },
   detailCard: { marginTop: 14, padding: 18, borderRadius: 19, backgroundColor: "#fff", borderWidth: 1, borderColor: "#dbe5f3" }, detailHeader: { flexDirection: "row", alignItems: "flex-start" }, detailTitle: { color: "#172033", fontSize: 20, fontWeight: "800" }, detailMeta: { marginTop: 4, color: "#64748b", fontSize: 13 }, closeButton: { padding: 6 }, addProductButton: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7, minHeight: 44, paddingHorizontal: 10, borderRadius: 11, backgroundColor: "#eff6ff" }, addProductText: { color: "#2563eb", fontSize: 14, fontWeight: "700" }, subtotalRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", justifyContent: "space-between", gap: 8, marginTop: 10, paddingVertical: 10, paddingHorizontal: 12, backgroundColor: "#eff6ff" },
@@ -1063,6 +1163,7 @@ const styles = StyleSheet.create({
   productsText: { color: "#6B7280", fontSize: 14, fontWeight: "600" },
   checkoutActions: { flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-end", gap: 8, maxWidth: "100%", marginLeft: "auto" },
   checkoutInlineButton: {
+    marginLeft: "auto",
     flexDirection: "row",
     alignItems: "center",
     gap: 7,
@@ -1077,7 +1178,7 @@ const styles = StyleSheet.create({
   checkoutInlineText: { flexShrink: 1, color: "#FFFFFF", fontSize: 14, fontWeight: "700" },
   subtotalLabel: { color: "#1e3a8a", fontSize: 16, fontWeight: "700" },
   subtotalValue: { marginLeft: "auto", color: "#172554", fontSize: 30, fontWeight: "900", fontVariant: ["tabular-nums"], textAlign: "right" },
-  itemRow: { minHeight: 58, flexDirection: "row", alignItems: "center", gap: 8 }, checkbox: { width: 22, height: 22, borderRadius: 7, borderWidth: 1.5, borderColor: "#94a3b8", alignItems: "center", justifyContent: "center" }, checkboxChecked: { backgroundColor: "#2563eb", borderColor: "#2563eb" }, itemCopy: { flex: 1, paddingVertical: 8 }, itemName: { color: "#334155", fontSize: 15, fontWeight: "600" }, itemMeta: { color: "#64748b", fontSize: 11, marginTop: 3 }, itemUnavailable: { color: "#64748b", textDecorationLine: "line-through" }, noItems: { paddingVertical: 18, color: "#64748b", fontSize: 14 }, detailActions: { flexDirection: "row", gap: 9, marginTop: 15 }, actionButton: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, minHeight: 40, paddingHorizontal: 12, borderRadius: 11, backgroundColor: "#eff6ff" }, actionDanger: { backgroundColor: "#fef2f2" }, actionText: { color: "#2563eb", fontSize: 13, fontWeight: "700" }, actionDangerText: { color: "#dc2626" },
+  itemRow: { minHeight: 58, flexDirection: "row", alignItems: "center", gap: 8 }, checkbox: { width: 22, height: 22, borderRadius: 7, borderWidth: 1.5, borderColor: "#94a3b8", alignItems: "center", justifyContent: "center" }, checkboxChecked: { backgroundColor: "#2563eb", borderColor: "#2563eb" }, itemCopy: { flex: 1, paddingVertical: 8 }, itemName: { color: "#334155", fontSize: 15, fontWeight: "600" }, itemMeta: { color: "#64748b", fontSize: 11, marginTop: 3 }, itemUnavailable: { color: "#64748b", textDecorationLine: "line-through" }, noItems: { paddingVertical: 18, color: "#64748b", fontSize: 14 }, detailActions: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 9, marginTop: 15 }, actionButton: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, minHeight: 40, paddingHorizontal: 12, borderRadius: 11, backgroundColor: "#eff6ff" }, actionDanger: { backgroundColor: "#fef2f2" }, actionText: { color: "#2563eb", fontSize: 13, fontWeight: "700" }, actionDangerText: { color: "#dc2626" },
   errorBox: { flexDirection: "row", alignItems: "center", gap: 8, padding: 12, marginBottom: 12, borderRadius: 12, backgroundColor: "#fef2f2" }, errorText: { flex: 1, color: "#991b1b", fontSize: 13 }, retry: { color: "#1d4ed8", fontSize: 13, fontWeight: "700" }, busy: { flexDirection: "row", justifyContent: "center", alignItems: "center", gap: 8, marginTop: 14 }, busyText: { color: "#64748b", fontSize: 13 }, footer: { marginTop: 27, color: "#94a3b8", textAlign: "center", fontSize: 12 },
   modalBackdrop: { flex: 1, padding: 20, justifyContent: "center", alignItems: "center", backgroundColor: "#0f172a88" }, modalCard: { width: "100%", maxWidth: 430, maxHeight: "90%", padding: 22, borderRadius: 20, backgroundColor: "#fff" }, modalTitle: { color: "#0f172a", fontSize: 21, fontWeight: "800" }, modalSubtitle: { marginTop: 6, color: "#64748b", fontSize: 14 }, modalInput: { marginTop: 10, minHeight: 46, paddingHorizontal: 13, borderRadius: 12, borderWidth: 1, borderColor: "#cbd5e1", color: "#0f172a", fontSize: 15 }, searchSpinner: { marginTop: 8 }, searchError: { marginTop: 7, color: "#b45309", fontSize: 12, lineHeight: 17 }, suggestions: { marginTop: 9, borderWidth: 1, borderColor: "#dbe5f3", borderRadius: 12, overflow: "hidden" }, suggestionsTitle: { paddingHorizontal: 11, paddingTop: 9, color: "#64748b", fontSize: 11, fontWeight: "800", textTransform: "uppercase" }, suggestionRow: { flexDirection: "row", alignItems: "center", gap: 9, paddingHorizontal: 11, paddingVertical: 9, borderTopWidth: 1, borderTopColor: "#f1f5f9" }, suggestionCopy: { flex: 1 }, suggestionName: { color: "#334155", fontSize: 13, fontWeight: "700" }, suggestionMeta: { marginTop: 2, color: "#64748b", fontSize: 11 }, fieldLabel: { marginTop: 9, color: "#475569", fontSize: 12, fontWeight: "700" }, formRow: { flexDirection: "row", gap: 10 }, formField: { flex: 1 }, formTotal: { marginTop: 14, color: "#0f172a", fontSize: 15, fontWeight: "800" }, modalActions: { flexDirection: "row", justifyContent: "flex-end", gap: 10, marginTop: 18 }, cancelButton: { minHeight: 44, justifyContent: "center", paddingHorizontal: 14 }, cancelText: { color: "#475569", fontWeight: "700" }, createButton: { minHeight: 44, minWidth: 90, alignItems: "center", justifyContent: "center", paddingHorizontal: 18, borderRadius: 11, backgroundColor: "#2563eb" }, createText: { color: "#fff", fontWeight: "800" }, disabled: { opacity: 0.45 }, pressed: { opacity: 0.78 },
   swipeProductRow: Platform.select({ web: { touchAction: "pan-y pinch-zoom", userSelect: "none" }, default: {} }),

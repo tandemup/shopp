@@ -50,7 +50,7 @@ function splitAuthorAndSingle(value) {
     : { author: "", single: text };
 }
 
-export default function CustomYouTubePlaylistCard({ playlist, userName, dateLabel, canDelete, canEdit, deleting, onDelete, onEdit, onExport, onCreateCard, shareable = false, onToggleShareable, showShareControl = false, shareDescription, isTutorial = false, isNews = false, isClassical = false, onOpenCatalog, worksCount = 0, squareArtwork = false, showItemCount = false, exportLabel = "Exportar JSON", referenceLayout = false, compactCollection = false, style }) {
+export default function CustomYouTubePlaylistCard({ playlist, userName, dateLabel, canDelete, canEdit, deleting, onDelete, onEdit, onExport, onCreateCard, shareable = false, onToggleShareable, onShareLocked, showShareControl = false, shareDescription, isTutorial = false, isNews = false, isClassical = false, onOpenCatalog, worksCount = 0, squareArtwork = false, showItemCount = false, exportLabel = "Exportar JSON", referenceLayout = false, compactCollection = false, style }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [coverFitMenuOpen, setCoverFitMenuOpen] = useState(false);
   const fitKey = referenceLayout && !isTutorial && !isNews
@@ -91,7 +91,8 @@ export default function CustomYouTubePlaylistCard({ playlist, userName, dateLabe
   const playback = usePlayback();
   const displayName = String(playlist?.title || "").trim() || userName || "Mi playlist";
   const showShareCheckbox = showShareControl || Boolean(onToggleShareable);
-  const shareDisabled = deleting || !onToggleShareable;
+  const locked = !onToggleShareable;
+  const shareDisabled = Boolean(deleting || (locked && !onShareLocked));
   const tracks = Array.isArray(playlist?.tracks) ? playlist.tracks : [];
   const itemCount = isClassical ? concertGroups(tracks).length : tracks.length;
   const activeTrack = tracks[0];
@@ -197,16 +198,17 @@ export default function CustomYouTubePlaylistCard({ playlist, userName, dateLabe
             <View style={[styles.shareRow, compactCollection && styles.collectionShareRow]}>
               <Text style={styles.itemCount}>{itemCount} {isClassical ? (itemCount === 1 ? "elemento" : "elementos") : (itemCount === 1 ? "item" : "items")}</Text>
               <Pressable
-                accessibilityRole="checkbox"
-                accessibilityLabel={`Compartir ${displayName}`}
+                accessibilityRole={locked ? "button" : "checkbox"}
+                accessibilityLabel={locked ? `Por qué no puedo compartir ${displayName}` : `Compartir ${displayName}`}
                 accessibilityHint={shareDescription}
-                accessibilityState={{ checked: shareable, disabled: shareDisabled }}
+                accessibilityState={{ checked: locked ? undefined : shareable, disabled: shareDisabled }}
                 disabled={shareDisabled}
                 onPress={(event) => {
                   event.stopPropagation();
-                  onToggleShareable?.(!shareable);
+                  if (locked) return onShareLocked?.();
+                  onToggleShareable(!shareable);
                 }}
-                style={[styles.shareControl, compactCollection && styles.collectionShareControl, shareDisabled && styles.shareControlDisabled]}
+                style={[styles.shareControl, compactCollection && styles.collectionShareControl, (locked || shareDisabled) && styles.shareControlDisabled]}
                 hitSlop={6}
               >
                 <Ionicons

@@ -69,6 +69,9 @@ export async function replaceAll(type,items){assertType(type);if(!Array.isArray(
 export async function stageBackup(type,items,lyrics,migrationId){assertType(type);if(!Array.isArray(items)||items.some(x=>x.collectionType!==type))throw new Error('Migración inválida');if(lyrics.length) throw new Error('Migración nativa de letras LRC no habilitada: utiliza PWA para importar este respaldo completo.');return modify(data=>{if(data.items.some(x=>x.collectionType===type))throw new Error('Ya existen playlists locales: se ha cancelado la migración');data.items.push(...items);data.migrations.push({id:migrationId,type,count:items.length,status:'staged',at:Date.now()});return {count:items.length,lyrics:0,migrationId,warning:'LRC no migrados en esta fase nativa'};});}
 
 const signature=item=>`${String(item.title||'').trim().toLowerCase()}|${(item.tracks||[]).map(track=>track.videoId||track.playlistId||'').join(',')}`;
+
+const undoKey = type => 'undo-import-v1:' + type;
+const revision = rows => JSON.stringify(rows.map(p => [p.id, p.updatedAt]).sort());
 export async function importBatch(type, items, lyrics, { replace = false, ownerId } = {}) {
   assertType(type);
   const scopedKey = /^@shopping\/playlist-lyrics\/track:[A-Za-z0-9_-]+$/;
@@ -85,6 +88,7 @@ export async function importBatch(type, items, lyrics, { replace = false, ownerI
   return modify(async data => {
     const inScope = item => item.collectionType === type && (ownerId === undefined || item.localOwnerId === ownerId);
     const existing = data.items.filter(inScope);
+    if (replace && !items.length) throw new Error('El archivo está vacío.');
     const known = new Set(replace ? [] : existing.map(signature));
     if (replace) data.items = data.items.filter(item => !inScope(item));
     const result = { added: 0, skipped: 0, lyricsRestored: 0, conflicts: 0, replaced: replace ? existing.length : 0 };
@@ -120,6 +124,15 @@ export async function importBatch(type, items, lyrics, { replace = false, ownerI
         if (scopedKey.test(track.lyricsKey) && !referenced.has(track.lyricsKey)) obsoleteLyrics.add(track.lyricsKey);
       }
     }
+    if (ownerId === undefined && (result.added || result.replaced)) {
+      const key = undoKey(type);
+      const snapshot = { rows: existing, after: revision(data.items.filter(inScope)), lyrics: [] };
+      for (const k of obsoleteLyrics) {
+        const raw = await AsyncStorage.getItem(k);
+        if (raw !== null) snapshot.lyrics.push([k, raw]);
+      }
+      data[key] = [snapshot, ...(data[key] || [])].slice(0, 5);
+    }
     return result;
   }, async () => {
     for (const key of obsoleteLyrics) await AsyncStorage.removeItem(key).catch(() => {});
@@ -128,5 +141,29 @@ export async function importBatch(type, items, lyrics, { replace = false, ownerI
       if (raw == null) await AsyncStorage.removeItem(key).catch(() => {});
       else await AsyncStorage.setItem(key, raw).catch(() => {});
     }
+  });
+}
+
+export async function undoImport(type) {
+  assertType(type);
+  const cleanup = [];
+  return modify(async data => {
+    const stack = data[undoKey(type)], snapshot = stack?.[0];
+    if (!snapshot) return 'empty';
+    const current = data.items.filter(p => p.collectionType === type);
+    if (revision(current) !== snapshot.after) return 'changed';
+    for (const [key, raw] of snapshot.lyrics) {
+      if (await AsyncStorage.getItem(key) === null) await AsyncStorage.setItem(key, raw);
+    }
+    data.items = [...data.items.filter(p => p.collectionType !== type), ...snapshot.rows];
+    const keys = rows => new Set(rows.flatMap(p => (p.tracks || []).map(t => t.lyricsKey)));
+    const keep = keys(data.items);
+    for (const key of keys(current)) {
+      if (/^@shopping\/playlist-lyrics\/track:[A-Za-z0-9_-]+$/.test(key) && !keep.has(key)) cleanup.push(key);
+    }
+    stack.shift();
+    return 'ok';
+  }, async () => {
+    for (const key of cleanup) await AsyncStorage.removeItem(key).catch(() => {});
   });
 }
