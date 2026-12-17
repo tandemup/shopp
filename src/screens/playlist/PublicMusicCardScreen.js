@@ -558,7 +558,7 @@ export default function PublicMusicCardScreen() {
                           })}
                         </View>
                       ) : null}
-                      {lrcLines.length > 0 && !preview ? <LyricsDisplay original={activeLyric}/> : null}
+                      {lrcLines.length > 0 && !preview ? <LyricsDisplay showSettings={false} original={activeLyric}/> : null}
                       {lyricsStatus === "error" ? <Text style={styles.lyricsError}>No se pudieron cargar las letras. {lyricsDebug ? lyricsError : "Comprueba la publicación del LRC."}</Text> : null}
                       {lyricsDebug && <Text style={styles.lyricsDiagnostic}>
                         {`LRC: ${lyricsStatus} · ${lrcLines.length} líneas · tiempo: ${positionSeconds.toFixed(1)} s · reloj YouTube: ${youtubeClockReceived ? "OK" : "sin datos"} · URL: ${currentTrack?.lyricsUrl || "(sin lyricsUrl)"}`}
