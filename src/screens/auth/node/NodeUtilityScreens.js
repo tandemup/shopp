@@ -1,6 +1,7 @@
 import { COLORS } from "@/src/constants/colors";
 import React, { useEffect, useState } from "react";
-import { Image, Linking, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
+import { Linking, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
+import { Image } from "expo-image";
 import { Ionicons } from "@expo/vector-icons";
 import * as DocumentPicker from "expo-document-picker";
 import * as FileSystem from "expo-file-system/legacy";
@@ -16,7 +17,7 @@ import { getScannedEntryByBarcode, getScannedHistory, importScannedHistory, remo
 import { parseScannedProductAnswer, SCAN_PRODUCT_FIELDS, searchScannedProductWithAi } from "@/src/services/nodeScannerLookup";
 import { combineScannerProducts, prepareScannerImport, SCANNER_PRODUCT_FORMAT } from "@/src/services/scannerProductTransfer";
 import { nodeScanHistoryApi } from "@/src/api/providers/node/scanHistory";
-import { getProductImage } from "@/src/storage/productImageStorage";
+import { getProductImages } from "@/src/storage/productImageStorage";
 import { getScannerCardThumbnail } from "@/src/services/scannerCardImageCache";
 import { normalizeUrl } from "@/src/services/urlSafety";
 import { getScannedProductImageUrl } from "@/src/utils/scannedProductModel";
@@ -391,47 +392,73 @@ function ScannedProductForm({ result, onSave, busy, onRetry, onDelete, onCancel 
 
 function ScannerHistoryCard({ item, disabled, onEdit }) {
   const imageUrl = normalizeUrl(getScannedProductImageUrl(item));
-  const [imageUri, setImageUri] = useState(null);
+  const thumbnailUrl = normalizeUrl(item.thumbnailUri || item.thumbnail_uri || item.thumbnailUrl);
+  const [images, setImages] = useState([]);
+  const [imageIndex, setImageIndex] = useState(0);
+  const imageUri = images[imageIndex];
 
   useEffect(() => {
     let active = true;
-    let objectUrl;
-    setImageUri(null);
+    const objectUrls = [];
+    setImages([]);
+    setImageIndex(0);
+
+    const asUri = (image) => {
+      if (!image) return null;
+      if (typeof image === "string") return image;
+      const uri = URL.createObjectURL(image);
+      objectUrls.push(uri);
+      return uri;
+    };
 
     async function loadImage() {
       const local = Platform.OS === "web"
-        ? await getProductImage(item.barcode, "thumbnail").catch(() => null)
+        ? await getProductImages(item.barcode).catch(() => null)
         : null;
       if (!active) return;
 
-      const image = local?.blob ?? (imageUrl
-        ? await getScannerCardThumbnail(imageUrl).catch(() => imageUrl)
-        : null);
-      if (!active || !image) return;
-      if (typeof image === "string") {
-        setImageUri(image);
-      } else {
-        objectUrl = URL.createObjectURL(image);
-        setImageUri(objectUrl);
+      // Prefer the full local photograph over the old 128 px thumbnail.
+      const localUri = asUri(local?.detail?.blob || local?.thumbnail?.blob);
+      if (localUri) {
+        const smallUri = local?.detail?.blob && local?.thumbnail?.blob
+          ? asUri(local.thumbnail.blob) : null;
+        setImages([...new Set([localUri, smallUri, imageUrl, thumbnailUrl].filter(Boolean))]);
+        return;
       }
+
+      // The persisted thumbnail is generated from the best available remote
+      // image; a direct URL remains usable if IndexedDB or CORS blocks caching.
+      const cached = imageUrl
+        ? await getScannerCardThumbnail(imageUrl).catch(() => null)
+        : null;
+      if (!active) return;
+      const cachedUri = asUri(cached);
+      setImages([...new Set([cachedUri, imageUrl, thumbnailUrl].filter(Boolean))]);
     }
 
-    loadImage();
+    loadImage().catch(() => {
+      if (active) setImages([...new Set([imageUrl, thumbnailUrl].filter(Boolean))]);
+    });
     return () => {
       active = false;
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
+      objectUrls.forEach((uri) => URL.revokeObjectURL(uri));
     };
-  }, [item.barcode, imageUrl]);
+  }, [item.barcode, item.updatedAt, imageUrl, thumbnailUrl]);
 
   return (
     <View style={[styles.card, styles.scannerHistoryCard]}>
       <Pressable accessibilityRole="button" disabled={disabled} onPress={onEdit} style={styles.scannerHistoryEdit}>
-        {imageUri ? (
-          <Image source={{ uri: imageUri }} style={styles.scannerHistoryImage}
-            resizeMode="cover" onError={() => setImageUri(null)} />
-        ) : (
-          <View style={styles.scannerHistoryPlaceholder}><Ionicons name="barcode-outline" size={24} color="#64748b" /></View>
-        )}
+        <View style={styles.scannerHistoryMedia}>
+          {imageUri ? (
+            <Image source={{ uri: imageUri }} style={styles.scannerHistoryImage}
+              contentFit="contain"
+              cachePolicy={imageUri.startsWith("blob:") ? "memory" : "memory-disk"}
+              recyclingKey={`${item.barcode}:${imageUri}`}
+              onError={() => setImageIndex((index) => index === imageIndex ? index + 1 : index)} />
+          ) : (
+            <Ionicons name="barcode-outline" size={28} color="#94a3b8" />
+          )}
+        </View>
         <View style={[styles.copy, styles.scannerHistoryCopy]}>
           <Text style={styles.label}>{item.name || "Producto sin identificar"}</Text>
           <Text style={styles.description}>{item.barcode}{item.brand ? ` · ${item.brand}` : ""}</Text>
@@ -670,7 +697,7 @@ export function NodeScannerUtility({ accessToken, onCamera, onLookup, hint, isAd
           <UtilityCard icon="time-outline" title="Historial de escaneos" subtitle="Ver productos y códigos escaneados." disabled={busy} onPress={() => run(async () => setHistory(await loadHistory()))} />
         </>
       ) : (
-        <>
+        <View style={styles.historyLayout}>
           <UtilityCard icon="arrow-back" title="Volver al Escáner" onPress={() => {
             setEditingBarcode(null);
             setHistorySearch("");
@@ -714,7 +741,7 @@ export function NodeScannerUtility({ accessToken, onCamera, onLookup, hint, isAd
             <ScannerHistoryCard key={item.barcode} item={item} disabled={busy}
               onEdit={() => { setMessage(""); setEditingBarcode(item.barcode); }} />
           ))}
-        </>
+        </View>
       )}
     </View>
   );
@@ -773,10 +800,11 @@ const styles = StyleSheet.create({
   row: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   button: { padding: 10, borderWidth: 1, borderColor: "#bfdbfe", borderRadius: 10, backgroundColor: "#eff6ff" },
   buttonText: { fontWeight: "750", color: "#1d4ed8" },
-  scannerHistoryCard: { padding: 0, borderRadius: 0, overflow: "hidden" },
-  scannerHistoryEdit: { flex: 1, minWidth: 0, minHeight: 84, alignSelf: "stretch", flexDirection: "row", alignItems: "center", gap: 12, paddingRight: 12 },
-  scannerHistoryImage: { width: 84, alignSelf: "stretch", backgroundColor: "#f8fafc" },
-  scannerHistoryPlaceholder: { width: 84, alignSelf: "stretch", alignItems: "center", justifyContent: "center", backgroundColor: "#f8fafc" },
+  historyLayout: { width: "100%", maxWidth: 620, alignSelf: "center", gap: 14 },
+  scannerHistoryCard: { padding: 0, borderRadius: 0, overflow: "hidden", width: "100%" },
+  scannerHistoryEdit: { flex: 1, minWidth: 0, minHeight: 152, alignSelf: "stretch", flexDirection: "row", alignItems: "center", gap: 12, padding: 10 },
+  scannerHistoryMedia: { width: "36%", maxWidth: 156, height: 140, flexShrink: 0, alignItems: "center", justifyContent: "center", backgroundColor: "#fff" },
+  scannerHistoryImage: { width: "100%", height: "100%" },
   scannerHistoryCopy: { paddingVertical: 10 },
   historySearchBar: { flexDirection: "row", alignItems: "center", minHeight: 48, borderWidth: 1, borderColor: "#cbd5e1", backgroundColor: "#fff" },
   historySearchFocused: { borderColor: "#64748b" },

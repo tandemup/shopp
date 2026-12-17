@@ -490,49 +490,205 @@ function clearProductReviews() {
   feedback('reviews-feedback', '');
 }
 
-function renderProductReviews(submissions) {
-  const cards = submissions.map(item => {
-    const card = document.createElement('article');
-    card.className = 'review-card';
-    const title = document.createElement('h2');
-    title.textContent = item.name || 'Producto sin nombre';
-    const details = document.createElement('p');
-    details.className = 'muted';
-    details.textContent = [
-      'Código ' + item.barcode, item.brand, item.category,
-      item.submitterEmail || item.submittedBy,
-      item.createdAt && timestamp.format(new Date(item.createdAt)),
-    ].filter(Boolean).join(' · ');
-    card.append(title, details);
-    if (item.notes) {
-      const notes = document.createElement('p');
-      notes.textContent = item.notes;
-      card.append(notes);
-    }
-    const actions = document.createElement('div');
-    actions.className = 'user-actions';
-    for (const [action, label] of [['reject', 'Rechazar'], ['approve', 'Aprobar']]) {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = 'button ' + (action === 'approve' ? 'button-primary' : 'button-secondary');
-      button.textContent = label;
-      button.addEventListener('click', () => {
-        if (reviewBusy || reviewDialog.open) return;
-        pendingReviewAction = { item, action };
-        write('confirm-review-title', label + ' propuesta');
-        write('confirm-review-copy', action === 'approve'
-          ? 'Se publicará «' + title.textContent + '» en el catálogo compartido.'
-          : 'Se marcará como rechazada la propuesta «' + title.textContent + '».');
-        write('confirm-review-action', label);
-        reviewDialog.returnValue = 'cancel';
-        reviewDialog.showModal();
+const reviewFields = [
+  ['barcode', 'Código de barras *'], ['name', 'Nombre del producto *'],
+  ['brand', 'Marca'], ['productType', 'Tipo de producto'],
+  ['category', 'Categoría'], ['subcategory', 'Subcategoría'],
+  ['imageUrl', 'URL de la imagen', true], ['thumbnailUri', 'URL o URI de la miniatura', true],
+  ['productUrl', 'URL del producto', true], ['notes', 'Notas del producto', true],
+];
+const reviewDetailGroups = [
+  ['Alimentos y supermercado', ['Alimentos', 'Supermercado'], [
+    ['quantity', 'Cantidad o formato'], ['manufacturer', 'Fabricante'], ['countryOfOrigin', 'País de origen'],
+    ['ingredients', 'Ingredientes', true], ['allergens', 'Alérgenos', true],
+  ]],
+  ['Libros', ['Libros'], [
+    ['authors', 'Autor o autores'], ['isbn13', 'ISBN-13'], ['publisher', 'Editorial'],
+    ['publicationYear', 'Año de publicación'], ['language', 'Idioma'], ['pageCount', 'Número de páginas'],
+    ['format', 'Formato'], ['synopsis', 'Sinopsis breve', true],
+  ]],
+  ['Música', ['Música'], [
+    ['artist', 'Artista principal'], ['composer', 'Compositor'], ['format', 'Soporte'],
+    ['discCount', 'Número de discos'], ['label', 'Discográfica'], ['releaseYear', 'Año'],
+  ]],
+];
+const detailKeys = new Set(reviewDetailGroups.flatMap(([, , fields]) => fields.map(([key]) => key)));
+
+function reviewInput(container, label, value, { multiline = false, wide = false } = {}) {
+  const wrapper = document.createElement('label');
+  wrapper.className = 'review-field' + (wide || multiline ? ' review-field-wide' : '');
+  const caption = document.createElement('span');
+  caption.textContent = label;
+  const input = document.createElement(multiline ? 'textarea' : 'input');
+  if (multiline) input.rows = 3;
+  else input.type = 'text';
+  input.value = value ?? '';
+  input.autocomplete = 'off';
+  wrapper.append(caption, input);
+  container.append(wrapper);
+  return input;
+}
+
+function renderProductReviewCard(item) {
+  const card = document.createElement('article');
+  card.className = 'review-card';
+  const title = document.createElement('h2');
+  title.textContent = item.name || 'Producto sin nombre';
+  const meta = document.createElement('p');
+  meta.className = 'muted';
+  const sourceNames = { user_review: 'Propuesta de usuario', manual: 'Manual', scanner: 'Escáner', internet: 'Internet' };
+  const submissionDate = item.createdAt && timestamp.format(new Date(item.createdAt));
+  const updatedDate = item.updatedAt && timestamp.format(new Date(item.updatedAt));
+  meta.textContent = [
+    item.submitterEmail || item.submittedBy, sourceNames[item.source] || item.source,
+    submissionDate && 'Envío: ' + submissionDate,
+    updatedDate && 'Actualización: ' + updatedDate, 'Pendiente de revisión',
+  ].filter(Boolean).join(' · ');
+  const fields = document.createElement('div');
+  fields.className = 'review-grid';
+  const inputs = new Map(reviewFields.map(([key, label, wide]) => [
+    key, reviewInput(fields, label, item[key], { wide, multiline: key === 'notes' }),
+  ]));
+  inputs.get('barcode').inputMode = 'numeric';
+  inputs.get('barcode').maxLength = 14;
+  inputs.get('barcode').required = true;
+  inputs.get('barcode').pattern = '[0-9]{8,14}';
+  inputs.get('name').required = true;
+  const types = document.createElement('datalist');
+  types.id = 'review-types-' + item.id;
+  for (const type of ['Alimentos', 'Supermercado', 'Libros', 'Música']) {
+    const option = document.createElement('option');
+    option.value = type;
+    types.append(option);
+  }
+  inputs.get('productType').setAttribute('list', types.id);
+  card.append(title, meta, fields, types);
+
+  const original = item.details && typeof item.details === 'object' && !Array.isArray(item.details) ? item.details : {};
+  const detailInputs = new Map();
+  const detailSections = [];
+  for (const [label, typesForGroup, definitions] of reviewDetailGroups) {
+    const section = document.createElement('details');
+    section.className = 'review-details';
+    const summary = document.createElement('summary');
+    summary.textContent = 'Detalles · ' + label;
+    const grid = document.createElement('div');
+    grid.className = 'review-grid';
+    for (const [key, caption, multiline] of definitions) {
+      // 'format' is shared by books and music. Keep its two controls synchronized.
+      const current = Object.hasOwn(original, key) ? original[key] : '';
+      const input = reviewInput(grid, caption, typeof current === 'object' && current !== null ? JSON.stringify(current) : current, { multiline });
+      const entry = detailInputs.get(key) || { initial: input.value, inputs: [], value: input.value };
+      entry.inputs.push(input);
+      detailInputs.set(key, entry);
+      input.addEventListener('input', () => {
+        entry.value = input.value;
+        for (const other of entry.inputs) if (other !== input) other.value = entry.value;
       });
-      actions.append(button);
     }
-    card.append(actions);
-    return card;
+    section.append(summary, grid);
+    section.open = typesForGroup.includes(item.productType) || definitions.some(([key]) => Object.hasOwn(original, key));
+    detailSections.push([section, typesForGroup]);
+    card.append(section);
+  }
+  inputs.get('productType').addEventListener('input', () => {
+    for (const [section, typesForGroup] of detailSections) if (typesForGroup.includes(inputs.get('productType').value.trim())) section.open = true;
   });
-  if (cards.length === 0) {
+  const extras = Object.fromEntries(Object.entries(original).filter(([key]) => !detailKeys.has(key)));
+  const extraSection = document.createElement('details');
+  extraSection.className = 'review-details';
+  const extraHeading = document.createElement('summary');
+  extraHeading.textContent = 'Otros datos (JSON)';
+  extraSection.append(extraHeading);
+  const extraInput = reviewInput(extraSection, 'Campos adicionales de la ficha (objeto JSON)', JSON.stringify(extras, null, 2), { multiline: true });
+  extraInput.rows = 5;
+  extraInput.classList.add('review-json');
+  extraSection.open = Object.keys(extras).length > 0;
+  card.append(extraSection);
+  const note = reviewInput(card, 'Observaciones del administrador (no se publican)', item.reviewNote, { multiline: true });
+  const error = document.createElement('p');
+  error.className = 'review-error';
+  error.setAttribute('role', 'alert');
+  error.hidden = true;
+  card.append(error);
+
+  function getChanges() {
+    const changes = Object.fromEntries([...inputs].map(([key, input]) => [key, input.value.trim()]));
+    if (!/^\d{8,14}$/.test(changes.barcode)) {
+      inputs.get('barcode').focus();
+      throw new Error('El código debe contener entre 8 y 14 dígitos.');
+    }
+    if (!changes.name) {
+      inputs.get('name').focus();
+      throw new Error('El nombre del producto es obligatorio.');
+    }
+    let details;
+    try {
+      details = JSON.parse(extraInput.value || '{}');
+      if (!details || typeof details !== 'object' || Array.isArray(details)) throw new Error();
+      if (Object.keys(details).some(key => detailKeys.has(key))) throw new Error('Los campos específicos deben editarse en su sección.');
+    } catch (cause) {
+      extraSection.open = true;
+      extraInput.focus();
+      throw new Error(cause.message === 'Los campos específicos deben editarse en su sección.' ? cause.message : 'Los datos adicionales deben ser un objeto JSON válido.');
+    }
+    for (const [key, entry] of detailInputs) {
+      if (entry.value === entry.initial && Object.hasOwn(original, key)) {
+        Object.defineProperty(details, key, { value: original[key], enumerable: true, writable: true, configurable: true });
+      } else if (entry.value.trim()) {
+        Object.defineProperty(details, key, { value: entry.value.trim(), enumerable: true, writable: true, configurable: true });
+      }
+    }
+    changes.details = Object.keys(details).length ? details : (item.details == null ? null : {});
+    changes.reviewNote = note.value.trim();
+    return changes;
+  }
+
+  const actions = document.createElement('div');
+  actions.className = 'user-actions review-actions';
+  for (const [action, label, style] of [
+    ['save', 'Guardar cambios', 'button-secondary'],
+    ['reject', 'Rechazar', 'button-danger'],
+    ['approve', 'Guardar y aprobar', 'button-primary'],
+  ]) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'button ' + style;
+    button.textContent = label;
+    button.addEventListener('click', () => {
+      if (reviewBusy || reviewDialog.open) return;
+      error.hidden = true;
+      let changes;
+      try {
+        changes = action === 'reject' ? { reviewNote: note.value.trim() } : getChanges();
+      } catch (cause) {
+        error.textContent = cause.message;
+        error.hidden = false;
+        return;
+      }
+      const selected = { item, action, changes, card, error };
+      if (action === 'save') {
+        void runReviewRequest(selected);
+        return;
+      }
+      pendingReviewAction = selected;
+      write('confirm-review-title', action === 'approve' ? 'Aprobar propuesta' : 'Rechazar propuesta');
+      write('confirm-review-copy', action === 'approve'
+        ? 'Se guardarán los cambios y se publicará «' + changes.name + '» en el catálogo compartido.'
+        : 'Se rechazará «' + title.textContent + '». Solo se guardarán las observaciones del administrador.');
+      write('confirm-review-action', action === 'approve' ? 'Aprobar' : 'Rechazar');
+      reviewDialog.returnValue = 'cancel';
+      reviewDialog.showModal();
+    });
+    actions.append(button);
+  }
+  card.append(actions);
+  return card;
+}
+
+function renderProductReviews(submissions) {
+  const cards = submissions.map(renderProductReviewCard);
+  if (!cards.length) {
     const empty = document.createElement('p');
     empty.textContent = 'No hay propuestas pendientes.';
     cards.push(empty);
@@ -545,29 +701,48 @@ async function runReviewRequest(action) {
   const authorization = token;
   reviewBusy = true;
   reloadReviews.disabled = true;
-  feedback('reviews-feedback', 'Consultando propuestas…');
+  for (const input of reviewList.querySelectorAll('button, input, textarea')) input.disabled = true;
+  feedback('reviews-feedback', action ? 'Guardando revisión…' : 'Consultando propuestas…');
   try {
     if (action) {
-      const path = reviewPath + '/' + encodeURIComponent(action.item.id) + '/' + action.action;
-      await request(path, { method: 'POST', authorization, body: {} });
+      const { item, changes, card } = action;
+      const path = reviewPath + '/' + encodeURIComponent(item.id);
+      if (action.action === 'save') {
+        const result = await request(path, { method: 'PATCH', authorization, body: changes });
+        if (authorization !== token) return;
+        card.replaceWith(renderProductReviewCard(result.submission));
+        feedback('reviews-feedback', 'Cambios guardados. La propuesta sigue pendiente.');
+      } else {
+        const body = action.action === 'approve' ? { changes } : changes;
+        await request(path + '/' + action.action, { method: 'POST', authorization, body });
+        if (authorization !== token) return;
+        card.remove();
+        if (!reviewList.children.length) renderProductReviews([]);
+        feedback('reviews-feedback', action.action === 'approve' ? 'Producto aprobado y publicado.' : 'Propuesta rechazada.');
+        void refresh();
+      }
+    } else {
+      const result = await request(reviewPath + '?status=pending_review&limit=300', { authorization });
+      if (authorization !== token) return;
+      renderProductReviews(result.submissions);
+      feedback('reviews-feedback', '');
     }
-    const result = await request(reviewPath + '?status=pending_review&limit=300', { authorization });
-    if (authorization !== token) return;
-    renderProductReviews(result.submissions);
-    feedback('reviews-feedback', action ? 'Revisión guardada.' : '');
-    if (action) void refresh();
   } catch (error) {
     if (authorization !== token) return;
     if (error.status === 401 || error.status === 403) {
       void closeSession('Vuelve a entrar con una cuenta de administrador.');
       return;
     }
-    if (action) reviewList.replaceChildren();
     feedback('reviews-feedback', error.message);
+    if (action) {
+      action.error.textContent = error.message;
+      action.error.hidden = false;
+    }
   } finally {
     if (authorization === token) {
       reviewBusy = false;
       reloadReviews.disabled = false;
+      for (const input of reviewList.querySelectorAll('button, input, textarea')) input.disabled = false;
     }
   }
 }
