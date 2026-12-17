@@ -40,6 +40,7 @@ app.use((req, res, next) => {
 app.use(['/api/v1/music-playlists', '/api/v1/classical-playlists'], express.json({ limit: '12mb' }));
 app.use('/api/v1/chat/media', chatMediaRouter);
 app.use('/api/v1/chat/shared-playlists', express.json({ limit: '512kb' }));
+app.post('/api/v1/shopping/local-items', express.json({ limit: '12mb' }));
 app.post('/api/v1/shopping/user-data', express.json({ limit: '12mb' }));
 app.use('/api/v1/link-library', linkLibraryRouter);
 app.use(express.json({ limit: '64kb' }));

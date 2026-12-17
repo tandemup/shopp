@@ -43,6 +43,13 @@ import {
   getCollectionCover,
 } from "@/src/services/cardCoverResolver";
 
+// Imágenes PNG transparentes para la vista previa en Expo web y nativo.
+// La impresión conserva el SVG vectorial generado por makeAirmailBorderSvg.
+const FRONT_BORDER_PREVIEWS = {
+  classic: require("../../../assets/images/music-card-border-classic.png"),
+  "yellow-black": require("../../../assets/images/music-card-border-warning.png"),
+};
+
 const DEFAULT_CONTACT_EMAIL = "info@ramshopp.com";
 const DEFAULT_LANDING_URL = "https://ramworks.netlify.app";
 
@@ -409,6 +416,78 @@ function getFrontTone(toneId) {
   return FRONT_TONES.find((option) => option.id === toneId) || FRONT_TONES[0];
 }
 
+// Marco de correo aéreo: geometría común para vista previa e impresión.
+// Todas las coordenadas están en mm, sin modificar el tamaño de la tarjeta.
+function makeAirmailBorderPaths(styleId = "classic") {
+  const width = 90, height = 56, border = 2.5;
+  const white = `M0 0H${width}V${height}H0Z M${border} ${border}H${width - border}V${height - border}H${border}Z`;
+  const rectangles = [
+    [0, 0, width, border],
+    [0, height - border, width, height],
+    [0, border, border, height - border],
+    [width - border, border, width, height - border],
+  ];
+  // Recorta cada banda diagonal (x+y constante) por los cuatro bordes.
+  // Se evita utilizar identificadores SVG repetidos en las hojas A4.
+  const clip = (points, threshold, sign) => {
+    const result = [];
+    for (let i = 0; i < points.length; i++) {
+      const a = points[i], b = points[(i + 1) % points.length];
+      const da = sign * (a[0] + a[1] - threshold);
+      const db = sign * (b[0] + b[1] - threshold);
+      if (da >= 0) result.push(a);
+      if ((da >= 0) !== (db >= 0)) {
+        const t = da / (da - db);
+        result.push([a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])]);
+      }
+    }
+    return result;
+  };
+  const stripes = (phase, stripeWidth = 4) => {
+    const paths = [];
+    for (let start = phase - 12; start < width + height; start += 12) {
+      for (const [x0, y0, x1, y1] of rectangles) {
+        const rect = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+        const points = clip(clip(rect, start, 1), start + stripeWidth, -1);
+        if (points.length >= 3) {
+          paths.push(points.map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(3)} ${y.toFixed(3)}`).join("") + "Z");
+        }
+      }
+    }
+    return paths.join(" ");
+  };
+  if (styleId === "yellow-black") {
+    return [
+      { d: white, fill: "#facc15" },
+      { d: stripes(0, 6), fill: "#171717" },
+    ];
+  }
+  return [
+    { d: white, fill: "#ffffff" },
+    { d: stripes(0), fill: "#c73848" },
+    { d: stripes(6), fill: "#24599b" },
+  ];
+}
+
+const AIRMAIL_BORDER_PATHS = makeAirmailBorderPaths();
+const YELLOW_BLACK_BORDER_PATHS = makeAirmailBorderPaths("yellow-black");
+const FRONT_BORDER_OPTIONS = [
+  { id: "classic", label: "Rojo y azul", colors: ["#c73848", "#ffffff", "#24599b"] },
+  { id: "yellow-black", label: "Amarillo y negro", colors: ["#facc15", "#171717"] },
+  { id: "none", label: "Sin borde", colors: [] },
+];
+const DEFAULT_FRONT_BORDER_ID = "yellow-black";
+
+function getFrontBorderPaths(styleId) {
+  if (styleId === "none") return [];
+  return styleId === "yellow-black" ? YELLOW_BLACK_BORDER_PATHS : AIRMAIL_BORDER_PATHS;
+}
+
+function makeAirmailBorderSvg(styleId) {
+  if (styleId === "none") return "";
+  return `<svg class="airmail-border" xmlns="http://www.w3.org/2000/svg" width="90mm" height="56mm" viewBox="0 0 90 56" aria-hidden="true">${getFrontBorderPaths(styleId).map(({ d, fill }) => `<path d="${d}" fill="${fill}" fill-rule="evenodd"/>`).join("")}</svg>`;
+}
+
 function buildPrintHtml({
   title,
   author,
@@ -430,6 +509,7 @@ function buildPrintHtml({
   backInsetEnabled,
   backInsetMm,
   frontBackground,
+  frontBorderId = DEFAULT_FRONT_BORDER_ID,
   backPanelBg,
   backFrameBg,
   qrBackground,
@@ -523,6 +603,7 @@ function buildPrintHtml({
 
   // ANVERSO: presentación de Shopp, email y landing page.
   const front = () => `<div class="card-wrap"><div class="card front">
+    ${makeAirmailBorderSvg(frontBorderId)}
     <div class="shopp-mark">S</div>
     <div class="front-copy">
       <div class="brand">Shopp</div>
@@ -595,7 +676,8 @@ function buildPrintHtml({
     .grid-vector{display:block;position:absolute;top:0;left:0;width:180mm;height:280mm;overflow:visible;pointer-events:none}
     /* Guía del reverso proyectada sobre el anverso, con estilo independiente. */
     .reverse-grid-guide{position:absolute;width:180mm;height:280mm;z-index:6;pointer-events:none}
-    .front{display:flex;align-items:center;padding:7mm;background:${frontBg}}
+    .front{position:relative;display:flex;align-items:center;padding:7mm;background:${frontBg}}
+    .airmail-border{display:block;position:absolute;inset:0;width:90mm;height:56mm;pointer-events:none}
     .shopp-mark{width:18mm;height:18mm;border-radius:5mm;background:#2563eb;color:#fff;display:flex;align-items:center;justify-content:center;font-size:25pt;font-weight:900;flex:0 0 18mm;margin-right:6mm}
     .front-copy{min-width:0;flex:1}.brand{font-size:15pt;color:#2563eb;font-weight:900;margin-bottom:1.5mm}.front h1{font-size:10.5pt;line-height:1.18;margin:0 0 1.5mm}.front-text{font-size:7.4pt;color:#64748b;margin:0 0 3mm}
     .contact{display:flex;align-items:baseline;gap:2mm;margin-top:1.2mm;min-width:0}.contact span{font-size:6.5pt;text-transform:uppercase;color:#64748b;font-weight:700;min-width:9mm}.contact strong{font-size:7.5pt;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -1034,6 +1116,7 @@ export function MusicCardPrintEditor({
     DEFAULT_BACK_FRAME_TONE,
   );
   const [frontToneId, setFrontToneId] = useState(DEFAULT_FRONT_TONE);
+  const [frontBorderId, setFrontBorderId] = useState(DEFAULT_FRONT_BORDER_ID);
   const [qrBackgroundId, setQrBackgroundId] = useState("white");
   const templateTrackSignature = () =>
     validTracks
@@ -1090,6 +1173,7 @@ export function MusicCardPrintEditor({
         backPanelToneId,
         backFrameToneId,
         frontToneId,
+        frontBorderId,
         qrBackgroundId,
         contactEmail,
         landingUrl,
@@ -1312,6 +1396,12 @@ export function MusicCardPrintEditor({
       ["landingUrl", setLandingUrl],
     ])
       if (typeof o[key] === "string") setter(o[key]);
+    // Las plantillas anteriores conservan el borde clásico.
+    setFrontBorderId(
+      FRONT_BORDER_OPTIONS.some((option) => option.id === o.frontBorderId)
+        ? o.frontBorderId
+        : "classic",
+    );
     setTemplateName(template.name);
     setVerifiedSelections({});
     showNotice(
@@ -2780,6 +2870,7 @@ export function MusicCardPrintEditor({
       backInsetEnabled,
       backInsetMm,
       frontBackground: frontTone.printBackground || frontTone.bg,
+      frontBorderId,
       backPanelBg: backPanelTone.printBackground || backPanelTone.bg,
       backFrameBg: backFrameTone.printBackground || backFrameTone.bg,
       qrBackground:
@@ -3612,6 +3703,31 @@ export function MusicCardPrintEditor({
                 </Text>
               </View>
             </View>
+            <Text style={styles.subsectionTitle}>Borde del anverso</Text>
+            <View style={styles.toneGrid}>
+              {FRONT_BORDER_OPTIONS.map((option) => (
+                <Pressable
+                  key={option.id}
+                  onPress={() => setFrontBorderId(option.id)}
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected: frontBorderId === option.id }}
+                  style={[
+                    styles.toneChip,
+                    frontBorderId === option.id && styles.toneChipActive,
+                  ]}
+                >
+                  <View style={[styles.toneSwatch, { flexDirection: "row", overflow: "hidden" }]}>
+                    {option.id === "none" ? (
+                      <Ionicons name="close-outline" size={14} color="#64748b" />
+                    ) : option.colors.map((color) => (
+                      <View key={color} style={{ flex: 1, backgroundColor: color }} />
+                    ))}
+                  </View>
+                  <Text style={styles.toneLabel}>{option.label}</Text>
+                </Pressable>
+              ))}
+            </View>
+            <View style={styles.sectionDivider} />
             <Text style={styles.subsectionTitle}>Fondo del anverso</Text>
             <View style={styles.toneGrid}>
               {FRONT_TONES.map((tone) => (
@@ -3874,6 +3990,15 @@ export function MusicCardPrintEditor({
                     style={styles.frontGradientPreview}
                     resizeMode="stretch"
                     pointerEvents="none"
+                  />
+                ) : null}
+                {frontBorderId !== "none" ? (
+                  <Image
+                    source={FRONT_BORDER_PREVIEWS[frontBorderId] || FRONT_BORDER_PREVIEWS.classic}
+                    style={styles.frontGradientPreview}
+                    resizeMode="stretch"
+                    pointerEvents="none"
+                    accessible={false}
                   />
                 ) : null}
                 <View style={styles.shoppLogo}>
@@ -5650,6 +5775,8 @@ const styles = StyleSheet.create({
     marginBottom: 5,
   },
   shoppFrontCard: {
+    borderWidth: 0,
+    overflow: "hidden",
     alignItems: "center",
     backgroundColor: "#f8fafc",
     padding: 20,

@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { randomUUID } from 'node:crypto';
 import { pool } from '../db.js';
-import { requireAuth } from '../middleware/auth.js';
+import { requireAuth, requireAdmin } from '../middleware/auth.js';
 import { normalizeBarcode, readPayload, scanFromRow } from './scanHistory.js';
 
 export const shoppingListsRouter = Router();
@@ -12,6 +12,28 @@ const fail = (res, status, code, message) => res.status(status).json({ error: { 
 const cleanId = (value) => typeof value === 'string' && idPattern.test(value) ? value : null;
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const asData = (value, reserved) => Object.fromEntries(Object.entries(value).filter(([key]) => !reserved.includes(key)));
+
+shoppingListsRouter.post('/local-items', requireAdmin, async (req, res, next) => {
+  const { importBatchId, items } = req.body ?? {};
+  if (!cleanId(importBatchId) || !Array.isArray(items) || !items.length || items.length > 150 ||
+      items.some(item => !isObject(item) || !isObject(item.rawItem) ||
+        typeof item.importKey !== 'string' || !item.importKey.trim() ||
+        Buffer.byteLength(item.importKey) > 2000)) {
+    return fail(res, 400, 'invalid_batch', 'Lote de productos locales no válido.');
+  }
+  try {
+    const { rowCount } = await pool.query(
+      `INSERT INTO shopping_items_import (owner_id, batch_id, import_key, payload)
+       SELECT $1, $2, entry->>'importKey', entry
+       FROM jsonb_array_elements($3::jsonb) AS source(entry)
+       ON CONFLICT (owner_id, import_key) DO NOTHING`,
+      [req.auth.user.id, importBatchId, JSON.stringify(items)]
+    );
+    res.json({ total: items.length, inserted: rowCount, skipped: items.length - rowCount });
+  } catch (error) {
+    next(error);
+  }
+});
 
 function validateListInput(body, { partial = false } = {}) {
   if (!isObject(body)) return 'El cuerpo debe ser un objeto JSON.';

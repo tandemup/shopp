@@ -17,6 +17,9 @@ export const nodeShoppingListsApi = Object.freeze({
   async exportData(accessToken) {
     return request("api/v1/shopping/user-data", accessToken);
   },
+  importLocalItems(accessToken, data) {
+    return request("api/v1/shopping/local-items", accessToken, { method: "POST", body: data });
+  },
   importData(accessToken, data) {
     return request("api/v1/shopping/user-data", accessToken, { method: "POST", body: data });
   },

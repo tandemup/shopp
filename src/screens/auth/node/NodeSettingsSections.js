@@ -24,6 +24,7 @@ export default function NodeSettingsSections({ user, accessToken, openBarcodeSet
       })));
       return { activeLists, archivedLists, purchaseHistory, scanHistory };
     },
+    importLocalItems: data => nodeShoppingListsApi.importLocalItems(accessToken, data),
     importData(lists, scanHistory, mode) {
       return nodeShoppingListsApi.importData(accessToken, { lists, scanHistory, mode });
     },

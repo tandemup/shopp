@@ -1,3 +1,4 @@
+import { getUserScopedStorageKey } from "@/src/storage/storageKeys";
 import { parseTransfer, readShoppingBackup } from "@/src/services/jsonTransfer";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
@@ -21,8 +22,7 @@ import * as Sharing from "expo-sharing";
 
 import { useShoppAuthActions } from "@/src/hooks/useShoppAuth";
 import { useCurrentUser } from "@/src/hooks/useCurrentUser";
-import { useConvex, useMutation, useQuery } from "convex/react";
-import { api } from "@/convex/_generated/api";
+import { useConvex } from "convex/react";
 
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -39,7 +39,6 @@ import {
   clearArchivedLists,
   clearPurchaseHistory,
   clearStorage,
-  getUserScopedStorageKey,
   STORAGE_KEYS,
   storage,
 } from "@/src/storage";
@@ -138,7 +137,7 @@ function normalizeImportString(value) {
   return text || undefined;
 }
 
-function sanitizeForConvex(value) {
+function sanitizeImportValue(value) {
   try {
     return JSON.parse(JSON.stringify(value ?? null));
   } catch (error) {
@@ -163,6 +162,7 @@ function buildImportItemsFromLists(lists) {
   return lists.flatMap((list, listIndex) => {
     const items = Array.isArray(list?.items) ? list.items : [];
 
+    const { items: ignoredItems, ...metadata } = list || {};
     return items.map((item, itemIndex) => ({
       importKey: buildImportKey(list, item, listIndex, itemIndex),
 
@@ -193,8 +193,8 @@ function buildImportItemsFromLists(lists) {
       subcategoryId: item?.subcategoryId ?? null,
       subcategoryName: item?.subcategoryName ?? null,
 
-      rawList: sanitizeForConvex(list),
-      rawItem: sanitizeForConvex(item),
+      rawList: sanitizeImportValue(metadata),
+      rawItem: sanitizeImportValue(item),
     }));
   });
 }
@@ -798,9 +798,6 @@ export default function MenuScreen({ navigation }) {
   const { signOut } = useShoppAuthActions();
   const currentUser = useCurrentUser();
   const convex = useConvex();
-  const importItemsFromAsyncStorage = useMutation(
-    api.shoppingImport.importItemsFromAsyncStorage,
-  );
   const scanHistoryStorage = useScannedHistoryStorage();
 
   const {
@@ -822,7 +819,6 @@ export default function MenuScreen({ navigation }) {
       currentUser={currentUser}
       convex={convex}
       signOut={signOut}
-      importItemsFromAsyncStorage={importItemsFromAsyncStorage}
       scanHistoryStorage={scanHistoryStorage}
       lists={{ activeLists, archivedLists, purchaseHistory }}
       reloadLists={reloadLists}
@@ -837,7 +833,7 @@ export default function MenuScreen({ navigation }) {
 }
 
 export function SettingsContent({
-  navigation, currentUser, convex, signOut, importItemsFromAsyncStorage,
+  navigation, currentUser, convex, signOut,
   scanHistoryStorage, lists, reloadLists, importUserLists, clearActiveListsState,
   clearArchivedListsState, clearAllListsState, reloadStoresFromSeed,
   tabBarHeight = 0, node,
@@ -1436,20 +1432,12 @@ export function SettingsContent({
     }
   };
 
-  const handleImportItemsToConvex = async () => {
+  const handleImportItemsToPostgreSQL = async () => {
     if (importingItems) return;
-    if (node) {
-      safeAlert(
-        "Subir items locales a Convex",
-        "Abre Shopp con el proveedor Convex, inicia sesión como administrador y vuelve a Ajustes → Migración temporal para subir los items de AsyncStorage.",
-      );
-      return;
-    }
-
-    if (!isAdmin) {
+    if (!node || !isAdmin) {
       safeAlert(
         "Acceso restringido",
-        "Solo los administradores pueden subir items a Convex.",
+        "Solo los administradores pueden subir items a PostgreSQL.",
       );
       return;
     }
@@ -1482,7 +1470,7 @@ export function SettingsContent({
       ];
       const lists = Array.from(
         new Map(
-          sourceLists.map((list, index) => [
+          sourceLists.reverse().map((list, index) => [
             String(list?.id || `legacy-list-${index}`),
             list,
           ]),
@@ -1507,7 +1495,7 @@ export function SettingsContent({
       };
 
       for (const chunk of chunks) {
-        const result = await importItemsFromAsyncStorage({
+        const result = await node.importLocalItems({
           importBatchId,
           items: chunk,
         });
@@ -1521,16 +1509,16 @@ export function SettingsContent({
         "Importación completada",
         [
           `Items encontrados: ${summary.total}`,
-          `Subidos a Convex: ${summary.inserted}`,
+          `Subidos a PostgreSQL: ${summary.inserted}`,
           `Omitidos por duplicado: ${summary.skipped}`,
         ].join("\n"),
       );
     } catch (error) {
-      console.warn("[MenuScreen] import items to Convex error", error);
+      console.warn("[MenuScreen] import items to PostgreSQL error", error);
 
       safeAlert(
         "Error al subir items",
-        error?.message || "No se pudieron subir los items a Convex.",
+        error?.message || "No se pudieron subir los items a PostgreSQL.",
       );
     } finally {
       setImportingItems(false);
@@ -1847,17 +1835,17 @@ export function SettingsContent({
             />
           </View>
 
-          {isAdmin ? (
+          {node && isAdmin ? (
             <View style={styles.section}>
               <Text style={styles.sectionTitle}>Migración temporal</Text>
 
               <SettingsCard
                 icon="cloud-upload-outline"
-                title="Subir items locales a Convex"
-                subtitle="Lee los items de AsyncStorage y los guarda en una tabla temporal"
+                title="Subir ítems locales a PostgreSQL"
+                subtitle="Copia los productos locales en una tabla de migración sin modificar tus listas"
                 badge={importingItems ? "..." : "ADMIN"}
                 disabled={importingItems}
-                onPress={handleImportItemsToConvex}
+                onPress={handleImportItemsToPostgreSQL}
               />
             </View>
           ) : null}
