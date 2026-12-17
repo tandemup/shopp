@@ -1,6 +1,6 @@
 import { COLORS } from "@/src/constants/colors";
 import React, { useEffect, useState } from "react";
-import { Linking, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
+import { FlatList, Linking, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
 import { Image } from "expo-image";
 import { Ionicons } from "@expo/vector-icons";
 import * as DocumentPicker from "expo-document-picker";
@@ -460,8 +460,8 @@ function ScannerHistoryCard({ item, disabled, onEdit }) {
           )}
         </View>
         <View style={[styles.copy, styles.scannerHistoryCopy]}>
-          <Text style={styles.label}>{item.name || "Producto sin identificar"}</Text>
-          <Text style={styles.description}>{item.barcode}{item.brand ? ` · ${item.brand}` : ""}</Text>
+          <Text style={styles.label} numberOfLines={2}>{item.name || "Producto sin identificar"}</Text>
+          <Text style={styles.description} numberOfLines={1}>{item.barcode}{item.brand ? ` · ${item.brand}` : ""}</Text>
         </View>
         <Ionicons name="chevron-forward" size={19} color="#64748b" />
       </Pressable>
@@ -473,7 +473,8 @@ function normalizeHistorySearch(value) {
   return String(value ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 }
 
-export function NodeScannerUtility({ accessToken, onCamera, onLookup, hint, isAdmin, scannedProduct, scanBusy, syncHistory, onDismissProduct, onScrollToTop }) {
+export function NodeScannerUtility({ accessToken, onCamera, onLookup, hint, isAdmin, scannedProduct, scanBusy, syncHistory, onDismissProduct, onScrollToTop, scrollRef, compactWeb }) {
+  const historyList = React.useRef(null);
   const [history, setHistory] = useState(null);
   const [historySearch, setHistorySearch] = useState("");
   const [historySearchFocused, setHistorySearchFocused] = useState(false);
@@ -629,9 +630,14 @@ export function NodeScannerUtility({ accessToken, onCamera, onLookup, hint, isAd
     ]);
   };
 
+  const scrollProps = {
+    ref: scrollRef,
+    keyboardShouldPersistTaps: "handled",
+    contentContainerStyle: [styles.screen, styles.scannerContent, compactWeb && styles.scannerCompact],
+  };
   if (editorResult) {
     return (
-      <View style={styles.screen}>
+      <ScrollView {...scrollProps}>
         <View style={styles.header}>
           <Pressable accessibilityRole="button" accessibilityLabel="Volver"
             disabled={busy || scanBusy} onPress={() => { closeEditor(); setMessage(""); }}
@@ -661,21 +667,19 @@ export function NodeScannerUtility({ accessToken, onCamera, onLookup, hint, isAd
           onCancel={() => { closeEditor(); setMessage(""); }}
           onRetry={() => onLookup({ data: editorBarcode }).catch((error) => setMessage(error.message))}
         />
-      </View>
+      </ScrollView>
     );
   }
 
-  return (
-    <View style={styles.screen}>
-      <UtilityHeader title="Escáner" subtitle="Escanea productos o tarjetas musicales con QR." busy={busy}
-        onImport={() => run(importProducts)}
-        onExport={() => run(async () => exportTransfer(
-          SCANNER_PRODUCT_FORMAT, "products", await loadHistory({ forExport: true }),
-        ))}
-      />
+  const importJson = () => run(importProducts);
+  const exportJson = () => run(async () => exportTransfer(
+    SCANNER_PRODUCT_FORMAT, "products", await loadHistory({ forExport: true }),
+  ));
+  if (!history) return (
+    <ScrollView {...scrollProps}>
+      <UtilityHeader title="Escáner" subtitle="Escanea productos o tarjetas musicales con QR."
+        busy={busy} onImport={importJson} onExport={exportJson} />
       {message ? <Text accessibilityLiveRegion="polite">{message}</Text> : null}
-      {!history ? (
-        <>
           <UtilityCard icon="barcode-outline" title="Escanear nuevo producto" subtitle="Abre la cámara para leer un código de barras." disabled={busy || scanBusy} onPress={() => onCamera("barcode")} />
           <UtilityCard icon="musical-notes-outline" title="Escanear QR de música" subtitle="Abre el enlace de YouTube de la tarjeta musical." disabled={busy || scanBusy} onPress={() => onCamera("music")} />
           {isAdmin && (
@@ -695,15 +699,25 @@ export function NodeScannerUtility({ accessToken, onCamera, onLookup, hint, isAd
           )}
           {hint ? <Text accessibilityLiveRegion="polite" style={styles.description}>{hint}</Text> : null}
           <UtilityCard icon="time-outline" title="Historial de escaneos" subtitle="Ver productos y códigos escaneados." disabled={busy} onPress={() => run(async () => setHistory(await loadHistory()))} />
-        </>
-      ) : (
-        <View style={styles.historyLayout}>
-          <UtilityCard icon="arrow-back" title="Volver al Escáner" onPress={() => {
-            setEditingBarcode(null);
-            setHistorySearch("");
-            setHistorySearchFocused(false);
-            setHistory(null);
-          }} disabled={busy} />
+    </ScrollView>
+  );
+
+  const leaveHistory = () => {
+    setMessage("");
+    setEditingBarcode(null);
+    setHistorySearch("");
+    setHistorySearchFocused(false);
+    setHistory(null);
+  };
+  return (
+    <View style={styles.historyLayout}>
+      <View style={styles.historyHeading}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Volver al Escáner"
+          style={styles.detailIcon} disabled={busy} onPress={leaveHistory}>
+          <Ionicons name="arrow-back" size={24} color="#172033" />
+        </Pressable>
+        <Text accessibilityRole="header" style={[styles.title, { flex: 1, fontSize: 24 }]}>Productos escaneados</Text>
+      </View>
           <View>
             <View style={[styles.historySearchBar, historySearchFocused && styles.historySearchFocused]}>
               <View style={styles.historySearchIcon}>
@@ -711,38 +725,39 @@ export function NodeScannerUtility({ accessToken, onCamera, onLookup, hint, isAd
               </View>
               <TextInput
                 accessibilityLabel="Buscar productos"
+                accessibilityHint="Busca por nombre, marca, código de barras o datos de la ficha."
                 placeholder="Buscar productos…"
                 placeholderTextColor={COLORS.textSoft}
                 autoCapitalize="none"
                 autoCorrect={false}
                 returnKeyType="search"
                 value={historySearch}
-                onChangeText={setHistorySearch}
+                onChangeText={value => { setHistorySearch(value); historyList.current?.scrollToOffset({offset:0,animated:false}); }}
                 onFocus={() => setHistorySearchFocused(true)}
                 onBlur={() => setHistorySearchFocused(false)}
                 style={styles.historySearchInput}
               />
               {historySearch ? (
                 <Pressable accessibilityRole="button" accessibilityLabel="Limpiar búsqueda"
-                  onPress={() => setHistorySearch("")} style={styles.historySearchIcon}>
+                  onPress={() => { setHistorySearch(""); historyList.current?.scrollToOffset({offset:0,animated:false}); }} style={styles.historySearchIcon}>
                   <Ionicons name="close-circle" size={21} color="#64748b" />
                 </Pressable>
               ) : null}
             </View>
-            <Text style={styles.historySearchHelp}>Busca por nombre, marca, código de barras o datos de la ficha.</Text>
             <Text accessibilityLiveRegion="polite" style={styles.historySearchCount}>
               {historyTerms.length ? `${visibleHistory.length} de ${history.length} productos`
                 : `${history.length} ${history.length === 1 ? "producto" : "productos"}`}
             </Text>
           </View>
-          {!history.length && <Text>No hay escaneos guardados.</Text>}
-          {history.length > 0 && !visibleHistory.length && <Text>No hay productos que coincidan con la búsqueda.</Text>}
-          {visibleHistory.map((item) => (
-            <ScannerHistoryCard key={item.barcode} item={item} disabled={busy}
-              onEdit={() => { setMessage(""); setEditingBarcode(item.barcode); }} />
-          ))}
-        </View>
-      )}
+      {message ? <Text numberOfLines={2} accessibilityLiveRegion="polite">{message}</Text> : null}
+      <FlatList ref={historyList} style={{flex:1,minHeight:0}} keyboardShouldPersistTaps="handled"
+        data={visibleHistory} extraData={busy} keyExtractor={item => String(item.barcode)}
+        initialNumToRender={8} maxToRenderPerBatch={6} windowSize={5}
+        ListEmptyComponent={<Text>{history.length ? "No hay productos que coincidan con la búsqueda." : "No hay escaneos guardados."}</Text>}
+        renderItem={({item}) => (
+          <ScannerHistoryCard item={item} disabled={busy}
+            onEdit={() => { setMessage(""); setEditingBarcode(item.barcode); }} />
+        )} />
     </View>
   );
 }
@@ -800,17 +815,19 @@ const styles = StyleSheet.create({
   row: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   button: { padding: 10, borderWidth: 1, borderColor: "#bfdbfe", borderRadius: 10, backgroundColor: "#eff6ff" },
   buttonText: { fontWeight: "750", color: "#1d4ed8" },
-  historyLayout: { width: "100%", maxWidth: 620, alignSelf: "center", gap: 14 },
-  scannerHistoryCard: { padding: 0, borderRadius: 0, overflow: "hidden", width: "100%" },
-  scannerHistoryEdit: { flex: 1, minWidth: 0, minHeight: 152, alignSelf: "stretch", flexDirection: "row", alignItems: "center", gap: 12, padding: 10 },
-  scannerHistoryMedia: { width: "36%", maxWidth: 156, height: 140, flexShrink: 0, alignItems: "center", justifyContent: "center", backgroundColor: "#fff" },
+  scannerContent: { width: "100%", maxWidth: 920, alignSelf: "center", padding: 22, paddingBottom: 40 },
+  scannerCompact: { paddingHorizontal: 12, paddingTop: 12, paddingBottom: 24 },
+  historyLayout: { flex: 1, minHeight: 0, width: "100%", maxWidth: 644, alignSelf: "center", paddingHorizontal: 12, paddingTop: 4, gap: 8 },
+  historyHeading: { flexDirection: "row", alignItems: "center", gap: 4 },
+  scannerHistoryCard: { padding: 0, marginBottom: 8, borderRadius: 0, overflow: "hidden", width: "100%" },
+  scannerHistoryEdit: { flex: 1, minWidth: 0, height: 96, flexDirection: "row", alignItems: "center", gap: 10, paddingRight: 6 },
+  scannerHistoryMedia: { height: 96, width: 96, flexShrink: 0, alignItems: "center", justifyContent: "center", backgroundColor: "#fff" },
   scannerHistoryImage: { width: "100%", height: "100%" },
-  scannerHistoryCopy: { paddingVertical: 10 },
+  scannerHistoryCopy: { flex: 1, minWidth: 0 },
   historySearchBar: { flexDirection: "row", alignItems: "center", minHeight: 48, borderWidth: 1, borderColor: "#cbd5e1", backgroundColor: "#fff" },
   historySearchFocused: { borderColor: "#64748b" },
   historySearchIcon: { width: 44, minHeight: 44, alignItems: "center", justifyContent: "center" },
   historySearchInput: { flex: 1, minWidth: 0, minHeight: 44, paddingRight: 10, paddingVertical: 8, color: "#172033", fontSize: 16, ...Platform.select({ web: { outlineStyle: "none", boxShadow: "none" } }) },
-  historySearchHelp: { marginTop: 7, textAlign: "center", color: "#64748b", fontSize: 13 },
   historySearchCount: { marginTop: 5, textAlign: "center", color: "#475569", fontWeight: "700" },
   productNotesInput: { minHeight: 128, textAlignVertical: "top" },
   productFormActions: { justifyContent: "flex-end" },
