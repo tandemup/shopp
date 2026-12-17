@@ -140,6 +140,9 @@ export async function stageBackup(type, items, lyrics, migrationId) {
 // Merge or replace a whole collection and its LRC in ONE IndexedDB transaction.
 // Music and classical share the database, but never replace one another.
 const playlistSignature = p => `${String(p.title || "").trim().toLowerCase()}|${(p.tracks || []).map(t => t.videoId || t.playlistId || "").join(",")}`;
+
+const undoKey = type => 'undo-import-v1:' + type;
+const revision = rows => JSON.stringify(rows.map(p => [p.id, p.updatedAt]).sort());
 export async function importBatch(type, items, lyrics, { replace = false, ownerId } = {}) {
   assertType(type);
   if (!Array.isArray(items) || items.some(p => p.collectionType !== type) || !Array.isArray(lyrics)) {
@@ -151,13 +154,25 @@ export async function importBatch(type, items, lyrics, { replace = false, ownerI
     !String(entry.record.fileName || '').toLowerCase().endsWith('.lrc'))) {
     throw new Error('LRC de importación inválida');
   }
-  return transaction([STORE, LRC], 'readwrite', (tx, done) => {
+  return transaction([STORE, LRC, JOURNAL], 'readwrite', (tx, done) => {
     const store = tx.objectStore(STORE), lrc = tx.objectStore(LRC);
     const request = store.getAll();
     request.onsuccess = () => {
       const all = request.result || [];
       const inScope = p => p.collectionType === type && (ownerId === undefined || p.localOwnerId === ownerId);
       const current = all.filter(inScope);
+      if (replace && !items.length) { tx.abort(); return; }
+      const history = tx.objectStore(JOURNAL);
+      const snapshot = { rows: current, lyrics: [] };
+      // Queue reads before any deletions. The journal write runs last.
+      if (ownerId === undefined && replace) {
+        for (const key of referencedLyrics(current)) {
+          const read = lrc.get(key);
+          read.onsuccess = () => {
+            if (read.result !== undefined) snapshot.lyrics.push([key, read.result]);
+          };
+        }
+      }
       const known = new Set(replace ? [] : current.map(playlistSignature));
       if (replace) current.forEach(p => store.delete(p.id));
       const result = { added: 0, skipped: 0, lyricsRestored: 0, conflicts: 0,
@@ -193,6 +208,12 @@ export async function importBatch(type, items, lyrics, { replace = false, ownerI
         for (const old of current) for (const key of oldLyrics(old)) {
           if (!inUse.has(key)) lrc.delete(key);
         }
+      }
+      if (ownerId === undefined && (added.length || result.replaced)) {
+        const id = undoKey(type);
+        snapshot.after = revision(retained.filter(inScope));
+        const prior = history.get(id);
+        prior.onsuccess = () => history.put({ id, stack: [snapshot, ...(prior.result?.stack || [])].slice(0, 5) });
       }
       done(result);
     };
@@ -304,5 +325,35 @@ export async function auditLocalPlaylists(type) {
     };
     recordsReq.onsuccess = () => { records = recordsReq.result; inspect(); };
     keysReq.onsuccess = () => { keys = keysReq.result; inspect(); };
+  });
+}
+
+export async function undoImport(type) {
+  assertType(type);
+  return transaction([STORE, LRC, JOURNAL], 'readwrite', (tx, done) => {
+    const history = tx.objectStore(JOURNAL), store = tx.objectStore(STORE), lyrics = tx.objectStore(LRC);
+    const req = history.get(undoKey(type));
+    req.onsuccess = () => {
+      const entry = req.result, snapshot = entry?.stack?.[0];
+      if (!snapshot) { done('empty'); return; }
+      const read = store.getAll();
+      read.onsuccess = () => {
+        const current = read.result.filter(p => p.collectionType === type);
+        if (revision(current) !== snapshot.after) { done('changed'); return; }
+        const keep = referencedLyrics([...read.result.filter(p => p.collectionType !== type), ...snapshot.rows]);
+        for (const key of referencedLyrics(current)) if (!keep.has(key)) lyrics.delete(key);
+        for (const [key, record] of snapshot.lyrics) {
+          const existing = lyrics.get(key);
+          existing.onsuccess = () => {
+            if (existing.result === undefined) lyrics.add(record, key);
+          };
+        }
+        current.forEach(row => store.delete(row.id));
+        snapshot.rows.forEach(row => store.add(row));
+        entry.stack.shift();
+        history.put(entry);
+        done('ok');
+      };
+    };
   });
 }

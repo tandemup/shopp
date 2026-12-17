@@ -6,7 +6,7 @@ import { ActivityIndicator, BackHandler, FlatList, Image, Modal, Platform, Press
 import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
 import { Ionicons } from '@expo/vector-icons';
-import { safeConfirm } from '@/src/components/ui/alert/safeAlert';
+import { safeAlert, safeConfirm } from '@/src/components/ui/alert/safeAlert';
 import DialogHost from '@/src/components/ui/alert/DialogHost';
 import CustomYouTubePlaylistPlayer from '@/src/components/chat/CustomYouTubePlaylistPlayer';
 import { MusicCardPrintEditor } from '@/src/screens/playlist/PrintMusicCardScreen';
@@ -594,14 +594,16 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
       if (picked.canceled || !asset) return;
       const payload = await readPlaylistImportAsset(asset);
       const playlists = validatePlaylistImport(payload, backupType, { preserveArtwork: true });
+      if (!playlists.length) throw new Error('El archivo no contiene listas.');
+      setImportConfirmation(false);
       setPendingImport({ name: asset.name, version: payload.version, playlists });
     } catch (cause) { setError(`No se pudo leer el respaldo: ${explain(cause)}`); }
     finally { setBusy(false); }
   };
 
   const closeImportDialog = () => {
-    if (importConfirmation !== null) setImportConfirmation(null);
-    else setPendingImport(null);
+    setImportConfirmation(null);
+    setPendingImport(null);
   };
 
   const importBackup = async () => {
@@ -711,7 +713,9 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
     setBusy(true);
     setError('');
     try {
-      const saved = await localRepo.update(String(item.id || item._id), changes);
+      const saved = await localRepo.update(String(item.id || item._id), changes, {
+        unassignedOnly: Boolean(changes.localOwnerId && !item.localOwnerId),
+      });
       setLocal(current => current.map(entry => (entry.id || entry._id) === (saved.id || saved._id) ? saved : entry));
       setWorkDraft(null);
     } catch (cause) {
@@ -731,6 +735,36 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
     };
     const next = workDraft.id ? works.map(work => work.id === saved.id ? saved : work) : [...works, saved];
     return updateCard(catalog, { works: next });
+  };
+
+  const explainLock = item => {
+    if (!playlistOwnerId) {
+      safeAlert('Compartir', 'No se ha identificado tu cuenta. Vuelve a iniciar sesión para compartir.');
+      return;
+    }
+    safeConfirm('Playlist vinculada a otra cuenta',
+      'El identificador guardado no coincide con tu cuenta actual. Puedes entrar con la cuenta original o, si la lista es tuya, crear una copia privada. El original se conservará.',
+      async () => {
+        if (busy) return;
+        setBusy(true);
+        setError('');
+        try {
+          const original = await localRepo.get(item.id || item._id);
+          if (!original || original.localOwnerId !== item.localOwnerId || original.collectionType !== collection) {
+            throw new Error('La playlist ha cambiado. Vuelve a abrir la colección.');
+          }
+          const { id, _id, createdAt, updatedAt, ...content } = original;
+          const title = original.title + ' (copia)';
+          await localRepo.create({ ...content, title, localOwnerId: playlistOwnerId, shareable: false });
+          setSearchText('');
+          await refresh();
+          safeAlert('Copia privada creada', 'Marca «Compartir» en «' + title + '» cuando quieras utilizarla en el chat.');
+        } catch (cause) {
+          safeAlert('No se pudo crear la copia', explain(cause));
+        } finally {
+          setBusy(false);
+        }
+      }, { confirmText: 'Crear copia privada' });
   };
 
   const renderItem = ({ item, index }) => {
@@ -755,6 +789,7 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
           shareDescription={canToggleShare ? "Marca esta playlist como compartible."
             : playlistOwnerId ? "Esta playlist está vinculada a otra cuenta."
               : "Inicia sesión para marcar esta playlist como compartible."}
+          onShareLocked={() => explainLock(item)}
           onToggleShareable={canToggleShare
             ? shareable => updateCard(item, { shareable, localOwnerId: playlistOwnerId })
             : undefined}
@@ -915,12 +950,40 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
     />;
   }
 
+  const undoLastImport = () => {
+    setToolbarMenuOpen(false);
+    safeConfirm('¿Deshacer la última importación?',
+      'Se recuperará el estado anterior de esta sección en el dispositivo. Se conservan las cinco últimas importaciones con cambios.',
+      async () => {
+        setBusy(true);
+        setError('');
+        setMessage('');
+        try {
+          const status = await localRepo.undoImport(collection);
+          if (status === 'ok') {
+            await refresh();
+            setMessage('Importación deshecha. Se ha recuperado la colección anterior.');
+          } else {
+            safeAlert('Deshacer importación', status === 'empty'
+              ? 'Todavía no hay copias de importaciones en esta sección.'
+              : 'La colección ha cambiado desde la importación. Se han conservado tus cambios.');
+          }
+        } catch (cause) { setError(explain(cause)); }
+        finally { setBusy(false); }
+      }, { confirmText: 'Deshacer' });
+  };
+
   const secondaryActions = (
     <>
       <Pressable accessibilityRole="button" disabled={busy}
         onPress={() => { setToolbarMenuOpen(false); pickBackup(); }} style={styles.collectionButton}>
         <Ionicons name="download-outline" size={18} color="#2563eb" />
         <Text style={styles.secondaryText}>Importar</Text>
+      </Pressable>
+      <Pressable accessibilityRole="button" disabled={busy || loading}
+        onPress={undoLastImport} style={styles.collectionButton}>
+        <Ionicons name="arrow-undo-outline" size={18} color="#2563eb" />
+        <Text style={styles.secondaryText}>Deshacer última importación</Text>
       </Pressable>
       <Pressable accessibilityRole="button" disabled={busy}
         onPress={() => { setToolbarMenuOpen(false); requestExport(); }} style={styles.collectionButton}>
@@ -1157,40 +1220,30 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
                 </Text>
               </View>
             </View>
-            {importConfirmation !== null ? (
-              <View accessibilityRole="alert">
-                <Text accessibilityRole="header" style={importConfirmation ? styles.importReplaceTitle : styles.secondaryText}>
-                  {importConfirmation ? '¿Reemplazar las listas de este dispositivo?' : '¿Combinar las listas?'}
-                </Text>
-                <Text style={styles.hint}>
-                  {importConfirmation
-                    ? 'Se borrarán las listas actuales de esta sección y se sustituirán por las del archivo. Esta acción no se puede deshacer.'
-                    : 'Se conservarán las listas actuales y se añadirán las del archivo. Se omitirán los duplicados.'}
-                </Text>
-              </View>
-            ) : (
-              <>
-                {pendingImport.version === 1 ? (
-                  <Text style={styles.hint}>El JSON v1 no incluye el contenido de los archivos LRC.</Text>
-                ) : null}
-                <Pressable accessibilityRole="button" onPress={() => setImportConfirmation(false)} style={[styles.secondary, styles.importOption]}>
-                  <Ionicons name="git-merge-outline" size={20} color="#1d4ed8" />
-                  <View style={styles.modalHeading}>
-                    <Text style={styles.secondaryText}>Combinar</Text>
-                    <Text style={styles.hint}>Conserva las listas actuales y añade las del archivo. Omite los duplicados.</Text>
-                  </View>
-                </Pressable>
-                <Pressable accessibilityRole="button" onPress={() => setImportConfirmation(true)} style={[styles.secondary, styles.importOption, styles.importReplace]}>
-                  <Ionicons name="trash-outline" size={20} color="#b91c1c" />
-                  <View style={styles.modalHeading}>
-                    <Text style={styles.importReplaceTitle}>Reemplazar en este dispositivo</Text>
-                    <Text style={styles.hint}>
-                      Sustituye las listas de esta utilidad en este dispositivo por las del archivo.
-                    </Text>
-                  </View>
-                </Pressable>
-              </>
-            )}
+            <ScrollView style={{ flexShrink: 1 }}>
+            {pendingImport.version === 1 && <Text style={styles.hint}>El JSON v1 no incluye letras LRC.</Text>}
+            {[false, true].map(replace => (
+              <Pressable key={String(replace)} accessibilityRole="radio"
+                accessibilityState={{checked: importConfirmation === replace}}
+                onPress={() => setImportConfirmation(replace)}
+                style={[styles.secondary, styles.importOption, replace && styles.importReplace]}>
+                <Ionicons name={importConfirmation === replace ? 'radio-button-on' : 'radio-button-off'}
+                  size={20} color={replace ? '#b91c1c' : '#1d4ed8'} />
+                <View style={styles.modalHeading}>
+                  <Text style={replace ? styles.importReplaceTitle : styles.secondaryText}>
+                    {replace ? 'Reemplazar en este dispositivo' : 'Combinar'}
+                  </Text>
+                  <Text style={styles.hint}>{replace
+                    ? 'Sustituye todas las listas locales de esta sección, incluidas las vinculadas a otras cuentas.'
+                    : 'Conserva las listas actuales y omite duplicados.'}</Text>
+                </View>
+              </Pressable>
+            ))}
+            {importConfirmation && <Text accessibilityRole="alert" style={styles.importReplaceTitle}>
+              {local.length > pendingImport.playlists.length ? '¡Atención! Se reducirá la colección. ' : ''}
+              Se retirarán {local.length} listas y se importarán hasta {pendingImport.playlists.length}. Se guardará una copia local.
+            </Text>}
+            </ScrollView>
             <View style={styles.modalActions}>
               <Pressable accessibilityRole="button" onPress={closeImportDialog} style={styles.secondary}>
                 <Text style={styles.secondaryText}>Cancelar</Text>
@@ -1199,7 +1252,7 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
                 <Pressable accessibilityRole="button" disabled={busy} onPress={importBackup}
                   style={[styles.secondary, importConfirmation && styles.importReplace]}>
                   <Text style={importConfirmation ? styles.importReplaceTitle : styles.secondaryText}>
-                    {importConfirmation ? 'Sí, reemplazar' : 'Sí, combinar'}
+                    {importConfirmation ? 'Sí, reemplazar' : 'Combinar listas'}
                   </Text>
                 </Pressable>
               ) : null}
