@@ -1,3 +1,4 @@
+import LyricsDisplay from "./LyricsDisplay";
 import React, {
   createContext,
   useCallback,
@@ -291,15 +292,9 @@ function LyricsBelowVideo({ track, uri, time, containerStyle }) {
   };
   const original = activeText(lines);
   const translated = activeText(translation);
-  if (!original && !translated && !translation.length) return null;
-  return (
-    <View style={[styles.lyricStripBelowVideo, containerStyle, translation.length > 0 && { minHeight: 62 }]}>
-      {!!original && <Text style={styles.lyricTextBelowVideo}>{original}</Text>}
-      {!!translated && <Text style={{ color: "#f8fafc", fontSize: 14, textAlign: "center", marginTop: 3 }}>
-        {translated}
-      </Text>}
-    </View>
-  );
+  if (!lines.length && !translation.length) return null;
+  return <LyricsDisplay original={original} translation={translated}
+    bilingual={translation.length > 0} containerStyle={containerStyle}/>;
 }
 
 function DesktopLyricsPanel({ track, uri, time, title }) {
