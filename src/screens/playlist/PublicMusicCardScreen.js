@@ -578,7 +578,7 @@ export default function PublicMusicCardScreen() {
                       {lyricsDebug && <Text style={styles.lyricsDiagnostic}>
                         {`LRC: ${lyricsStatus} · ${lrcLines.length} líneas · tiempo: ${positionSeconds.toFixed(1)} s · reloj YouTube: ${youtubeClockReceived ? "OK" : "sin datos"} · URL: ${currentTrack?.lyricsUrl || "(sin lyricsUrl)"}`}
                       </Text>}
-                      <View style={[styles.playerToolbar, appView && styles.appToolbar]}>
+                      <View style={[styles.playerToolbar, appView && styles.appToolbar, compactVideo && { justifyContent: "center" }]}>
                         {compactVideo ? (
                           <View style={{ flexDirection: "row" }}>
                             <Pressable accessibilityRole="button" accessibilityLabel={currentPlaying ? "Pausar" : "Reproducir"}
@@ -602,7 +602,7 @@ export default function PublicMusicCardScreen() {
                           </Text>
                         </View>
                         )}
-                        <View style={styles.playerActions}>
+                        {!compactVideo && (<View style={styles.playerActions}>
                           <Pressable
                             onPress={() => { setPlayer(null); setPlaybackState("unstarted"); setPositionSeconds(0); setDurationSeconds(null); pendingAutoPlayRef.current = false; }}
                             style={[styles.changeButton, appView && styles.appActionButton]}
@@ -620,7 +620,7 @@ export default function PublicMusicCardScreen() {
                             <Text style={[styles.youtubeCompactText, appView && styles.appYoutubeText]}>YouTube</Text>
                             <Ionicons name="open-outline" size={12} color={appView ? "#fca5a5" : "#b91c1c"} />
                           </Pressable>
-                        </View>
+                        </View>)}
                       </View>
                     </>
                   ) : (
