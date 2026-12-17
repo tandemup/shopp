@@ -60,6 +60,16 @@ function buildDiscHeaders(works, tracks) {
   return headers;
 }
 
+function movementLabel(title, position) {
+  const match = title.match(/(?:^|\s|[:–—-])(?:[IVXLCDM]+)[.):–—-]\s*(.+)$/i);
+  const name = match ? match[1] : title;
+  let numeral = "";
+  for (const [value, symbol] of [[10,"X"],[9,"IX"],[5,"V"],[4,"IV"],[1,"I"]]) {
+    while (position >= value) { numeral += symbol; position -= value; }
+  }
+  return numeral + ". " + name;
+}
+
 const trackKey = (item) =>
   `${item?.kind || "single"}:${item?.videoId || item?.playlistId || item?.url || ""}`;
 // Avenir Next is the typeface used by the reference card. The web fallback
@@ -504,6 +514,13 @@ export default function PlaybackProvider({ children }) {
   }, [Boolean(session), expanded]);
   const track = session?.tracks[session.index];
   const logicalQueue = useMemo(() => concertGroups(session?.tracks || []), [session?.tracks]);
+  const [openGroups, setOpenGroups] = useState({});
+  const activeStart = logicalQueue.find(g => g.id && session.index >= g.start &&
+    session.index < g.start + g.tracks.length)?.start;
+  useEffect(() => { setOpenGroups({}); }, [session?.requestId]);
+  useEffect(() => {
+    if (activeStart != null) setOpenGroups(prev => ({ ...prev, [activeStart]: true }));
+  }, [activeStart, session?.requestId]);
   const lyricsUri = track?.lyricsUri || track?.lyricsUrl;
   const select = (index) => {
     if (index === session.index) {
@@ -827,6 +844,51 @@ export default function PlaybackProvider({ children }) {
     </View>
   ) : null;
 
+  const transport = (
+    <View style={styles.queueTransport}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Retroceder 1 segundo"
+        disabled={!status.ready}
+        onPress={() => player.current?.seek(
+          Math.max(0, (status.time || 0) - 1)
+        )}
+        style={styles.queueSeekButton}
+      >
+        <Ionicons name="play-back" size={18} color={status.ready ? "#f9a8d4" : "#71717a"} />
+        <Text style={styles.queueSeekLabel}>1 s</Text>
+      </Pressable>
+      <View style={styles.queueProgressArea}>
+        <Slider
+          style={styles.queueProgressSlider}
+          minimumValue={0}
+          maximumValue={Math.max(status.duration || 0, 1)}
+          value={Math.max(0, Math.min(status.time || 0, Math.max(status.duration || 0, 1)))}
+          disabled={!status.ready || !status.duration}
+          onSlidingComplete={(value) => player.current?.seek(value)}
+          minimumTrackTintColor="#ec1970"
+          maximumTrackTintColor="#52525b"
+          thumbTintColor="#ec1970"
+        />
+        <View style={styles.queueTimeRow}>
+          <Text style={styles.queueTimeText}>{formatTime(status.time || 0)}</Text>
+          <Text style={styles.queueTimeText}>{status.duration ? formatTime(status.duration) : "—:—"}</Text>
+        </View>
+      </View>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Avanzar 10 segundos"
+        disabled={!status.ready}
+        onPress={() => player.current?.seek(
+          Math.min(status.duration || Number.MAX_SAFE_INTEGER, (status.time || 0) + 10)
+        )}
+        style={styles.queueSeekButton}
+      >
+        <Ionicons name="play-forward" size={18} color={status.ready ? "#f9a8d4" : "#71717a"} />
+        <Text style={styles.queueSeekLabel}>10 s</Text>
+      </Pressable>
+    </View>
+  );
   return (
     <PlaybackContext.Provider value={context}>
       <View style={styles.root}>
@@ -1026,7 +1088,7 @@ export default function PlaybackProvider({ children }) {
                           {...playerSurfaceProps}
                         />
                       </View>
-                      <LyricsBelowVideo
+                    <LyricsBelowVideo
                         key={`lyrics-media:${session.requestId}`}
                         track={track}
                         uri={lyricsUri}
@@ -1046,7 +1108,7 @@ export default function PlaybackProvider({ children }) {
                           {...playerSurfaceProps}
                         />
                       </View>
-                      <LyricsBelowVideo
+                    <LyricsBelowVideo
                         key={`lyrics-mobile:${session.requestId}`}
                         track={track}
                         uri={lyricsUri}
@@ -1453,11 +1515,14 @@ export default function PlaybackProvider({ children }) {
                         const group = logicalQueue[groupIndex];
                         const groupActive = session.index >= group.start && session.index < group.start + group.tracks.length;
                         const first = index === group.start;
-                        if (group.id && !groupActive && !first) return null;
+                        const open = openGroups[group.start] ?? groupActive;
+                        if (group.id && !open && !first) return null;
                         const active = index === session.index;
-                        const itemTitle =
+                        const fullTitle =
                           item.title ||
                           `${session.isTutorial ? "Vídeo" : "Elemento"} ${index + 1}`;
+                        const itemTitle = group.id ? movementLabel(fullTitle, index - group.start + 1) : fullTitle;
+                        const seconds = (active && status.duration) || rememberedPlayback.current.get(trackKey(item))?.duration || item.durationSeconds;
                         const kindLabel = session.isTutorial
                           ? item.kind === "album"
                             ? "Serie"
@@ -1475,19 +1540,30 @@ export default function PlaybackProvider({ children }) {
                             </View>
                           ) : null}
                           {group.id && first ? (
-                            <Pressable accessibilityRole="button" accessibilityLabel={`Reproducir ${group.title}`}
-                              onPress={() => select(group.start)}
-                              style={[styles.queueRow, groupActive && styles.queueRowActive]}>
-                              <View style={styles.queueRowIndex}><Text style={styles.queueRowIndexText}>{groupIndex + 1}</Text></View>
-                              <View style={styles.queueRowText}>
-                                <Text style={styles.queueRowTitle}>{group.title}</Text>
-                                <Text style={styles.queueRowMeta}>{group.tracks.length} movimientos</Text>
-                              </View>
-                              <Ionicons name={groupActive ? "albums-outline" : "play-circle-outline"} size={24} color="#9ca3af" />
-                            </Pressable>
+                            <View style={[styles.queueRow, { backgroundColor: "#1c1c20" }, groupActive && styles.queueRowActive]}>
+                              <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }}
+                                accessibilityLabel={`${open ? "Contraer" : "Expandir"} ${group.title}`}
+                                onPress={() => setOpenGroups(prev => ({ ...prev, [group.start]: !open }))}
+                                style={{ flex: 1, minWidth: 0, minHeight: 48, flexDirection: "row", alignItems: "center", gap: 8 }}>
+                                <Ionicons name={open ? "chevron-down" : "chevron-forward"} size={20} color="#ddd" />
+                                <View style={styles.queueRowText}>
+                                  <Text style={styles.queueRowTitle}>{groupIndex + 1}. {group.title}</Text>
+                                  <Text style={styles.queueRowMeta}>{group.tracks.length} movimientos</Text>
+                                </View>
+                              </Pressable>
+                              <Pressable accessibilityRole="button" accessibilityLabel={`Reproducir desde el inicio: ${group.title}`}
+                                style={{ width: 44, height: 44, justifyContent: "center", alignItems: "center" }}
+                                onPress={() => {
+                                  setOpenGroups(prev => ({ ...prev, [group.start]: true }));
+                                  if (!active) select(group.start);
+                                  else { player.current?.seek(0); player.current?.play(); }
+                                }}>
+                                <Ionicons name="play-circle-outline" size={26} color="#ec1970" />
+                              </Pressable>
+                            </View>
                           ) : null}
-                          {(!group.id || groupActive) ? <View
-                            style={[styles.queueEntry, active && styles.queueEntryActive, group.id && { marginLeft: 18 }]}
+                          {(!group.id || open) ? <View
+                            style={[styles.queueEntry, active && styles.queueEntryActive]}
                           >
                           <Pressable
                             accessibilityRole="button"
@@ -1498,7 +1574,7 @@ export default function PlaybackProvider({ children }) {
                             )}
                             accessibilityState={{ selected: active }}
                             onPress={() => select(index)}
-                            style={[styles.queueRow, active && styles.queueRowActive, active && styles.queueRowIntegrated]}
+                            style={[styles.queueRow, active && styles.queueRowActive, active && styles.queueRowIntegrated, group.id && { minHeight: 54, paddingLeft: 16 }]}
                           >
                             <View
                               style={[
@@ -1506,7 +1582,7 @@ export default function PlaybackProvider({ children }) {
                                 active && styles.queueRowIndexActive,
                               ]}
                             >
-                              {active ? (
+                              {group.id && !active ? null : active ? (
                                 <Ionicons
                                   name={playing ? "pause" : "musical-note"}
                                   size={15}
@@ -1515,7 +1591,7 @@ export default function PlaybackProvider({ children }) {
                               ) : (
                                 <Text style={styles.queueRowIndexText}>{group.id ? index - group.start + 1 : groupIndex + 1}</Text>
                               )}
-                            </View>
+                                </View>
                             <View style={styles.queueRowText}>
                               <View style={styles.queueRowTitleLine}>
                                 <Text style={styles.queueRowTitle} numberOfLines={1}>
@@ -1523,65 +1599,22 @@ export default function PlaybackProvider({ children }) {
                                 </Text>
                                 <LyricsAvailabilityMark track={item} />
                               </View>
-                              <Text style={styles.queueRowMeta}>
+                              {!group.id && <Text style={styles.queueRowMeta}>
                                 {active
                                   ? playing
                                     ? "Reproduciendo"
                                     : "Seleccionada"
                                   : kindLabel}
-                              </Text>
+                              </Text>}
                             </View>
+                              {group.id && !active && <Text style={styles.queueTimeText}>{seconds > 0 ? formatTime(seconds) : "—:—"}</Text>}
                             <Ionicons
                               name={active && playing ? "pause-circle" : "play-circle-outline"}
                               size={24}
                               color={active ? "#ec1970" : "#9ca3af"}
                             />
                           </Pressable>
-                          {active ? (
-                            <View style={styles.queueTransport}>
-                              <Pressable
-                                accessibilityRole="button"
-                                accessibilityLabel="Retroceder 1 segundo"
-                                disabled={!status.ready}
-                                onPress={() => player.current?.seek(
-                                  Math.max(0, (status.time || 0) - 1)
-                                )}
-                                style={styles.queueSeekButton}
-                              >
-                                <Ionicons name="play-back" size={18} color={status.ready ? "#f9a8d4" : "#71717a"} />
-                                <Text style={styles.queueSeekLabel}>1 s</Text>
-                              </Pressable>
-                              <View style={styles.queueProgressArea}>
-                                <Slider
-                                  style={styles.queueProgressSlider}
-                                  minimumValue={0}
-                                  maximumValue={Math.max(status.duration || 0, 1)}
-                                  value={Math.max(0, Math.min(status.time || 0, Math.max(status.duration || 0, 1)))}
-                                  disabled={!status.ready || !status.duration}
-                                  onSlidingComplete={(value) => player.current?.seek(value)}
-                                  minimumTrackTintColor="#ec1970"
-                                  maximumTrackTintColor="#52525b"
-                                  thumbTintColor="#ec1970"
-                                />
-                                <View style={styles.queueTimeRow}>
-                                  <Text style={styles.queueTimeText}>{formatTime(status.time || 0)}</Text>
-                                  <Text style={styles.queueTimeText}>{status.duration ? formatTime(status.duration) : "—:—"}</Text>
-                                </View>
-                              </View>
-                              <Pressable
-                                accessibilityRole="button"
-                                accessibilityLabel="Avanzar 10 segundos"
-                                disabled={!status.ready}
-                                onPress={() => player.current?.seek(
-                                  Math.min(status.duration || Number.MAX_SAFE_INTEGER, (status.time || 0) + 10)
-                                )}
-                                style={styles.queueSeekButton}
-                              >
-                                <Ionicons name="play-forward" size={18} color={status.ready ? "#f9a8d4" : "#71717a"} />
-                                <Text style={styles.queueSeekLabel}>10 s</Text>
-                              </Pressable>
-                            </View>
-                          ) : null}
+                          {active ? transport : null}
                           </View> : null}
                           </React.Fragment>
                         );

@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Image,
   Linking,
   Platform,
   Pressable,
@@ -201,7 +202,7 @@ export default function PublicMusicCardScreen() {
           }
           const sourceTracks = Array.isArray(card.tracks) && card.tracks.length
             ? card.tracks
-            : [{ title: card.title, author: card.author, videoId: card.videoId, lyrics: card.lyrics }];
+            : [{ title: card.title, author: card.author, videoId: card.videoId, coverUrl: card.coverUrl, lyrics: card.lyrics }];
           const tracks = sourceTracks.slice(0, 100).map(normalizeTrack).filter(Boolean);
           if (!tracks.length) throw new Error("La ficha no contiene pistas reproducibles.");
           if (active) {
@@ -290,7 +291,20 @@ export default function PublicMusicCardScreen() {
   const twoColumnApp = viewMode === "app-two" && width >= 740;
   const showTracks = viewMode === "complete" || appView;
   const currentTrack = data?.tracks?.[index];
-  const embedSrc = useMemo(() => embeddedUrl(currentTrack, requestAutoPlay), [currentTrack, requestAutoPlay]);
+  // Fijar el modo al iniciar para no recargar el vídeo al girar el móvil.
+  const [compact] = useState(() => Platform.OS === "web" && isMobile);
+  const [failedCover, setFailedCover] = useState("");
+  const [muted, setMuted] = useState(false);
+  const muteRef = useRef(false);
+  const compactVideo = compact && !!currentTrack?.videoId;
+  const preview = compactVideo && !requestAutoPlay;
+  const thumb = `https://i.ytimg.com/vi/${currentTrack?.videoId}/hqdefault.jpg`;
+  const imageUrl = currentTrack?.coverUrl && failedCover !== currentTrack.coverUrl ? currentTrack.coverUrl : thumb;
+  const embedSrc = embeddedUrl(currentTrack, requestAutoPlay) + (compactVideo ? "&controls=0&fs=0" : "");
+  function command(func, args = []) {
+    frameRef.current?.contentWindow?.postMessage(JSON.stringify({ event: "command", func, args }),
+      "https://www.youtube-nocookie.com");
+  }
   const currentPlaying = playbackState === "playing" || playbackState === "buffering";
   trackIndexRef.current = index;
   tracksRef.current = data?.tracks || [];
@@ -343,7 +357,7 @@ export default function PublicMusicCardScreen() {
   }, [currentTrack?.lyricsUrl, currentTrack?.lyricsText]);
 
   useEffect(() => {
-    if (Platform.OS !== "web" || player !== "shopp") return undefined;
+    if (Platform.OS !== "web" || player !== "shopp" || preview) return undefined;
     const send = (func, args = []) => frameRef.current?.contentWindow?.postMessage(
       JSON.stringify({ event: "command", func, args }), "https://www.youtube-nocookie.com");
     const handler = event => {
@@ -353,6 +367,7 @@ export default function PublicMusicCardScreen() {
       try { message = typeof event.data === "string" ? JSON.parse(event.data) : event.data; }
       catch { return; }
       if (message?.event === "onReady") {
+        if (muteRef.current) send("mute");
         send("addEventListener", ["onStateChange"]);
         if (pendingAutoPlayRef.current) send("playVideo");
       }
@@ -394,7 +409,7 @@ export default function PublicMusicCardScreen() {
       send("getDuration");
     }, 500);
     return () => { window.removeEventListener("message", handler); window.clearInterval(timer); };
-  }, [player]);
+  }, [player, preview]);
 
   const activeLyric = useMemo(() => {
     let line = "";
@@ -419,7 +434,7 @@ export default function PublicMusicCardScreen() {
 
   function chooseTrack(nextIndex) {
     // Cada fila es un control Play/Pause, incluso si la playlist es pública.
-    if (nextIndex === index && player === "shopp") {
+    if (!preview && nextIndex === index && player === "shopp") {
       const method = currentPlaying ? "pauseVideo" : "playVideo";
       // La API IFrame controla el estado real; no suponemos éxito hasta recibir onStateChange.
       frameRef.current?.contentWindow?.postMessage(
@@ -516,7 +531,19 @@ export default function PublicMusicCardScreen() {
                   {player === "shopp" && embedSrc ? (
                     <>
                       {Platform.OS === "web" ? (
-                        <View style={[styles.videoFrame, isMobile && styles.videoFrameMobile]}>
+                        preview ? (
+                          <Pressable onPress={() => chooseTrack(index)} accessibilityRole="button"
+                            accessibilityLabel={`Reproducir ${currentTrack.title || data.title} en YouTube`}
+                            style={{ width: "100%", aspectRatio: 1, maxWidth: 512, alignSelf: "center",
+                              alignItems: "center", justifyContent: "center", backgroundColor: "#111114" }}>
+                            <Image source={{ uri: imageUrl }} resizeMode="contain" style={StyleSheet.absoluteFillObject}
+                              onError={() => { if (imageUrl !== thumb) setFailedCover(imageUrl); }} />
+                            <View style={{ backgroundColor: "#111111cf", padding: 14 }}>
+                              <Ionicons name="play" size={34} color="#fff" />
+                            </View>
+                            <Text style={{ position: "absolute", bottom: 8, right: 8, backgroundColor: "#111111dc", color: "white", padding: 5 }}>YouTube</Text>
+                          </Pressable>
+                        ) : <View style={[styles.videoFrame, isMobile && styles.videoFrameMobile]}>
                           {React.createElement("iframe", {
                             key: embedSrc,
                             src: embedSrc,
@@ -552,15 +579,32 @@ export default function PublicMusicCardScreen() {
                         {`LRC: ${lyricsStatus} · ${lrcLines.length} líneas · tiempo: ${positionSeconds.toFixed(1)} s · reloj YouTube: ${youtubeClockReceived ? "OK" : "sin datos"} · URL: ${currentTrack?.lyricsUrl || "(sin lyricsUrl)"}`}
                       </Text>}
                       <View style={[styles.playerToolbar, appView && styles.appToolbar]}>
+                        {compactVideo ? (
+                          <View style={{ flexDirection: "row" }}>
+                            <Pressable accessibilityRole="button" accessibilityLabel={currentPlaying ? "Pausar" : "Reproducir"}
+                              style={styles.mediaKey} onPress={() => chooseTrack(index)}>
+                              <Ionicons name={currentPlaying ? "pause" : "play"} color={appView ? "#f9a8d4" : "#2563eb"} size={20} />
+                            </Pressable>
+                            {!preview && <Pressable accessibilityRole="button" accessibilityLabel={muted ? "Activar sonido" : "Silenciar"}
+                              style={styles.mediaKey} onPress={() => {
+                                command(muted ? "unMute" : "mute");
+                                muteRef.current = !muted;
+                                setMuted(!muted);
+                              }}>
+                              <Ionicons name={muted ? "volume-mute" : "volume-high"} size={20} color={appView ? "#fff" : "#2563eb"} />
+                            </Pressable>}
+                          </View>
+                        ) : (
                         <View style={styles.nowPlaying}>
                           <Ionicons name={currentPlaying ? "pause-circle" : "play-circle"} size={17} color={appView ? "#f9a8d4" : "#2563eb"} />
                           <Text style={[styles.nowPlayingText, appView && styles.appText]} numberOfLines={1}>
                             {currentTrack?.title || data.title}
                           </Text>
                         </View>
+                        )}
                         <View style={styles.playerActions}>
                           <Pressable
-                            onPress={() => setPlayer(null)}
+                            onPress={() => { setPlayer(null); setPlaybackState("unstarted"); setPositionSeconds(0); setDurationSeconds(null); pendingAutoPlayRef.current = false; }}
                             style={[styles.changeButton, appView && styles.appActionButton]}
                             accessibilityRole="button"
                             accessibilityLabel="Cambiar reproductor">
@@ -640,18 +684,18 @@ export default function PublicMusicCardScreen() {
                         <Text style={[styles.nextLabel, { color: advanceAutomatically ? (appView ? "#f9a8d4" : "#1d4ed8") : (appView ? "#d4d4d8" : "#475569") }]}>Next</Text>
                       </Pressable>
                     </View>}
-                      <Text style={[styles.playlistCount, appView && styles.appMuted, width < 520 && styles.playlistCountMobile]}>{data.tracks.length} vídeos</Text>
+                      <Text style={[styles.playlistCount, appView && styles.appMuted, width < 520 && styles.playlistCountMobile]}>{data.tracks.length} {data.tracks.length === 1 ? "vídeo" : "vídeos"}</Text>
                     </View>
                   </View>
                   {data.tracks.map((item, i) => (
                     <React.Fragment key={`${i}-${item.videoId || item.playlistId}`}>
+                    <View style={[styles.trackRow, index === i && styles.trackRowSelected, appView && styles.appTrackRow, appView && index === i && styles.appTrackSelected]}>
                     <Pressable
-                      key={`${i}-${item.videoId || item.playlistId}`}
                       onPress={() => chooseTrack(i)}
                       accessibilityRole="button"
                       accessibilityState={{ selected: index === i }}
                       accessibilityLabel={`${index === i && currentPlaying && player === "shopp" ? "Pausar" : "Reproducir"} ${item.title || `Tema ${i + 1}`}`}
-                      style={[styles.trackRow, index === i && styles.trackRowSelected, appView && styles.appTrackRow, appView && index === i && styles.appTrackSelected]}
+                      style={{ width: "100%", minHeight: 36, justifyContent: "center" }}
                     >
                       <View style={styles.trackRowContent}>
                       <Text style={[styles.trackNumber, index === i && styles.trackNumberSelected, appView && styles.appMuted]}>{i + 1}</Text>
@@ -664,22 +708,33 @@ export default function PublicMusicCardScreen() {
                       </View>
                       <Ionicons name={index === i && currentPlaying && player === "shopp" ? "pause-circle" : (index === i ? "play-circle" : "play-circle-outline")} size={18} color={appView ? (index === i ? "#ec1680" : "#9ca3af") : (index === i ? "#2563eb" : "#94a3b8")} />
                       </View>
-                    {index === i && player === "shopp" && (
+                    </Pressable>
+                    {index === i && player === "shopp" && !preview && (
                       <View style={[styles.trackProgressArea, appView && styles.appTrackProgressArea]}>
                         <Text style={[styles.trackProgressText, appView && styles.appTimeText]} accessibilityLabel="Tiempo transcurrido">
                           {formatPlaybackTime(positionSeconds)}
                         </Text>
-                        <View style={styles.trackProgressRail}>
+                        {compactVideo ? React.createElement("input", {
+                          type: "range", min: 0, max: durationSeconds || 1, step: 0.1,
+                          value: Math.min(positionSeconds, durationSeconds || 1), disabled: !durationSeconds,
+                          "aria-label": "Posición de reproducción",
+                          style: { flex: 1, minWidth: 0, height: 32, accentColor: appView ? "#ec1680" : "#2563eb" },
+                          onChange: e => {
+                            const time = Number(e.target.value);
+                            setPositionSeconds(time);
+                            command("seekTo", [time, true]);
+                          },
+                        }) : <View style={styles.trackProgressRail}>
                           <View style={[styles.trackProgressFill, {
                             width: `${durationSeconds > 0 ? Math.min(100, Math.max(0, positionSeconds / durationSeconds * 100)) : 0}%`,
                           }]} />
-                        </View>
+                        </View>}
                         <Text style={[styles.trackProgressText, appView && styles.appTimeText]} accessibilityLabel="Tiempo restante">
                           {durationSeconds > 0 ? `−${formatPlaybackTime(Math.max(0, durationSeconds - positionSeconds))}` : "--:--"}
                         </Text>
                       </View>
                     )}
-                    </Pressable>
+                    </View>
                   </React.Fragment>
                   ))}
                 </View>
@@ -693,6 +748,7 @@ export default function PublicMusicCardScreen() {
 }
 
 const styles = StyleSheet.create({
+  mediaKey: { width: 40, height: 44, alignItems: "center", justifyContent: "center" },
   trackRowContent: { flexDirection: "row", alignItems: "center", gap: 11, width: "100%" },
   trackProgressArea: { flexDirection: "row", alignItems: "center", gap: 8, width: "100%", paddingHorizontal: 2, paddingTop: 2, paddingBottom: 3, backgroundColor: "transparent" },
   appTrackProgressArea: { backgroundColor: "transparent" },
