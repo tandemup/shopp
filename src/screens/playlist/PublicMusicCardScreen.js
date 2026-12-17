@@ -2,6 +2,7 @@ import LyricsDisplay from "../../components/playback/LyricsDisplay";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Linking,
   Image,
   Platform,
   Pressable,
@@ -96,6 +97,13 @@ function formatPlaybackTime(value) {
 }
 
 
+
+function youtubeUrl(track) {
+  if (track?.videoId) return `https://www.youtube.com/watch?v=${track.videoId}`;
+  if (track?.playlistId) return `https://www.youtube.com/playlist?list=${track.playlistId}`;
+  return "";
+}
+
 function getCardQuery() {
   if (Platform.OS !== "web" || typeof window === "undefined") return null;
   return new URLSearchParams(window.location.search);
@@ -114,12 +122,7 @@ export default function PublicMusicCardScreen() {
   const [status, setStatus] = useState("loading");
   const [data, setData] = useState(null);
   const [index, setIndex] = useState(0);
-  const [player, setPlayer] = useState(() => {
-    const requested = getCardQuery()?.get("player");
-    if (requested === "youtube" || requested === "shopp") return requested;
-    try { return window.localStorage.getItem("shopp-public-player") === "youtube" ? "youtube" : "shopp"; }
-    catch { return "shopp"; }
-  });
+
   const [error, setError] = useState("");
   const frameRef = useRef(null);
   const trackIndexRef = useRef(0);
@@ -141,20 +144,23 @@ export default function PublicMusicCardScreen() {
   const [youtubeClockReceived, setYoutubeClockReceived] = useState(false);
   const lyricsDebug = getCardQuery()?.get("debugLrc") === "1";
   const viewMode = getCardQuery()?.get("view") === "app-two" ? "app-two" : "app-one";
-  const [showViewSettings, setShowViewSettings] = useState(false);
-  function selectPlayer(value) {
-    setShowViewSettings(false);
-    if (value !== player) {
-      pendingAutoPlayRef.current = false;
-      endedHandledRef.current = false;
-      setPlaybackState("unstarted");
-      setPositionSeconds(0);
-      setDurationSeconds(null);
-      setRequestAutoPlay(false);
-      setPlayer(value);
-    }
-    try { window.localStorage.setItem("shopp-public-player", value); } catch {}
+  const [showViewSettings, setShowViewSettings] = useState(() => getCardQuery()?.get("player") === "youtube");
+  function toggleSelector() {
+    pendingAutoPlayRef.current = false;
+    endedHandledRef.current = false;
+    setPlaybackState("unstarted");
+    setPositionSeconds(0);
+    setDurationSeconds(null);
+    setRequestAutoPlay(false);
+    setShowViewSettings(open => !open);
   }
+  function openInYouTube() {
+    const url = youtubeUrl(currentTrack);
+    if (!url) return;
+    if (Platform.OS === "web") window.open(url, "_blank", "noopener,noreferrer");
+    else Linking.openURL(url).catch(() => setError("No se pudo abrir YouTube."));
+  }
+
 
   useEffect(() => {
     let active = true;
@@ -276,7 +282,7 @@ export default function PublicMusicCardScreen() {
   const currentTrack = data?.tracks?.[index];
 
   const [failedCover, setFailedCover] = useState("");
-  const compactVideo = player === "shopp" && !!currentTrack?.videoId;
+  const compactVideo = !!currentTrack?.videoId;
   const preview = compactVideo && !requestAutoPlay;
   const thumb = `https://i.ytimg.com/vi/${currentTrack?.videoId}/hqdefault.jpg`;
   const imageUrl = currentTrack?.coverUrl && failedCover !== currentTrack.coverUrl ? currentTrack.coverUrl : thumb;
@@ -338,7 +344,7 @@ export default function PublicMusicCardScreen() {
   }, [currentTrack?.lyricsUrl, currentTrack?.lyricsText]);
 
   useEffect(() => {
-    if (Platform.OS !== "web" || preview) return undefined;
+    if (Platform.OS !== "web" || showViewSettings || preview) return undefined;
     const send = (func, args = []) => frameRef.current?.contentWindow?.postMessage(
       JSON.stringify({ event: "command", func, args }), "https://www.youtube-nocookie.com");
     const handler = event => {
@@ -389,7 +395,7 @@ export default function PublicMusicCardScreen() {
       send("getDuration");
     }, 500);
     return () => { window.removeEventListener("message", handler); window.clearInterval(timer); };
-  }, [player, preview]);
+  }, [showViewSettings, preview]);
 
   const activeLyric = useMemo(() => {
     let line = "";
@@ -461,7 +467,7 @@ export default function PublicMusicCardScreen() {
 
               </View>
               <Pressable
-                onPress={() => setShowViewSettings((open) => !open)}
+                onPress={toggleSelector}
                 accessibilityRole="button"
                 accessibilityLabel={showViewSettings ? "Cerrar selector de reproductor" : "Elegir reproductor"}
                 accessibilityState={{ expanded: showViewSettings }}
@@ -470,22 +476,7 @@ export default function PublicMusicCardScreen() {
               </Pressable>
             </View>
 
-            {showViewSettings ? (
-              <View style={[styles.modeSelector, isMobile && styles.modeSelectorMobile]}>
-                <Text style={styles.modeTitle}>Elegir reproductor</Text>
-                <View style={styles.modeButtons}>
-                  {[["shopp", "Shopp"], ["youtube", "YouTube"]].map(([value, label]) => (
-                    <Pressable key={value} accessibilityRole="radio"
-                      accessibilityState={{ checked: player === value }}
-                      onPress={() => selectPlayer(value)}
-                      style={[styles.modeButton, width < 620 && styles.modeButtonMobile, player === value && styles.modeButtonActive]}>
-                      <Text style={[styles.modeButtonText, player === value && styles.modeButtonTextActive]}>{label}</Text>
-                    </Pressable>
-                  ))}
-                </View>
 
-              </View>
-            ) : null}
             <View style={[
               styles.mainArea,
               (isWide && viewMode === "complete" || twoColumnApp) && styles.mainAreaWide,
@@ -495,7 +486,34 @@ export default function PublicMusicCardScreen() {
             ]}>
               <View style={[styles.playerArea, appView && styles.appPlayerArea, appView && !twoColumnApp && styles.appPlayerCentered, isMobile && styles.playerAreaMobile]}>
                 <View style={[styles.playerCard, appView && styles.appPlayerCard]}>
-                  {embedSrc ? (
+                  {showViewSettings ? (
+                    <View style={[styles.selectionPanel, appView && styles.appSelection]}>
+                      <View style={styles.musicIcon}><Ionicons name="musical-notes" size={31} color="#2563eb" /></View>
+                      <Text style={[styles.selectionTitle, appView && styles.appText]}>¿Dónde quieres reproducirlo?</Text>
+                      <Text style={[styles.selectionSub, appView && styles.appMuted]}>
+                        {currentTrack?.title || data.title}
+                      </Text>
+                      <Text style={[styles.selectionHelp, appView && styles.appMuted]}>Elige cómo abrir el vídeo de YouTube.</Text>
+                      <View style={styles.playerOptions}>
+                        <Pressable onPress={() => { setShowViewSettings(false); pendingAutoPlayRef.current = true; setRequestAutoPlay(true); }} style={[styles.optionButton, styles.shoppOption]} accessibilityRole="button">
+                          <Ionicons name="play-circle-outline" size={25} color="#ffffff" />
+                          <View style={styles.optionTextContainer}>
+                            <Text style={styles.optionTitleOnBlue}>Reproducir en Shopp</Text>
+                            <Text style={styles.optionSubtitleOnBlue}>Sin salir de esta pantalla</Text>
+                          </View>
+                          <Ionicons name="chevron-forward" size={21} color="#ffffff" />
+                        </Pressable>
+                        <Pressable onPress={openInYouTube} style={[styles.optionButton, styles.youtubeOption]} accessibilityRole="button">
+                          <Ionicons name="logo-youtube" size={25} color="#dc2626" />
+                          <View style={styles.optionTextContainer}>
+                            <Text style={styles.optionTitle}>Abrir en YouTube</Text>
+                            <Text style={styles.optionSubtitle}>App de YouTube o navegador</Text>
+                          </View>
+                          <Ionicons name="open-outline" size={19} color="#475569" />
+                        </Pressable>
+                      </View>
+                    </View>
+                  ) : embedSrc ? (
                     <>
                       {Platform.OS === "web" ? (
                         preview ? (
@@ -554,7 +572,7 @@ export default function PublicMusicCardScreen() {
                 </Text>}
               </View>
 
-              {showTracks && (appView || data.tracks.length > 1) ? (
+              {!showViewSettings && showTracks && (appView || data.tracks.length > 1) ? (
                 <View style={[styles.playlistPanel, viewMode === "complete" && isWide && styles.playlistPanelWide, appView && styles.appPlaylistPanel, twoColumnApp && styles.appPlaylistWide, appView && !twoColumnApp && styles.appPlaylistCentered]}>
                   {data.tracks.length > 1 && <View style={[styles.playlistHeader, width < 520 && styles.playlistHeaderMobile]}>
 
@@ -606,7 +624,7 @@ export default function PublicMusicCardScreen() {
                       <Ionicons name={index === i && currentPlaying ? "pause-circle" : (index === i ? "play-circle" : "play-circle-outline")} size={18} color={appView ? (index === i ? "#ec1680" : "#9ca3af") : (index === i ? "#2563eb" : "#94a3b8")} />
                       </View>
                     </Pressable>
-                    {index === i && player === "shopp" && !preview && (
+                    {index === i && !preview && (
                       <View style={[styles.trackProgressArea, appView && styles.appTrackProgressArea]}>
                         <Text style={[styles.trackProgressText, appView && styles.appTimeText]} accessibilityLabel="Tiempo transcurrido">
                           {formatPlaybackTime(positionSeconds)}
