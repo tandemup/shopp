@@ -294,8 +294,6 @@ export default function PublicMusicCardScreen() {
   // Fijar el modo al iniciar para no recargar el vídeo al girar el móvil.
   const [compact] = useState(() => Platform.OS === "web" && isMobile);
   const [failedCover, setFailedCover] = useState("");
-  const [muted, setMuted] = useState(false);
-  const muteRef = useRef(false);
   const compactVideo = compact && !!currentTrack?.videoId;
   const preview = compactVideo && !requestAutoPlay;
   const thumb = `https://i.ytimg.com/vi/${currentTrack?.videoId}/hqdefault.jpg`;
@@ -367,7 +365,6 @@ export default function PublicMusicCardScreen() {
       try { message = typeof event.data === "string" ? JSON.parse(event.data) : event.data; }
       catch { return; }
       if (message?.event === "onReady") {
-        if (muteRef.current) send("mute");
         send("addEventListener", ["onStateChange"]);
         if (pendingAutoPlayRef.current) send("playVideo");
       }
@@ -578,30 +575,14 @@ export default function PublicMusicCardScreen() {
                       {lyricsDebug && <Text style={styles.lyricsDiagnostic}>
                         {`LRC: ${lyricsStatus} · ${lrcLines.length} líneas · tiempo: ${positionSeconds.toFixed(1)} s · reloj YouTube: ${youtubeClockReceived ? "OK" : "sin datos"} · URL: ${currentTrack?.lyricsUrl || "(sin lyricsUrl)"}`}
                       </Text>}
+                      {!isMobile && !compactVideo && (
                       <View style={[styles.playerToolbar, appView && styles.appToolbar]}>
-                        {compactVideo ? (
-                          <View style={{ flexDirection: "row" }}>
-                            <Pressable accessibilityRole="button" accessibilityLabel={currentPlaying ? "Pausar" : "Reproducir"}
-                              style={styles.mediaKey} onPress={() => chooseTrack(index)}>
-                              <Ionicons name={currentPlaying ? "pause" : "play"} color={appView ? "#f9a8d4" : "#2563eb"} size={20} />
-                            </Pressable>
-                            {!preview && <Pressable accessibilityRole="button" accessibilityLabel={muted ? "Activar sonido" : "Silenciar"}
-                              style={styles.mediaKey} onPress={() => {
-                                command(muted ? "unMute" : "mute");
-                                muteRef.current = !muted;
-                                setMuted(!muted);
-                              }}>
-                              <Ionicons name={muted ? "volume-mute" : "volume-high"} size={20} color={appView ? "#fff" : "#2563eb"} />
-                            </Pressable>}
-                          </View>
-                        ) : (
                         <View style={styles.nowPlaying}>
                           <Ionicons name={currentPlaying ? "pause-circle" : "play-circle"} size={17} color={appView ? "#f9a8d4" : "#2563eb"} />
                           <Text style={[styles.nowPlayingText, appView && styles.appText]} numberOfLines={1}>
                             {currentTrack?.title || data.title}
                           </Text>
                         </View>
-                        )}
                         <View style={styles.playerActions}>
                           <Pressable
                             onPress={() => { setPlayer(null); setPlaybackState("unstarted"); setPositionSeconds(0); setDurationSeconds(null); pendingAutoPlayRef.current = false; }}
@@ -622,6 +603,7 @@ export default function PublicMusicCardScreen() {
                           </Pressable>
                         </View>
                       </View>
+                      )}
                     </>
                   ) : (
                     <View style={[styles.selectionPanel, appView && styles.appSelection]}>
@@ -748,7 +730,6 @@ export default function PublicMusicCardScreen() {
 }
 
 const styles = StyleSheet.create({
-  mediaKey: { width: 40, height: 44, alignItems: "center", justifyContent: "center" },
   trackRowContent: { flexDirection: "row", alignItems: "center", gap: 11, width: "100%" },
   trackProgressArea: { flexDirection: "row", alignItems: "center", gap: 8, width: "100%", paddingHorizontal: 2, paddingTop: 2, paddingBottom: 3, backgroundColor: "transparent" },
   appTrackProgressArea: { backgroundColor: "transparent" },
