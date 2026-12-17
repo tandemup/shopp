@@ -26,7 +26,7 @@ function Lines({prefs, original, translation, bilingual}) {
   </View>;
 }
 
-export default function LyricsDisplay({original, translation='', bilingual=false, containerStyle}) {
+export default function LyricsDisplay({original, translation='', bilingual=false, showSettings=true, containerStyle}) {
   const [prefs,setPrefs] = useState(DEFAULT_SETTINGS);
   const [draft,setDraft] = useState(null);
   const [error,setError] = useState('');
@@ -46,10 +46,11 @@ export default function LyricsDisplay({original, translation='', bilingual=false
     finally { setSaving(false); }
   }
   const cancel=()=>{if(!saving)setDraft(null);};
+  if (!showSettings && prefs.displayMode === "hidden") return null;
   const data={original,translation,bilingual};
   return <View style={[s.strip,containerStyle]}>
     <Lines {...data} prefs={prefs}/>
-    <Button label="Aa" disabled={!ready} action={()=>setDraft(prefs)}/>
+    {showSettings && <Button label="Aa" disabled={!ready} action={()=>setDraft(prefs)}/>}
     {draft && <Modal transparent animationType="fade" visible onRequestClose={cancel}>
       <View style={s.shade}><View style={s.panel}>
         <Text style={[s.title,{fontSize:20}]}>Estilo de las letras</Text>
