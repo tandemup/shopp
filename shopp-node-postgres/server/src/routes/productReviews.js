@@ -22,7 +22,7 @@ function normalizeBody(body,{requireName=false}={}) {
     data[field]=value||null;
   }
   if(body.details!==undefined) {
-    if(!isObject(body.details)) return {error:'details debe ser un objeto.'};
+    if(body.details!==null&&!isObject(body.details)) return {error:'details debe ser un objeto o null.'};
     data.details=body.details;
   }
   if(requireName&&!clean(body.name)) return {error:'El nombre del producto es obligatorio.'};
@@ -79,10 +79,28 @@ productReviewsRouter.get('/',requireAuth,requireAdmin,async(req,res,next)=>{
   } catch(error) { next(error); }
 });
 
+async function updatePendingReview(client,existing,body,data) {
+  const values={...reviewDataFromRow(existing),...data};
+  const barcode=body.barcode===undefined?existing.barcode:barcodeOf(body.barcode);
+  const {rows}=await client.query(
+    `UPDATE product_review_submissions SET barcode=$2,name=$3,brand=$4,category=$5,product_type=$6,subcategory=$7,image_url=$8,
+     thumbnail_uri=$9,product_url=$10,details=$11::jsonb,notes=$12,review_note=$13,updated_at_ms=$14 WHERE id=$1 RETURNING *`,
+    [existing.id,barcode,values.name,values.brand,values.category,values.productType,values.subcategory,values.imageUrl,values.thumbnailUri,values.productUrl,
+      values.details==null?null:JSON.stringify(values.details),values.notes,body.reviewNote===undefined?existing.review_note:clean(body.reviewNote)||null,Date.now()]);
+  return rows[0];
+}
+
+function validateReviewChanges(body) {
+  const normalized=normalizeBody(body);
+  if(normalized.error) return normalized;
+  if(body.name!==undefined&&!clean(body.name)) return {error:'El nombre del producto es obligatorio.'};
+  if(body.barcode!==undefined&&!/^\d{8,14}$/.test(String(body.barcode).trim())) return {error:'El código debe contener entre 8 y 14 dígitos.'};
+  return normalized;
+}
+
 productReviewsRouter.patch('/:id',requireAuth,requireAdmin,async(req,res,next)=>{
-  const normalized=normalizeBody(req.body);
+  const normalized=validateReviewChanges(req.body);
   if(normalized.error) return fail(res,400,'invalid_input',normalized.error);
-  if(req.body.barcode!==undefined&&!/^\d{8,14}$/.test(barcodeOf(req.body.barcode))) return fail(res,400,'invalid_barcode','El código debe contener entre 8 y 14 dígitos.');
   const data=normalized.data;
   try {
     const client=await pool.connect();
@@ -91,31 +109,27 @@ productReviewsRouter.patch('/:id',requireAuth,requireAdmin,async(req,res,next)=>
       const existing=await findReview(client,req.params.id,{lock:true});
       if(!existing) { await client.query('ROLLBACK'); return fail(res,404,'not_found','No se encontró la revisión.'); }
       if(existing.status!=='pending_review') { await client.query('ROLLBACK'); return fail(res,409,'not_pending','La revisión ya no está pendiente.'); }
-      const current=reviewDataFromRow(existing);
-      const next={...current,...data};
-      const barcode=req.body.barcode===undefined?existing.barcode:barcodeOf(req.body.barcode);
-      const {rows}=await client.query(
-        `UPDATE product_review_submissions SET barcode=$2,name=$3,brand=$4,category=$5,product_type=$6,subcategory=$7,image_url=$8,
-         thumbnail_uri=$9,product_url=$10,details=$11::jsonb,notes=$12,review_note=$13,updated_at_ms=$14 WHERE id=$1 RETURNING *`,
-        [existing.id,barcode,next.name,next.brand,next.category,next.productType,next.subcategory,next.imageUrl,next.thumbnailUri,next.productUrl,
-          next.details===undefined?null:JSON.stringify(next.details),next.notes,req.body.reviewNote===undefined?existing.review_note:clean(req.body.reviewNote)||null,Date.now()]);
+      const row=await updatePendingReview(client,existing,req.body,data);
       await client.query('COMMIT');
-      const row=rows[0];
       res.json({submission:rowToReview({...row,data:reviewDataFromRow(row)})});
     } catch(error) { await client.query('ROLLBACK').catch(()=>{}); throw error; }
     finally { client.release(); }
-  } catch(error) { next(error); }
+  } catch(error) { if(error.code==='23505') return fail(res,409,'duplicate_review','Ya hay una propuesta pendiente para este usuario y código.'); next(error); }
 });
 
 async function moderate(req,res,next,status) {
+  const changes=status==='approved'?req.body?.changes:undefined;
+  const normalized=changes===undefined?null:validateReviewChanges(changes);
+  if(normalized?.error) return fail(res,400,'invalid_input',normalized.error);
   const client=await pool.connect();
   try {
     await client.query('BEGIN');
-    const submission=await findReview(client,req.params.id,{lock:true});
+    let submission=await findReview(client,req.params.id,{lock:true});
     if(!submission) { await client.query('ROLLBACK'); return fail(res,404,'not_found','No se encontró el producto enviado.'); }
     if(submission.status!=='pending_review') { await client.query('ROLLBACK'); return fail(res,409,'not_pending','La revisión ya no está pendiente.'); }
+    if(normalized) submission=await updatePendingReview(client,submission,changes,normalized.data);
     const now=Date.now();
-    const reviewNote=clean(req.body?.reviewNote)||submission.review_note;
+    const reviewNote=req.body?.reviewNote===undefined?submission.review_note:clean(req.body.reviewNote)||null;
     if(status==='approved') {
       const data=reviewDataFromRow(submission);
       await client.query(
@@ -131,7 +145,7 @@ async function moderate(req,res,next,status) {
     await client.query('COMMIT');
     const row=rows[0];
     res.json({submission:rowToReview({...row,data:reviewDataFromRow(row)})});
-  } catch(error) { await client.query('ROLLBACK').catch(()=>{}); next(error); }
+  } catch(error) { await client.query('ROLLBACK').catch(()=>{}); if(error.code==='23505') return fail(res,409,'duplicate_review','Ya hay una propuesta pendiente para este usuario y código.'); next(error); }
   finally { client.release(); }
 }
 

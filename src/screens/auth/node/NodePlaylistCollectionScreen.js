@@ -268,6 +268,7 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
   const [importConfirmation, setImportConfirmation] = useState(null);
   const [exportRequest, setExportRequest] = useState(null);
   const [exportName, setExportName] = useState('');
+  const [exportNameFocused, setExportNameFocused] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [editorVisible, setEditorVisible] = useState(false);
@@ -595,6 +596,7 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
     const suggestedName = item
       ? `shopp-${item.title || screenTitle}`
       : isClassical ? 'shopp-musica-clasica' : 'shopp-music-playlist';
+    setExportNameFocused(false);
     setExportName(normalizePlaylistFilename(suggestedName));
     setExportRequest({ item });
   };
@@ -1017,30 +1019,71 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
     {exportRequest ? (
       <Modal visible transparent animationType="fade" onRequestClose={() => setExportRequest(null)}>
         <View style={styles.modalBackdrop}>
-          <View style={[styles.modal, styles.importDialog]} accessibilityViewIsModal>
-            <Text accessibilityRole="header" style={styles.modalTitle}>{exportRequest.item ? 'Exportar JSON' : 'Exportar todo'}</Text>
-            <Text style={styles.fieldLabel}>Nombre del archivo</Text>
-            <TextInput
-              placeholderTextColor={COLORS.textSoft}
-              accessibilityLabel="Nombre del archivo"
-              autoFocus
-              selectTextOnFocus
-              autoCapitalize="none"
-              autoCorrect={false}
-              value={exportName}
-              onChangeText={setExportName}
-              onSubmitEditing={confirmExport}
-              returnKeyType="done"
-              style={styles.input}
-            />
-            <View style={styles.modalActions}>
-              <Pressable accessibilityRole="button" onPress={() => setExportRequest(null)} style={styles.secondary}>
-                <Text style={styles.secondaryText}>Cancelar</Text>
+          <View style={styles.exportDialog} accessibilityViewIsModal>
+            <View style={styles.exportHeader}>
+              <View style={styles.exportIcon}>
+                <Ionicons name="document-text-outline" size={23} color="#2563eb" />
+              </View>
+              <View style={styles.exportHeading}>
+                <Text accessibilityRole="header" style={styles.exportTitle}>
+                  {exportRequest.item ? 'Exportar JSON' : 'Exportar todo'}
+                </Text>
+                <Text numberOfLines={2} style={styles.exportSubtitle}>
+                  {exportRequest.item?.title || (isClassical ? 'Mis playlists clásicas' : 'Mis playlists')}
+                </Text>
+              </View>
+            </View>
+
+            <View style={styles.exportBody}>
+              <Text style={styles.exportLabel}>Nombre del archivo</Text>
+              <View style={[styles.exportInputFrame, exportNameFocused && styles.exportInputFocused]}>
+                <Ionicons name="document-outline" size={18} color="#64748b" />
+                <TextInput
+                  placeholder="shopp-playlist.json"
+                  placeholderTextColor={COLORS.textSoft}
+                  accessibilityLabel="Nombre del archivo"
+                  autoFocus
+                  selectTextOnFocus
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  value={exportName}
+                  onChangeText={setExportName}
+                  onFocus={() => setExportNameFocused(true)}
+                  onBlur={() => setExportNameFocused(false)}
+                  onSubmitEditing={confirmExport}
+                  returnKeyType="done"
+                  style={styles.exportInput}
+                />
+              </View>
+              {!normalizePlaylistFilename(exportName) ? (
+                <Text accessibilityLiveRegion="polite" style={styles.exportError}>
+                  Escribe un nombre de archivo válido.
+                </Text>
+              ) : normalizePlaylistFilename(exportName) !== exportName ? (
+                <Text accessibilityLiveRegion="polite" style={styles.exportHint}>
+                  Se guardará como: {normalizePlaylistFilename(exportName)}
+                </Text>
+              ) : (
+                <Text style={styles.exportHint}>Archivo JSON · Sin carátulas</Text>
+              )}
+            </View>
+
+            <View style={styles.exportActions}>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => setExportRequest(null)}
+                style={({ pressed }) => [styles.exportCancel, pressed && styles.exportCancelPressed]}>
+                <Text style={styles.exportCancelText}>Cancelar</Text>
               </Pressable>
-              <Pressable accessibilityRole="button" onPress={confirmExport}
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ disabled: busy || !normalizePlaylistFilename(exportName) }}
+                onPress={confirmExport}
                 disabled={busy || !normalizePlaylistFilename(exportName)}
-                style={[styles.primary, (busy || !normalizePlaylistFilename(exportName)) && styles.disabled]}>
-                <Text style={styles.primaryText}>Exportar</Text>
+                style={({ pressed }) => [styles.exportSubmit, pressed && styles.exportSubmitPressed,
+                  (busy || !normalizePlaylistFilename(exportName)) && styles.disabled]}>
+                <Ionicons name="download-outline" size={18} color="#fff" />
+                <Text style={styles.exportSubmitText}>Exportar</Text>
               </Pressable>
             </View>
           </View>
@@ -1285,6 +1328,59 @@ const styles = StyleSheet.create({
   detailsToggle: { marginBottom: 10, flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 1, borderColor: '#cbd5e1', backgroundColor: '#f4f7fa', padding: 10 },
   kindOption: { minHeight: 38, flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 10, borderWidth: 1, borderColor: '#cbd5e1', backgroundColor: '#fff' },
   importDialog: { maxWidth: 520 },
+  // Acabado rectangular, específico del diálogo de exportación.
+  exportDialog: {
+    width: '100%', maxWidth: 480, maxHeight: '90%',
+    borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 0,
+    backgroundColor: '#fff', overflow: 'hidden',
+  },
+  exportHeader: {
+    flexDirection: 'row', alignItems: 'center', gap: 12, padding: 18,
+    borderBottomWidth: 1, borderBottomColor: '#e2e8f0',
+  },
+  exportIcon: {
+    width: 42, height: 42, borderRadius: 0, backgroundColor: '#eff6ff',
+    borderWidth: 1, borderColor: '#bfdbfe',
+    alignItems: 'center', justifyContent: 'center',
+  },
+  exportHeading: { flex: 1, minWidth: 0 },
+  exportTitle: { fontSize: 20, fontWeight: '800', color: '#0f172a' },
+  exportSubtitle: { marginTop: 3, fontSize: 13, lineHeight: 18, color: '#64748b' },
+  exportBody: { paddingHorizontal: 18, paddingVertical: 18, gap: 8 },
+  exportLabel: { fontSize: 13, color: '#334155', fontWeight: '700' },
+  exportInputFrame: {
+    flexDirection: 'row', alignItems: 'center', gap: 9, paddingHorizontal: 11,
+    minHeight: 46, borderWidth: 1, borderColor: '#94a3b8',
+    borderRadius: 0, backgroundColor: '#fff',
+  },
+  exportInputFocused: { borderWidth: 1, borderColor: '#2563eb', backgroundColor: '#f8fbff' },
+  exportInput: {
+    flex: 1, minWidth: 0, minHeight: 44, paddingVertical: 9, paddingHorizontal: 0,
+    color: '#0f172a', fontSize: 14, borderRadius: 0,
+    ...Platform.select({ web: { outlineStyle: 'none' } }),
+  },
+  exportHint: { fontSize: 12, color: '#64748b', lineHeight: 18 },
+  exportError: { fontSize: 12, color: '#b91c1c', lineHeight: 18 },
+  exportActions: {
+    flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end',
+    alignItems: 'center', gap: 8, padding: 14, backgroundColor: '#f8fafc',
+    borderTopWidth: 1, borderTopColor: '#e2e8f0',
+  },
+  exportCancel: {
+    minHeight: 42, paddingHorizontal: 15, borderRadius: 0,
+    borderWidth: 1, borderColor: '#cbd5e1', backgroundColor: '#fff',
+    alignItems: 'center', justifyContent: 'center',
+  },
+  exportCancelPressed: { backgroundColor: '#f1f5f9' },
+  exportCancelText: { color: '#334155', fontWeight: '700', fontSize: 14 },
+  exportSubmit: {
+    minHeight: 42, paddingHorizontal: 15, borderRadius: 0,
+    borderWidth: 1, borderColor: '#2563eb', backgroundColor: '#2563eb',
+    flexDirection: 'row', gap: 7, alignItems: 'center', justifyContent: 'center',
+  },
+  exportSubmitPressed: { borderColor: '#1d4ed8', backgroundColor: '#1d4ed8' },
+  exportSubmitText: { color: '#fff', fontWeight: '700', fontSize: 14 },
+
   importOption: { justifyContent: 'flex-start', alignItems: 'flex-start', paddingVertical: 10, gap: 9, marginTop: 8 },
   importReplace: { borderColor: '#fecaca' },
   importReplaceTitle: { color: '#b91c1c', fontWeight: '700' },
