@@ -1,6 +1,7 @@
 import { COLORS } from "@/src/constants/colors";
+import { concertGroups, moveConcertGroup, groupExistingMovements, ungroupConcert } from "@/src/services/classicalConcerts";
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import ClassicalTrackOrder, { ClassicalTrackOrderButton, moveClassicalTrack } from "@/src/screens/playlist/ClassicalTrackOrder";
+import ClassicalTrackOrder, { ClassicalTrackOrderButton } from "@/src/screens/playlist/ClassicalTrackOrder";
 import { ActivityIndicator, BackHandler, FlatList, Image, Modal, Platform, Pressable, SafeAreaView, ScrollView, Share, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
@@ -137,7 +138,7 @@ function playlistSearchText(playlist) {
     }
   }
   for (const track of playlist.tracks || []) {
-    fields.push(track.title, track.author, track.artist);
+    fields.push(track.title, track.author, track.artist, track.concertTitle);
   }
   return normalizeSearch(fields.join(' '));
 }
@@ -180,6 +181,7 @@ function makeDraft(track = null, kind = track?.kind || 'single') {
   return {
     key: ++draftSequence,
     kind,
+    concertId: track?.concertId, concertTitle: track?.concertTitle,
     title: track?.title || '',
     url: track ? urlFor(track) : '',
     artworkUrl: track?.artworkUrl || '',
@@ -206,8 +208,13 @@ function originalTrackFor(draft, media = draftMedia(draft.url, draft.kind)) {
 function parseDraft(title, drafts, collection, classicalDetails) {
   const cleanTitle = title.trim();
   if (!cleanTitle) throw new Error('Escribe el título de la playlist.');
-  const elements = drafts.filter(draft => draft.url.trim() || draft.title.trim() || draft.artworkUrl.trim() || draft.lyrics);
-  if (elements.length < 1 || elements.length > 20) throw new Error('Añade entre 1 y 20 elementos de YouTube.');
+  const elements = drafts.filter(draft => draft.concertId || draft.url.trim() || draft.title.trim() || draft.artworkUrl.trim() || draft.lyrics);
+  const logical = concertGroups(elements);
+  const limit = collection === 'classical' ? 100 : 20;
+  if (logical.length < 1 || logical.length > limit || elements.length > 1000) throw new Error(`Añade entre 1 y ${limit} elementos (máximo 1000 vídeos).`);
+  for (const group of logical) {
+    if (group.id && (!group.title?.trim() || group.tracks.length > 100)) throw new Error('Escribe el título del concierto y añade hasta 100 movimientos.');
+  }
   const lyricsChanges = [];
   const tracks = elements.map((draft, index) => {
     const media = draftMedia(draft.url, draft.kind);
@@ -223,6 +230,12 @@ function parseDraft(title, drafts, collection, classicalDetails) {
       title: draft.title.trim() || `Elemento ${index + 1}`,
       artworkUrl,
     };
+    delete track.concertId;
+    delete track.concertTitle;
+    if (collection === 'classical' && draft.concertId) {
+      track.concertId = draft.concertId;
+      track.concertTitle = draft.concertTitle.trim();
+    }
     if (draft.lyrics !== undefined) {
       for (const field of ['lyricsKey', 'lyricsFileName', 'lyricsMimeType', 'lyricsSize', 'lyricsStorageId', 'lyricsUri', 'lyricsUrl']) {
         delete track[field];
@@ -279,6 +292,8 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
   const [editingId, setEditingId] = useState(null);
   const [title, setTitle] = useState('');
   const [tracksDraft, setTracksDraft] = useState(() => [makeDraft()]);
+  const draftGroups = useMemo(() => concertGroups(tracksDraft), [tracksDraft]);
+  const elementLimit = isClassical ? 100 : 20;
   const [editorError, setEditorError] = useState('');
   const [picking, setPicking] = useState(false);
   const [lyricsEditor, setLyricsEditor] = useState(null);
@@ -641,16 +656,42 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
   };
 
   const trackKinds = isClassical
-    ? [['single', 'Obra', 'Una obra, movimiento o interpretación individual.'], ['album', 'Concierto', 'Una playlist de YouTube con varios movimientos u obras.']]
+    ? [['single', 'Obra', 'Una obra, movimiento o interpretación individual.'], ['album', 'Playlist de YouTube', 'Una playlist de YouTube con varios movimientos u obras.']]
     : [['single', 'Single', 'Una canción o vídeo individual de YouTube.'], ['album', 'Álbum', 'Una playlist de YouTube con varias canciones.']];
   const addTrack = kind => setTracksDraft(current => {
     const last = current[current.length - 1];
-    if (last && !last.original && !last.title.trim() && !last.url.trim() && !last.artworkUrl.trim() && !last.lyrics) {
+    if (last && !last.concertId && !last.original && !last.title.trim() && !last.url.trim() && !last.artworkUrl.trim() && !last.lyrics) {
       return [...current.slice(0, -1), { ...last, kind }];
     }
-    return current.length < 20 ? [...current, makeDraft(null, kind)] : current;
+    return concertGroups(current).length < elementLimit && current.length < 1000 ? [...current, makeDraft(null, kind)] : current;
   });
 
+  const newConcertId = () => `concert-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+  const addConcert = () => setTracksDraft(current => {
+    const last = current[current.length - 1];
+    const base = last && !last.concertId && !last.original && !last.title.trim() && !last.url.trim() && !last.artworkUrl.trim() && !last.lyrics ? current.slice(0, -1) : current;
+    if (concertGroups(base).length >= elementLimit || base.length + 3 > 1000) return current;
+    const concertId = newConcertId();
+    return [...base, ...Array.from({ length: 3 }, (_, i) => ({
+      ...makeDraft(), concertId, concertTitle: '', title: ['I. ', 'II. ', 'III. '][i],
+    }))];
+  });
+  const addMovement = id => setTracksDraft(current => {
+    const group = concertGroups(current).find(g => g.id === id);
+    if (!group || group.tracks.length >= 100 || current.length >= 1000) return current;
+    const next = [...current];
+    next.splice(group.start + group.tracks.length, 0, { ...makeDraft(), concertId: id, concertTitle: group.title });
+    return next;
+  });
+  const renameConcert = (id, value) => setTracksDraft(current => current.map(track =>
+    track.concertId === id ? { ...track, concertTitle: value } : track));
+  const groupThree = start => setTracksDraft(current => groupExistingMovements(current, start, 3,
+    newConcertId(), current[start].title.split(/\s+[–—-]\s+/)[0] || ''));
+  const removeConcert = id => safeConfirm('Quitar concierto', 'Se quitarán todos sus movimientos de la colección.', () =>
+    setTracksDraft(current => {
+      const remaining = current.filter(track => track.concertId !== id);
+      return remaining.length ? remaining : [makeDraft()];
+    }), { confirmText: 'Quitar', destructive: true });
   const updateCard = async (item, changes) => {
     if (busy) return;
     setBusy(true);
@@ -1166,14 +1207,14 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
         </View>
         {editorError ? <Text accessibilityRole="alert" style={styles.error}>{editorError}</Text> : null}
         {isClassical && orderingTracks ? (
-          <ClassicalTrackOrder tracks={tracksDraft}
-            onMove={(from, to) => setTracksDraft(current => moveClassicalTrack(current, from, to))}
+          <ClassicalTrackOrder tracks={draftGroups}
+            onMove={(from, to) => setTracksDraft(current => moveConcertGroup(current, from, to))}
             onDone={() => setOrderingTracks(false)}
           />
         ) : (
           <>
             {isClassical ? <ClassicalTrackOrderButton
-              disabled={editorBusy || tracksDraft.length < 2}
+              disabled={editorBusy || draftGroups.length < 2}
               onPress={() => setOrderingTracks(true)}
             /> : null}
         <ScrollView style={styles.editorScroll} contentContainerStyle={styles.editorContent} keyboardShouldPersistTaps="handled">
@@ -1186,6 +1227,10 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
               </Pressable>
             ))}
           </View>
+          {isClassical && <Pressable accessibilityRole="button" onPress={addConcert} disabled={editorBusy} style={[styles.kindCard, { marginBottom: 10, flexBasis: "auto", flexGrow: 0 }]}>
+            <Ionicons name="albums-outline" size={22} color="#2563eb" />
+            <View style={styles.modalHeading}><Text style={styles.secondaryText}>Concierto · varios vídeos</Text><Text style={styles.hint}>Un elemento con tres movimientos iniciales; puedes añadir o quitar.</Text></View>
+          </Pressable>}
           {isClassical && (
             <Pressable accessibilityRole="button" accessibilityState={{ expanded: collectionDetailsOpen }}
               onPress={() => setCollectionDetailsOpen(value => !value)} style={styles.detailsToggle}>
@@ -1219,8 +1264,23 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
               </View>
             ) : null}
           </View>
-          <View style={styles.trackSectionHeader}><View><Text style={styles.fieldLabel}>{isClassical ? 'Obras y movimientos' : 'Canciones y álbumes'}</Text><Text style={styles.hint}>Añade un vídeo o una playlist de YouTube por elemento.</Text></View><Text style={styles.trackCount}>{tracksDraft.length} / 20</Text></View>
-          {tracksDraft.map((track, index) => {
+          <View style={styles.trackSectionHeader}><View><Text style={styles.fieldLabel}>{isClassical ? 'Obras y movimientos' : 'Canciones y álbumes'}</Text><Text style={styles.hint}>{isClassical ? 'Un concierto cuenta como un elemento.' : 'Añade un vídeo o una playlist de YouTube por elemento.'}</Text></View><Text style={styles.trackCount}>{draftGroups.length} / {elementLimit}</Text></View>
+          {draftGroups.map((group, groupIndex) => (
+            <View key={group.id || group.key} style={group.id ? styles.concertEditor : undefined}>
+              {group.id ? <View style={{ gap: 8, marginBottom: 10 }}>
+                <Text style={styles.fieldLabel}>CONCIERTO {groupIndex + 1} · {group.tracks.length} movimientos</Text>
+                <TextInput value={group.title || ''} onChangeText={value => renameConcert(group.id, value)} placeholder="Título del concierto" style={styles.input} maxLength={120} editable={!editorBusy} />
+                <View style={styles.mediaActions}>
+                  <Pressable disabled={editorBusy} style={styles.secondary} onPress={() => setTracksDraft(current => ungroupConcert(current, group.id))}><Text style={styles.secondaryText}>Desagrupar</Text></Pressable>
+                  <Pressable disabled={editorBusy} style={styles.secondary} onPress={() => removeConcert(group.id)}><Text style={styles.removeMediaText}>Quitar concierto</Text></Pressable>
+                </View>
+                <Text style={styles.hint}>La carátula del primer movimiento se utiliza como carátula común cuando los demás no tienen una propia.</Text>
+              </View> : null}
+              {group.tracks.map((track, movementIndex) => {
+            const index = group.start + movementIndex;
+            const canUp = group.id ? movementIndex > 0 : groupIndex > 0;
+            const canDown = group.id ? movementIndex < group.tracks.length - 1 : groupIndex < draftGroups.length - 1;
+            const move = direction => group.id ? moveDraftTrack(index, direction) : setTracksDraft(current => moveConcertGroup(current, groupIndex, groupIndex + direction));
             const pendingLyrics = track.lyrics;
             const original = originalTrackFor(track);
             const originalLyrics = !original?.lyricsDisabled && original?.lyricsFileName;
@@ -1230,12 +1290,12 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
             const validArtwork = isPlaylistArtwork(artwork);
             const localArtwork = artwork.startsWith('data:');
             return <View key={track.key} style={styles.trackEditorCard}>
-              <View style={styles.trackEditorTop}><Text style={styles.trackEditorLabel}>ELEMENTO {index + 1}</Text><View style={styles.trackOrderActions}>
-                <Pressable accessibilityRole="button" accessibilityLabel="Subir elemento" onPress={() => moveDraftTrack(index, -1)} disabled={editorBusy || index === 0} style={styles.orderButton}><Ionicons name="chevron-up" size={19} color={index === 0 ? '#cbd5e1' : '#2563eb'} /></Pressable>
-                <Pressable accessibilityRole="button" accessibilityLabel="Bajar elemento" onPress={() => moveDraftTrack(index, 1)} disabled={editorBusy || index === tracksDraft.length - 1} style={styles.orderButton}><Ionicons name="chevron-down" size={19} color={index === tracksDraft.length - 1 ? '#cbd5e1' : '#2563eb'} /></Pressable>
+              <View style={styles.trackEditorTop}><Text style={styles.trackEditorLabel}>{group.id ? `MOVIMIENTO ${movementIndex + 1}` : `ELEMENTO ${groupIndex + 1}`}</Text><View style={styles.trackOrderActions}>
+                <Pressable accessibilityRole="button" accessibilityLabel="Subir elemento" onPress={() => move(-1)} disabled={editorBusy || !canUp} style={styles.orderButton}><Ionicons name="chevron-up" size={19} color={!canUp ? '#cbd5e1' : '#2563eb'} /></Pressable>
+                <Pressable accessibilityRole="button" accessibilityLabel="Bajar elemento" onPress={() => move(1)} disabled={editorBusy || !canDown} style={styles.orderButton}><Ionicons name="chevron-down" size={19} color={!canDown ? '#cbd5e1' : '#2563eb'} /></Pressable>
                 {tracksDraft.length > 1 ? <Pressable accessibilityRole="button" accessibilityLabel="Quitar elemento" onPress={() => removeDraftTrack(index)} disabled={editorBusy} style={styles.removeButton}><Ionicons name="trash-outline" size={18} color="#dc2626" /></Pressable> : null}
               </View></View>
-              <View style={styles.kindRow}>
+              {!group.id ? <View style={styles.kindRow}>
                 {trackKinds.map(([kind, label]) => (
                   <Pressable key={kind} accessibilityRole="button" accessibilityState={{ selected: track.kind === kind }}
                     disabled={editorBusy} onPress={() => updateDraftTrack(track.key, 'kind', kind)}
@@ -1244,8 +1304,9 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
                     <Text style={track.kind === kind ? styles.primaryText : styles.secondaryText}>{label}</Text>
                   </Pressable>
                 ))}
-              </View>
-              <TextInput placeholderTextColor={COLORS.textSoft} value={track.title} onChangeText={value => updateDraftTrack(track.key, 'title', value)} placeholder="Título de la canción o álbum" style={styles.input} maxLength={120} editable={!editorBusy} />
+              </View> : null}
+              {isClassical && !group.id && tracksDraft.slice(index, index + 3).length === 3 && tracksDraft.slice(index, index + 3).every(t => t.kind === 'single' && !t.concertId) ? <Pressable disabled={editorBusy} onPress={() => groupThree(index)} style={[styles.secondary, { marginBottom: 8 }]}><Text style={styles.secondaryText}>Agrupar con los dos movimientos siguientes</Text></Pressable> : null}
+              <TextInput placeholderTextColor={COLORS.textSoft} value={track.title} onChangeText={value => updateDraftTrack(track.key, 'title', value)} placeholder={group.id ? "Título del movimiento" : isClassical ? "Título de la obra o playlist" : "Título de la canción o álbum"} style={styles.input} maxLength={120} editable={!editorBusy} />
               <TextInput placeholderTextColor={COLORS.textSoft} value={track.url} onChangeText={value => updateDraftTrack(track.key, 'url', value)} placeholder={track.kind === 'album' ? 'https://www.youtube.com/playlist?list=…' : 'https://www.youtube.com/watch?v=…'} style={[styles.input, styles.urlInput]} autoCapitalize="none" autoCorrect={false} keyboardType="url" editable={!editorBusy} />
               <View style={styles.mediaSection}>
                 <Text style={styles.fieldLabel}>Carátula (opcional)</Text>
@@ -1310,7 +1371,10 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
               </View>
             </View>;
           })}
-          {tracksDraft.length < 20 ? <Pressable accessibilityRole="button" onPress={() => setTracksDraft(current => [...current, makeDraft()])} disabled={editorBusy} style={styles.addTrackButton}><Ionicons name="add-circle-outline" size={20} color="#2563eb" /><Text style={styles.addTrackText}>Añadir elemento</Text></Pressable> : null}
+              {group.id && group.tracks.length < 100 && tracksDraft.length < 1000 ? <Pressable disabled={editorBusy} onPress={() => addMovement(group.id)} style={styles.addTrackButton}><Ionicons name="add-circle-outline" size={20} color="#2563eb" /><Text style={styles.addTrackText}>Añadir movimiento</Text></Pressable> : null}
+            </View>
+          ))}
+          {draftGroups.length < elementLimit && tracksDraft.length < 1000 ? <Pressable accessibilityRole="button" onPress={() => setTracksDraft(current => [...current, makeDraft()])} disabled={editorBusy} style={styles.addTrackButton}><Ionicons name="add-circle-outline" size={20} color="#2563eb" /><Text style={styles.addTrackText}>Añadir elemento</Text></Pressable> : null}
         </ScrollView>
           </>
         )}
@@ -1384,6 +1448,7 @@ const styles = StyleSheet.create({
   importOption: { justifyContent: 'flex-start', alignItems: 'flex-start', paddingVertical: 10, gap: 9, marginTop: 8 },
   importReplace: { borderColor: '#fecaca' },
   importReplaceTitle: { color: '#b91c1c', fontWeight: '700' },
+  concertEditor: { borderWidth: 1, borderColor: '#93c5fd', backgroundColor: '#eff6ff', padding: 10, marginBottom: 12 },
   classicalDetails: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
   classicalField: { flexBasis: 210, flexGrow: 1, minWidth: 0 },
   searchBar: { width: '100%', alignSelf: 'center', flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderColor: '#cbd5e1', backgroundColor: '#fff' },

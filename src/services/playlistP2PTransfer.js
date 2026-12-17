@@ -31,6 +31,7 @@ export async function createPortableP2PPlaylist(playlist) {
         .map(key => [key, String(backup[key] || "")])) : {}),
     tracks: backup.tracks.map(track => ({
       kind: track.kind, title: track.title, url: track.url,
+      ...(collection === "classical" && track.concertId ? { concertId: track.concertId, concertTitle: track.concertTitle } : {}),
       ...(track.videoId ? { videoId: track.videoId } : {}),
       ...(track.playlistId ? { playlistId: track.playlistId } : {}),
       ...(track.lyricsBackup ? { lyricsBackup: {
