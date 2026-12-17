@@ -87,3 +87,17 @@ dashboardApiRouter.get('/', async (_req, res) => {
     activity: activity.map(item => ({ day: item.day, lists: Number(item.total) })),
   });
 });
+
+dashboardApiRouter.get('/traffic', async (req,res,next)=>{
+  const days = Number(req.query.days ?? 1);
+  if (![1,7,30].includes(days)) return res.status(400).json({error:{message:'Periodo no válido'}});
+  try {
+    const {rows}=await pool.query(`
+      SELECT t.account, u.email, t.service, sum(t.requests) AS requests,
+             sum(t.received) AS received, sum(t.sent) AS sent, sum(t.errors) AS errors
+      FROM api_traffic_daily t LEFT JOIN app_users u ON u.id=t.account
+      WHERE t.day >= (now() AT TIME ZONE 'UTC')::date - ($1::int - 1)
+      GROUP BY t.account,u.email,t.service ORDER BY sum(t.received+t.sent) DESC`,[days]);
+    res.json({rows});
+  } catch(error) {next(error);}
+});

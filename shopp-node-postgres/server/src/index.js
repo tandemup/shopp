@@ -1,11 +1,13 @@
 import { createServer } from 'node:http';
-import app from './app.js';
+import app, { traffic } from './app.js';
 import { pool } from './db.js';
 import { config } from './config.js';
 import { runMigrations } from './migrations.js';
 import { attachRealtime } from './realtime.js';
 
 await runMigrations();
+const trafficTimer = setInterval(() => traffic.flush().catch(() => console.warn('Tráfico pendiente de guardar')), 5000);
+trafficTimer.unref();
 const server = createServer(app);
 const realtime = await attachRealtime(server);
 server.listen(config.port, '0.0.0.0', () => console.log(`API Shopp escuchando en el puerto ${config.port}`));
@@ -31,6 +33,8 @@ async function shutdown(signal) {
   timeout.unref();
   await realtime.close();
   server.close(async () => {
+    clearInterval(trafficTimer);
+    await traffic.flush().catch(() => console.warn("Tráfico pendiente al cerrar"));
     await pool.end();
     clearTimeout(timeout);
     process.exit(0);

@@ -205,3 +205,11 @@ main {
   .review-grid { grid-template-columns: minmax(0, 1fr); }
   #review-list .review-actions .button { flex: 1 1 8rem; }
 }
+
+#traffic { margin-bottom: 1rem; padding: 1rem; }
+#traffic summary { cursor:pointer; font-weight:700; color:#176653; }
+#traffic .traffic-scroll { overflow-x:auto; }
+#traffic table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; }
+#traffic th, #traffic td { padding:.65rem; border-bottom:1px solid #dfe6ea; text-align:right; white-space:nowrap; }
+#traffic th:first-child, #traffic td:first-child { text-align:left; }
+#traffic p { font-size:.86rem; }

@@ -136,6 +136,9 @@ function render(snapshot) {
 }
 
 function showLogin(message = '') {
+  byId('traffic-rows').replaceChildren();
+  write('traffic-status','');
+  byId('traffic').open=false;
   byId('dashboard').hidden = true;
   signOutButton.hidden = true;
   byId('sign-in').hidden = false;
@@ -169,7 +172,7 @@ async function refresh() {
   refreshButton.disabled = true;
   try {
     const snapshot = await request('/api/v1/admin/dashboard', { authorization });
-    if (authorization === token) render(snapshot);
+    if (authorization === token) { render(snapshot); void refreshTraffic(); }
   } catch (error) {
     if (authorization !== token) return;
     if (error.status === 401 || ['forbidden', 'account_blocked'].includes(error.code)) {
@@ -878,3 +881,48 @@ byId('open-store-requests').addEventListener('click', () => {
   void runStoreRequests();
 });
 reloadStoreRequests.addEventListener('click', () => void runStoreRequests());
+
+let trafficVersion=0;
+function trafficSize(n) {
+  const unit = n>=1073741824 ? 3 : n>=1048576 ? 2 : n>=1024 ? 1 : 0;
+  return (n/1024**unit).toLocaleString('es-ES',{maximumFractionDigits:2})+' '+['B','KiB','MiB','GiB'][unit];
+}
+async function refreshTraffic() {
+  const authorization=token;
+  if (!authorization || !byId('traffic').open) return;
+  const version=++trafficVersion;
+  const target=byId('traffic-rows');
+  const mode=byId('traffic-group').value;
+  write('traffic-status','Consultando…');
+  try {
+    const {rows}=await request('/api/v1/admin/dashboard/traffic?days='+byId('traffic-days').value,{authorization});
+    if (version!==trafficVersion || token!==authorization) return;
+    const groups=new Map();
+    let total=0, count=0;
+    for(const row of rows) {
+      const user=row.email || row.account || 'Sin identificar';
+      const label=mode==='account'?user:mode==='service'?row.service:user+' · '+row.service;
+      const key=JSON.stringify([mode==='service'?null:row.account,mode==='account'?null:row.service]);
+      const g=groups.get(key)||{label,requests:0,received:0,sent:0,errors:0};
+      for(const field of ['requests','received','sent','errors']) g[field]+=Number(row[field]);
+      groups.set(key,g);
+      count+=Number(row.requests);
+      total+=Number(row.received)+Number(row.sent);
+    }
+    target.replaceChildren();
+    for(const g of [...groups.values()].sort((a,b)=>b.received+b.sent-a.received-a.sent)) {
+      const tr=target.insertRow();
+      for(const value of [g.label,number.format(g.requests),trafficSize(g.received),trafficSize(g.sent),trafficSize(g.received+g.sent),number.format(g.errors)])
+        tr.insertCell().textContent=value;
+    }
+    write('traffic-status',count?trafficSize(total)+' · '+number.format(count)+' peticiones':'Sin tráfico registrado en este periodo.');
+  } catch {
+    if(version===trafficVersion && token===authorization) {
+      target.replaceChildren();
+      write('traffic-status','No se pudo consultar el tráfico. Comprueba la migración 030 y la sesión.');
+    }
+  }
+}
+byId('traffic').addEventListener('toggle',refreshTraffic);
+byId('traffic-refresh').addEventListener('click',refreshTraffic);
+for(const id of ['traffic-group','traffic-days']) byId(id).addEventListener('change',refreshTraffic);

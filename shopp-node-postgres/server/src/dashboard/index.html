@@ -80,6 +80,20 @@
       </div>
       <p class="feedback" id="dashboard-feedback" role="status" hidden></p>
 
+      <details class="panel" id="traffic">
+        <summary>Tráfico de datos · API</summary>
+        <p>Consumo por usuario y servicio en días UTC. Los datos se guardan cada 5 segundos.</p>
+        <div class="section-header">
+          <label>Periodo <select id="traffic-days"><option value="1">Hoy</option><option value="7">7 días</option><option value="30">30 días</option></select></label>
+          <label>Agrupar por <select id="traffic-group"><option value="account">Usuario</option><option value="service">Servicio</option><option value="both">Usuario y servicio</option></select></label>
+          <button type="button" id="traffic-refresh">Actualizar tráfico</button>
+        </div>
+        <p id="traffic-status" role="status"></p>
+        <div class="traffic-scroll"><table><thead><tr><th>Grupo</th><th>Peticiones</th><th>Subida</th><th>Descarga</th><th>Total</th><th>Errores</th></tr></thead>
+          <tbody id="traffic-rows"></tbody></table></div>
+        <p>Solo cuerpos HTTP. Se excluyen el panel de métricas, WebSockets, YouTube y otros servidores.</p>
+      </details>
+
       <section id="user-management" class="panel module" hidden aria-labelledby="user-management-title">
         <div class="section-header">
           <h2 id="user-management-title">Gestión de usuarios</h2>

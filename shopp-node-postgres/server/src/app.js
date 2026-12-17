@@ -1,3 +1,4 @@
+import { createTraffic } from './traffic.js';
 import express from 'express';
 import { pool } from './db.js';
 import { authRouter } from './routes/auth.js';
@@ -18,6 +19,8 @@ import { linkLibraryRouter } from './routes/linkLibrary.js';
 import { config } from './config.js';
 
 const app = express();
+export const traffic = createTraffic(pool);
+app.use((req,res,next) => req.path.startsWith('/api/v1/') ? traffic.measure(req,res,next) : next());
 app.disable('x-powered-by');
 if (config.trustProxy) app.set('trust proxy', 1);
 

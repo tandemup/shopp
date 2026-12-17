@@ -720,21 +720,22 @@ export default function NodeShoppingListsScreen({ section = "shopping", storePag
         </Pressable><Pressable accessibilityRole="button" accessibilityLabel="Cerrar sesión" onPress={onSignOut} style={styles.headerIconButton}><Ionicons name="log-out-outline" size={19} color="#64748b" /></Pressable></View>
       </View>
 
-      <ScrollView ref={screenScrollRef} contentContainerStyle={[styles.content, compactWeb && styles.compactContent]} keyboardShouldPersistTaps="handled">
-        {section === "stores" ? (
-          <NodeStoresUtility key={storePage || "home"} initialPage={storePage} onBackFromEntry={onBackFromStores} accessToken={accessToken} stores={stores}
-            storeLoading={storeLoading} storeError={storeError} loadStores={loadStores}
-            toggleFavorite={toggleStoreFavorite} isAdmin={isDashboardAdmin} />
-        ) : section === "scanner" ? (
+      {section === "scanner" ? (
           <NodeScannerUtility accessToken={accessToken} onCamera={openScanner} hint={scannerTabHint} scannedProduct={scannedProduct}
             scanBusy={scannerLocked} syncHistory={user?.scanHistorySyncEnabled === true}
-            onScrollToTop={scrollToTop}
+            onScrollToTop={scrollToTop} scrollRef={screenScrollRef} compactWeb={compactWeb}
             onDismissProduct={() => { setScannedProduct(null); setScannerTabHint(""); }}
             isAdmin={isDashboardAdmin && __DEV__}
             onLookup={input => {
               if (!isSupportedRetailBarcode(normalizeBarcode(input.data))) throw new Error("Introduce un código de barras válido.");
               return handleBarcodeScanned(input);
             }} />
+      ) : (
+      <ScrollView ref={screenScrollRef} contentContainerStyle={[styles.content, compactWeb && styles.compactContent]} keyboardShouldPersistTaps="handled">
+        {section === "stores" ? (
+          <NodeStoresUtility key={storePage || "home"} initialPage={storePage} onBackFromEntry={onBackFromStores} accessToken={accessToken} stores={stores}
+            storeLoading={storeLoading} storeError={storeError} loadStores={loadStores}
+            toggleFavorite={toggleStoreFavorite} isAdmin={isDashboardAdmin} />
         ) : (
           <>
         <View style={[styles.hero, compactWeb && styles.compactHero]}>
@@ -883,6 +884,7 @@ export default function NodeShoppingListsScreen({ section = "shopping", storePag
           </>
         )}
       </ScrollView>
+      )}
 
       <Modal visible={createVisible} transparent animationType="fade" onRequestClose={() => { setCreateVisible(false); setNewListName(""); setEditingListId(null); }}>
         <View style={styles.modalBackdrop}><View style={[styles.modalCard, styles.squareCorners]}><Text style={styles.modalTitle}>{editingListId ? "Cambiar nombre" : "Crear lista"}</Text><Text style={styles.modalSubtitle}>{editingListId ? "Actualiza el nombre de la lista." : "Elige un nombre para tu lista de compra."}</Text><TextInput autoFocus value={newListName} onChangeText={setNewListName} placeholder="Por ejemplo, Compra semanal" placeholderTextColor={COLORS.textSoft} style={[styles.modalInput, styles.squareCorners]} returnKeyType="done" onSubmitEditing={createList} /><View style={styles.modalActions}><Pressable onPress={() => { setCreateVisible(false); setNewListName(""); setEditingListId(null); }} style={styles.cancelButton}><Text style={styles.cancelText}>Cancelar</Text></Pressable><Pressable disabled={!newListName.trim() || busy} onPress={createList} style={[styles.createButton, styles.squareCorners, (!newListName.trim() || busy) && styles.disabled]}><Text style={styles.createText}>{editingListId ? "Guardar" : "Crear"}</Text></Pressable></View></View></View>
