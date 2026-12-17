@@ -271,7 +271,7 @@ function LyricsBelowVideo({ track, uri, time, containerStyle }) {
           const response = await fetch(uri);
           content = response.ok ? await response.text() : "";
         }
-        if (!cancelled) setLines(parseLrc(content || ""));
+        if (!cancelled) setLines(parseLrc(content || "", true));
       } catch {
         if (!cancelled) setLines([]);
       }
@@ -279,18 +279,25 @@ function LyricsBelowVideo({ track, uri, time, containerStyle }) {
     return () => { cancelled = true; };
   }, [track?.videoId, track?.playlistId, track?.url, track?.lyricsKey, track?.lyricsDisabled, uri]);
 
-  // No anticipar la primera línea: antes de su marca no hay letra activa.
-  let currentLine = null;
-  for (const line of lines) {
-    if (line.time > time + 0.08) break;
-    currentLine = line;
-  }
-  if (!currentLine?.text?.trim()) return null;
+  const translation = useMemo(() => parseLrc(track?.translationLrc?.text || "", true),
+    [track?.translationLrc?.text]);
+  const activeText = cues => {
+    let text = "";
+    for (const cue of cues) {
+      if (cue.time > time + 0.08) break;
+      text = cue.text;
+    }
+    return text;
+  };
+  const original = activeText(lines);
+  const translated = activeText(translation);
+  if (!original && !translated && !translation.length) return null;
   return (
-    <View style={[styles.lyricStripBelowVideo, containerStyle]}>
-      <Text style={styles.lyricTextBelowVideo} numberOfLines={1} ellipsizeMode="tail">
-        {currentLine.text}
-      </Text>
+    <View style={[styles.lyricStripBelowVideo, containerStyle, translation.length > 0 && { minHeight: 62 }]}>
+      {!!original && <Text style={styles.lyricTextBelowVideo}>{original}</Text>}
+      {!!translated && <Text style={{ color: "#f8fafc", fontSize: 14, textAlign: "center", marginTop: 3 }}>
+        {translated}
+      </Text>}
     </View>
   );
 }

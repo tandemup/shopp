@@ -208,7 +208,7 @@ function originalTrackFor(draft, media = draftMedia(draft.url, draft.kind)) {
 function parseDraft(title, drafts, collection, classicalDetails) {
   const cleanTitle = title.trim();
   if (!cleanTitle) throw new Error('Escribe el título de la playlist.');
-  const elements = drafts.filter(draft => draft.concertId || draft.url.trim() || draft.title.trim() || draft.artworkUrl.trim() || draft.lyrics);
+  const elements = drafts.filter(draft => draft.concertId || draft.url.trim() || draft.title.trim() || draft.artworkUrl.trim() || draft.lyrics || draft.translation);
   const logical = concertGroups(elements);
   const limit = collection === 'classical' ? 100 : 20;
   if (logical.length < 1 || logical.length > limit || elements.length > 1000) throw new Error(`Añade entre 1 y ${limit} elementos (máximo 1000 vídeos).`);
@@ -235,6 +235,16 @@ function parseDraft(title, drafts, collection, classicalDetails) {
     if (collection === 'classical' && draft.concertId) {
       track.concertId = draft.concertId;
       track.concertTitle = draft.concertTitle.trim();
+    }
+    if (draft.translation !== undefined) {
+      delete track.translationLrc;
+      if (draft.translation) {
+        const { fileName, text } = draft.translation;
+        lyricsFileSize(fileName, text);
+        if (!/\[\d{1,3}:\d{2}(?:[.:]\d{1,3})?\][^\r\n]*\S/.test(text))
+          throw new Error('La traducción necesita marcas de tiempo LRC, por ejemplo [00:12.50]Texto.');
+        track.translationLrc = { fileName, text };
+      }
     }
     if (draft.lyrics !== undefined) {
       for (const field of ['lyricsKey', 'lyricsFileName', 'lyricsMimeType', 'lyricsSize', 'lyricsStorageId', 'lyricsUri', 'lyricsUrl']) {
@@ -469,7 +479,7 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
   const updateDraftTrack = (key, field, value) => setTracksDraft(current =>
     current.map(track => track.key === key ? { ...track, [field]: value } : track));
 
-  const pickTrackLyrics = async key => {
+  const pickTrackLyrics = async (key, translation = false) => {
     if (editorBusy) return;
     setPicking(true);
     setEditorError('');
@@ -485,6 +495,10 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
       if (response && !response.ok) throw new Error('No se pudo leer el archivo LRC.');
       const text = asset.file ? await asset.file.text() : await response.text();
       lyricsFileSize(fileName, text);
+      if (translation) {
+        updateDraftTrack(key, 'translation', { fileName, text });
+        return;
+      }
       updateDraftTrack(key, 'lyrics', { fileName, text });
       setLyricsEditor({ key, fileName, text });
     } catch (cause) { setEditorError(explain(cause)); }
@@ -660,7 +674,7 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
     : [['single', 'Single', 'Una canción o vídeo individual de YouTube.'], ['album', 'Álbum', 'Una playlist de YouTube con varias canciones.']];
   const addTrack = kind => setTracksDraft(current => {
     const last = current[current.length - 1];
-    if (last && !last.concertId && !last.original && !last.title.trim() && !last.url.trim() && !last.artworkUrl.trim() && !last.lyrics) {
+    if (last && !last.concertId && !last.original && !last.title.trim() && !last.url.trim() && !last.artworkUrl.trim() && !last.translation && !last.lyrics) {
       return [...current.slice(0, -1), { ...last, kind }];
     }
     return concertGroups(current).length < elementLimit && current.length < 1000 ? [...current, makeDraft(null, kind)] : current;
@@ -669,7 +683,7 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
   const newConcertId = () => `concert-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
   const addConcert = () => setTracksDraft(current => {
     const last = current[current.length - 1];
-    const base = last && !last.concertId && !last.original && !last.title.trim() && !last.url.trim() && !last.artworkUrl.trim() && !last.lyrics ? current.slice(0, -1) : current;
+    const base = last && !last.concertId && !last.original && !last.title.trim() && !last.url.trim() && !last.artworkUrl.trim() && !last.translation && !last.lyrics ? current.slice(0, -1) : current;
     if (concertGroups(base).length >= elementLimit || base.length + 3 > 1000) return current;
     const concertId = newConcertId();
     return [...base, ...Array.from({ length: 3 }, (_, i) => ({
@@ -1282,6 +1296,7 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
             const canDown = group.id ? movementIndex < group.tracks.length - 1 : groupIndex < draftGroups.length - 1;
             const move = direction => group.id ? moveDraftTrack(index, direction) : setTracksDraft(current => moveConcertGroup(current, groupIndex, groupIndex + direction));
             const pendingLyrics = track.lyrics;
+            const translation = track.translation === undefined ? originalTrackFor(track)?.translationLrc : track.translation;
             const original = originalTrackFor(track);
             const originalLyrics = !original?.lyricsDisabled && original?.lyricsFileName;
             const lyricsName = pendingLyrics === undefined ? originalLyrics : pendingLyrics?.fileName;
@@ -1335,7 +1350,7 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
                 </View>
               </View>
               <View style={styles.mediaSection}>
-                <Text style={styles.fieldLabel}>Letra (.lrc)</Text>
+                <Text style={styles.fieldLabel}>Letra original (.lrc)</Text>
                 {lyricsName ? <Text style={styles.mediaFileName} numberOfLines={1}>{lyricsName}</Text> : null}
                 <View style={styles.mediaActions}>
                   <Pressable
@@ -1368,6 +1383,28 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
                   editable={!editorBusy}
                   style={[styles.input, styles.lyricsTextInput]}
                 /> : null}
+              </View>
+              <View style={styles.mediaSection}>
+                <Text style={styles.fieldLabel}>Traducción (.lrc) · opcional</Text>
+                {translation && <Text style={styles.mediaFileName} numberOfLines={1}>{translation.fileName}</Text>}
+                <View style={styles.mediaActions}>
+                  <Pressable disabled={editorBusy} accessibilityRole="button" style={styles.secondary}
+                    onPress={() => pickTrackLyrics(track.key, true)}>
+                    <Text style={styles.secondaryText}>{translation ? 'Cambiar traducción' : 'Añadir traducción .lrc'}</Text>
+                  </Pressable>
+                  <Pressable disabled={editorBusy} accessibilityRole="button" style={styles.secondary}
+                    onPress={() => updateDraftTrack(track.key, 'editingTranslation', !track.editingTranslation)}>
+                    <Text style={styles.secondaryText}>{track.editingTranslation ? 'Ocultar traducción' : 'Editar traducción'}</Text>
+                  </Pressable>
+                  {translation && <Pressable disabled={editorBusy} accessibilityRole="button" style={styles.secondary}
+                    onPress={() => updateDraftTrack(track.key, 'translation', null)}>
+                    <Text style={[styles.secondaryText, { color: '#b91c1c' }]}>Quitar traducción</Text>
+                  </Pressable>}
+                </View>
+                {track.editingTranslation && <TextInput multiline editable={!editorBusy} autoCorrect={false}
+                  autoCapitalize="none" accessibilityLabel="Traducción sincronizada" placeholder="[00:12.50]Texto traducido"
+                  value={translation?.text || ''} style={[styles.input, styles.lyricsTextInput]}
+                  onChangeText={text => updateDraftTrack(track.key, 'translation', { fileName: translation?.fileName || 'traduccion.lrc', text })} />}
               </View>
             </View>;
           })}
