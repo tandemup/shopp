@@ -298,16 +298,26 @@ const MAX_ACTIVE_PLAYLIST_SHARES = 20;
 
 chatRouter.post('/shared-playlists', async (req, res) => {
   const shared = sharedPlaylist(req.body);
+  const requestId = req.body.requestId;
+  if (requestId != null && (typeof requestId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestId)))
+    throw new ChatError('Solicitud de envío no válida.');
   const row = await transaction(async client => {
     await client.query("SELECT pg_advisory_xact_lock(hashtext('shopp-chat-shares'), hashtext($1))", [req.auth.user.id]);
+    if (requestId) {
+      await client.query("DELETE FROM chat_share_requests WHERE created_at < now() - interval '48 hours'");
+      const prior = await client.query('SELECT message_id FROM chat_share_requests WHERE user_id=$1 AND request_id=$2', [req.auth.user.id, requestId]);
+      if (prior.rowCount) return { id: prior.rows[0].message_id, replay: true };
+    }
     const { rows: [active] } = await client.query(
       `SELECT COUNT(*) AS count FROM chat_messages WHERE user_id = $1 AND shared_playlist IS NOT NULL
        AND status = 'visible' AND ${unexpired}`, [req.auth.user.id],
     );
     if (Number(active.count) >= MAX_ACTIVE_PLAYLIST_SHARES) throw new ChatError(`Puedes tener hasta ${MAX_ACTIVE_PLAYLIST_SHARES} playlists compartidas activas.`, 429, 'share_limit');
-    return insertMessage(client, req, { room: 'musica', text: 'Playlist compartida: ' + shared.title, shared });
+    const created = await insertMessage(client, req, { room: 'musica', text: 'Playlist compartida: ' + shared.title, shared });
+    if (requestId) await client.query('INSERT INTO chat_share_requests(user_id,request_id,message_id) VALUES ($1,$2,$3)', [req.auth.user.id, requestId, created.id]);
+    return created;
   });
-  await publishChatEvent(row.room, { type: 'chat.message.created', messageId: String(row.id) });
+  if (!row.replay) await publishChatEvent(row.room, { type: 'chat.message.created', messageId: String(row.id) });
   res.status(201).json({ messageId: String(row.id) });
 });
 
