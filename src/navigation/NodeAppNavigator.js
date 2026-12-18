@@ -1,3 +1,4 @@
+import { NodeChatProvider, useUnreadCount } from "@/src/api/providers/node/useChatBackend";
 import { OfflineMusic, rememberMusic } from "./OfflineMusic";
 import { flush, watchQueue } from "@/src/services/chatOutbox";
 import { AppState as QueueAppState } from "react-native";
@@ -60,6 +61,7 @@ function canAccessUtility(user, { permission, defaultEnabled = false }) {
 }
 
 function NodeTabs({ children, active, onSelect }) {
+  const unread = useUnreadCount();
   const tabs = [
     ["shopping", "Compras", "cart"],
     ["stores", "Tiendas", "storefront"],
@@ -79,11 +81,19 @@ function NodeTabs({ children, active, onSelect }) {
             <Pressable
               key={id}
               accessibilityRole="tab"
+              accessibilityLabel={id === "chat" && unread ? `Chat, ${unread} sin leer` : label}
               accessibilityState={{ selected }}
               onPress={() => onSelect(id)}
               style={styles.tab}
             >
-              <Ionicons name={icon} size={23} color={color} />
+              <View style={{position:"relative"}}>
+                <Ionicons name={icon} size={23} color={color} />
+                {id === "chat" && unread > 0 && (
+                  <View pointerEvents="none" style={styles.chatBadge}>
+                    <Text style={{color:"#fff",fontSize:11,lineHeight:14,fontWeight:"800"}}>{unread > 99 ? "99+" : String(unread)}</Text>
+                  </View>
+                )}
+              </View>
               <Text style={[styles.tabLabel, { color }]}>{label}</Text>
             </Pressable>
           );
@@ -239,6 +249,7 @@ export default function NodeAppNavigator() {
     };
     const closeAccessDialog = () => setAccessDialog(null);
     const withTabs = (screen, active = activeScreen) => (
+      <NodeChatProvider key={user.id} accessToken={canAccessUtility(user, utilityAccess.chat) ? accessToken : null}>
       <NodeTabs active={active} onSelect={selectTab}>
         {screen}
         {accessDialog && (
@@ -252,6 +263,7 @@ export default function NodeAppNavigator() {
           />
         )}
       </NodeTabs>
+      </NodeChatProvider>
     );
     const openProfile = (origin) => {
       setProfileOrigin(origin);
@@ -423,6 +435,9 @@ export default function NodeAppNavigator() {
 const styles = StyleSheet.create({
   shell: { flex: 1, backgroundColor: "#fff" },
   tabContent: { flex: 1, minHeight: 0 },
+  chatBadge: { position:"absolute", top:-6, left:14, minWidth:19, height:19, paddingHorizontal:4,
+    borderRadius:10, backgroundColor:"#dc2626", borderWidth:1, borderColor:"#fff",
+    justifyContent:"center", alignItems:"center", zIndex:2 },
   tabBar: {
     flexShrink: 0,
     flexDirection: "row",
