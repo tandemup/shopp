@@ -1,3 +1,4 @@
+import { flush } from "@/src/services/chatOutbox";
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useNodeAuth } from '@/src/context/NodeAuthContext';
 import { nodeChatApi, nodeChatMediaUrl } from './chat';
@@ -161,6 +162,7 @@ export function useChatRetryBackend() {
 }
 
 function useActions() {
+  const { user, accessToken } = useNodeAuth();
   const { runWithSession, invalidate } = useContext(ChatContext);
   return useMemo(() => {
     const mutation = fn => async args => {
@@ -178,11 +180,15 @@ function useActions() {
       updateYouTubeAlbum: mutation(nodeChatApi.updateYouTubeAlbum),
       shareLocalPlaylist: mutation(nodeChatApi.sharePlaylist),
       refreshNewsYouTubePublishedDates: mutation(nodeChatApi.refreshNews),
+      syncChatQueue: async () => {
+        await flush(user?.id, accessToken);
+        invalidate();
+      },
       confirmPlaylistDownload: mutation(nodeChatApi.confirmPlaylistDownload),
       getSharedPlaylist: messageId => runWithSession(token => nodeChatApi.getSharedPlaylist(token, messageId)),
       generateImageUploadUrl: () => runWithSession(token => nodeChatApi.getUploadUrl(token)),
     };
-  }, [runWithSession, invalidate]);
+  }, [runWithSession, invalidate, user?.id, accessToken]);
 }
 
 export const useChatBasicActionsBackend = useActions;

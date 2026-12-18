@@ -1,3 +1,4 @@
+import * as outbox from "@/src/services/chatOutbox";
 import { readPlaylistImportAsset } from "@/src/services/playlistArchiveImport";
 import { COLORS } from "@/src/constants/colors";
 // src/screens/ChatScreen.js
@@ -855,7 +856,7 @@ export default function ChatScreen({ onBack, initialAlias, playlistOwnerId } = {
   const refreshedNewsDatesRef = useRef(false);
   const scrollPosition = useRef({ room: null, nearEnd: true });
   const { language } = useI18n();
-  const { shareLocalPlaylist, getSharedPlaylist, confirmPlaylistDownload,
+  const { shareLocalPlaylist, getSharedPlaylist, syncChatQueue,
     createRoom, deleteRoomMutation, createCustomYouTubePlaylist,
     updateCustomYouTubePlaylist, refreshNewsYouTubePublishedDates,
   } = useChatExtendedActions();
@@ -882,6 +883,19 @@ export default function ChatScreen({ onBack, initialAlias, playlistOwnerId } = {
       safeAlert("No se pudieron leer las playlists", e.message);
     }
   }, [canShareLocalPlaylist]);
+  const [jobs, setJobs] = useState([]);
+  useEffect(() => {
+    if (!nodeMode || !playlistOwnerId) return;
+    let active = true;
+    const update = () => outbox.pending(playlistOwnerId).then(rows => {
+      if (active) setJobs(rows);
+    }).catch(() => { if (active) setJobs([]); });
+    const stop = outbox.watchQueue(update);
+    update();
+    const timer = setInterval(update, 30000);
+    return () => { active = false; stop(); clearInterval(timer); };
+  }, [nodeMode, playlistOwnerId]);
+
   const publishPlaylist = useCallback(
     async (playlist) => {
       const shareTrackLimit = sharedPlaylistTrackLimit(nodeMode, playlist.collectionType);
@@ -907,12 +921,23 @@ export default function ChatScreen({ onBack, initialAlias, playlistOwnerId } = {
           preserveArtwork: nodeMode,
         })[0];
         // Los datos se validan de nuevo en el servidor; aquí conservamos el respaldo portable con LRC.
-        await shareLocalPlaylist({
+        const publication = {
           title: clean.title,
           collectionType: clean.collectionType,
           username: alias,
           payload: JSON.stringify(nodeMode ? clean : backup.playlists[0]),
-        });
+        };
+        if (nodeMode) {
+          const id = await outbox.enqueue(playlistOwnerId, 'share', publication, playlist);
+          setSharePickerOpen(false);
+          await syncChatQueue();
+          const job = (await outbox.pending(playlistOwnerId)).find(item => item.id === id);
+          if (job) {
+            safeAlert(job.error ? "Envío detenido" : "Pendiente de sincronización",
+              job.error || "Se enviará desde esta cuenta al recuperar la conexión con Shopp abierta. Puedes cancelar el envío pendiente en Música.");
+            return;
+          }
+        } else await shareLocalPlaylist(publication);
         setSharePickerOpen(false);
         safeAlert(
           "Compartida",
@@ -924,7 +949,7 @@ export default function ChatScreen({ onBack, initialAlias, playlistOwnerId } = {
         setShareBusy(false);
       }
     },
-    [alias, canShareLocalPlaylist, nodeMode, shareBusy, shareLocalPlaylist],
+    [alias, canShareLocalPlaylist, nodeMode, shareBusy, shareLocalPlaylist, playlistOwnerId, syncChatQueue],
   );
   const [savedShares, setSavedShares] = useState(() => new Set());
   const importSharedPlaylist = useCallback(
@@ -968,9 +993,10 @@ export default function ChatScreen({ onBack, initialAlias, playlistOwnerId } = {
                   setSavedShares(previous => new Set(previous).add(shareKey(message)));
                   if (result.added) {
                     try {
-                      await confirmPlaylistDownload({
+                      await outbox.enqueue(playlistOwnerId, 'download', {
                         messageId: message._id, deviceId: await downloadDeviceId(playlistOwnerId),
                       });
+                      await syncChatQueue();
                     } catch {
                       safeAlert("Playlist guardada", "La copia local está disponible, pero no se pudo confirmar la descarga al servidor.");
                       return;
@@ -989,7 +1015,7 @@ export default function ChatScreen({ onBack, initialAlias, playlistOwnerId } = {
         ],
       );
     },
-    [getSharedPlaylist, nodeMode, playlistOwnerId, savedShares, confirmPlaylistDownload],
+    [getSharedPlaylist, nodeMode, playlistOwnerId, savedShares, syncChatQueue],
   );
   const [room, setRoom] = useState("compras");
   const [customRooms, setCustomRooms] = useState([]);
@@ -2530,6 +2556,25 @@ export default function ChatScreen({ onBack, initialAlias, playlistOwnerId } = {
               <Ionicons name="share-social-outline" size={18} color="#1d4ed8" />
               <Text style={styles.sharedPlaylistActionText}>Compartir playlist local</Text>
             </Pressable>
+            {jobs.length > 0 && (
+              <ScrollView style={{maxHeight: 124}} nestedScrollEnabled>
+                {jobs.map(job => (
+                  <View key={job.id} style={{flexDirection:'row', alignItems:'center', gap:10}}>
+                    <Text style={{flex:1, color:job.error ? '#991b1b' : '#92400e'}}>
+                      {job.error || 'Pendiente de sincronización'} · {job.body.title || 'Confirmar descarga'}
+                    </Text>
+                    <Pressable accessibilityRole="button" style={{padding:10}} onPress={() =>
+                      outbox.discard(playlistOwnerId, job.id).catch(e => safeAlert('No se pudo descartar',e.message))}>
+                      <Text style={{color:'#b91c1c'}}>{job.error ? 'Descartar' : 'Cancelar'}</Text>
+                    </Pressable>
+                  </View>
+                ))}
+                <Pressable accessibilityRole="button" style={{paddingVertical:8}}
+                  onPress={() => syncChatQueue().catch(e => safeAlert('Sincronización pendiente',e.message))}>
+                  <Text style={styles.sharedPlaylistActionText}>Sincronizar ahora</Text>
+                </Pressable>
+              </ScrollView>
+            )}
           </View>
         ) : null}
         <Modal visible={room === "musica" && sharePickerOpen} transparent animationType="fade"

@@ -49,3 +49,20 @@ const version = {
 };
 writeFileSync(resolve(dist, 'version.json'), JSON.stringify(version, null, 2) + '\n');
 console.log('[Shopp] Version web publicada:', version.buildId);
+
+// Cache only compiled static app resources. Never cache chat or API responses.
+const { readdirSync } = await import('node:fs');
+const precache = [];
+function visit(dir, prefix) {
+  for (const entry of readdirSync(dir, {withFileTypes:true})) {
+    const name = prefix + '/' + encodeURIComponent(entry.name);
+    if (entry.isDirectory()) visit(resolve(dir, entry.name), name);
+    else if (/\.(js|css|woff2?|ttf|otf|wasm)$/i.test(name) ||
+      (name.startsWith('/assets/') && /\.(svg|png|webp|jpg)$/i.test(name))) precache.push(name);
+  }
+}
+visit(dist, '');
+const worker = readFileSync(resolve(root, 'public/sw.js'), 'utf8')
+  .replace('__BUILD_ID__', buildId)
+  .replace('/*PRECACHE*/[]', JSON.stringify(precache.filter(path => path !== '/sw.js')));
+writeFileSync(resolve(dist, 'sw.js'), worker);

@@ -1,3 +1,6 @@
+import { OfflineMusic, rememberMusic } from "./OfflineMusic";
+import { flush, watchQueue } from "@/src/services/chatOutbox";
+import { AppState as QueueAppState } from "react-native";
 import React, { useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -90,13 +93,18 @@ function NodeTabs({ children, active, onSelect }) {
   );
 }
 
-function SessionRestoreError({ error, onRetry, onSignOut }) {
+function SessionRestoreError({ error, onRetry, onSignOut, token }) {
+  const [local, setLocal] = useState(false);
+  if (local) return <OfflineMusic token={token} onRetry={onRetry} />;
   return (
     <View style={styles.center}>
       <Text style={styles.title}>No se pudo comprobar la sesión</Text>
       <Text style={styles.message}>
         {error || "Comprueba que Express esté disponible."}
       </Text>
+      {!!token && <Pressable accessibilityRole="button" style={styles.linkButton} onPress={() => setLocal(true)}>
+        <Text style={styles.linkText}>Consultar música sin conexión</Text>
+      </Pressable>}
       <Pressable
         accessibilityRole="button"
         style={styles.button}
@@ -136,6 +144,7 @@ export default function NodeAppNavigator() {
   };
   const {
     status,
+    session,
     user,
     accessToken,
     error,
@@ -148,6 +157,33 @@ export default function NodeAppNavigator() {
     confirmEmailChange,
   } = useNodeAuth();
 
+  React.useEffect(() => {
+    if (status !== 'signed_in' || !user?.id || !accessToken) return;
+    const sync = () => flush(user.id, accessToken).catch(() => console.warn('Sincronización de playlists pendiente.'));
+    let timer;
+    const unsubscribe = watchQueue(() => { clearTimeout(timer); timer = setTimeout(sync, 500); });
+    const resume = QueueAppState.addEventListener('change', state => { if (state === 'active') sync(); });
+    const interval = setInterval(sync, 60000);
+    globalThis.window?.addEventListener?.('online', sync);
+    sync();
+    return () => {
+      clearTimeout(timer);
+      clearInterval(interval);
+      unsubscribe();
+      resume.remove();
+      globalThis.window?.removeEventListener?.('online', sync);
+    };
+  }, [status, user?.id, accessToken]);
+
+  React.useEffect(() => {
+    if (status === 'signed_in' && user?.id && accessToken && session?.expiresAt) {
+      const types = [];
+      if (canAccessUtility(user, utilityAccess.music)) types.push('playlist');
+      if (canAccessUtility(user, utilityAccess.classical)) types.push('classical');
+      rememberMusic(accessToken, session.expiresAt, user.id, types).catch(() => {});
+    }
+  }, [status, user, accessToken, session?.expiresAt]);
+
   if (status === "loading") {
     return (
       <View style={styles.center}>
@@ -158,7 +194,7 @@ export default function NodeAppNavigator() {
   }
   if (status === "error")
     return (
-      <SessionRestoreError
+      <SessionRestoreError token={accessToken}
         error={error}
         onRetry={reloadSession}
         onSignOut={signOut}
