@@ -4,13 +4,14 @@ import * as repository from "@/src/storage/playlists/playlistRepository";
 import { newLyricsStorageKey } from "@/src/storage/lyricsStorage";
 
 const length = value => new TextEncoder().encode(String(value || "")).length;
-export async function importPlaylistsLocally({ playlists, collection, replace = false, ownerId }) {
+export async function importPlaylistsLocally({ playlists, collection, replace = false, ownerId, chatSource }) {
   if (!["playlist", "classical"].includes(collection)) throw new Error("Colección local incorrecta");
   const lyricsByKey = [];
   const prepared = playlists.map(playlist => {
     if (playlist.collectionType !== collection) throw new Error("El respaldo corresponde a otra colección.");
     return {
       title: playlist.title,
+      ...(chatSource ? { chatSource } : {}),
       collectionType: collection,
       shareable: playlist.shareable === true,
       ...(collection === 'classical' ? {

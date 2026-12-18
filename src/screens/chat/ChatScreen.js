@@ -47,6 +47,8 @@ import CustomYouTubePlaylistPlayer from "@/src/components/chat/CustomYouTubePlay
 import WebPreviewCard from "@/src/components/chat/WebPreviewCard";
 import { extractUrlsFromText, extractYouTubeLinks, parseYouTubeUrl } from "@/src/services/urlSafety";
 import { libraryJsonApi } from "@/src/services/libraryJsonApi";
+import { storage as deviceStorage } from "@/src/storage/storage";
+import { randomUUID as makeDeviceUuid } from "expo-crypto";
 import * as playlistRepo from "@/src/storage/playlists/playlistRepository";
 import { makePlaylistBackupV2 } from "@/src/services/playlistBackupV2";
 import { validatePlaylistBackupV2 } from "@/src/services/playlistImportV2";
@@ -72,6 +74,16 @@ function SharePreview({ playlist }) {
       ) : <Ionicons name="musical-notes-outline" size={22} color="#475569" />}
     </View>
   );
+}
+
+const shareKey = message => String(message._id) + ':' + String(message.createdAt);
+async function downloadDeviceId(owner) {
+  const key = '@shopp/chat-download-device/v1/' + owner;
+  const existing = await deviceStorage.getString(key);
+  if (existing) return existing;
+  const id = makeDeviceUuid();
+  await deviceStorage.setString(key, id);
+  return id;
 }
 
 function sharedPlaylistTrackLimit(nodeMode, collectionType) {
@@ -305,6 +317,7 @@ function Message({
   onEditAlbum,
   onEditCustomPlaylist,
   onImagePress,
+  savedHere,
   onImportSharedPlaylist,
   now,
   deleting,
@@ -330,6 +343,7 @@ function Message({
   const isYouTubePlaylist = Boolean(youtubeMedia?.playlistId);
   const customPlaylist = item.customYouTubePlaylist;
   const sharedPlaylist = item.sharedPlaylist;
+  const shareLabel = sharedPlaylist?.byMe ? 'Compartida por ti' : savedHere ? 'Ya guardada en este dispositivo' : '';
   const sharedTrackCount = sharedPlaylist?.trackCount;
   const messageIsOnlyYouTubeLink = youtubeMedia && /^\S+$/.test(content.text.trim()) &&
     parseYouTubeUrl(content.text.trim()).isValid;
@@ -487,10 +501,16 @@ function Message({
                 <Text style={styles.sharedPlaylistDetails}>
                   {sharedPlaylist.collectionType === "classical" ? "Música clásica" : "Música"}
                   {` · ${sharedTrackCount} ${sharedTrackCount === 1 ? "pista" : "pistas"}`}
+                  {Number.isInteger(sharedPlaylist.downloads) && ` · ${sharedPlaylist.downloads} ${sharedPlaylist.downloads === 1 ? 'descarga' : 'descargas'}`}
                 </Text>
               </View>
             </View>
-            <Pressable
+            {shareLabel ? (
+              <View style={[styles.sharedPlaylistImport, {backgroundColor: '#dcfce7'}]}>
+                <Ionicons name="checkmark-circle-outline" size={18} color="#166534" />
+                <Text style={[styles.sharedPlaylistActionText, {color: '#166534'}]}>{shareLabel}</Text>
+              </View>
+            ) : <Pressable
               accessibilityRole="button"
               accessibilityLabel={`Guardar playlist: ${sharedPlaylist.title}`}
               onPress={() => onImportSharedPlaylist?.(item)}
@@ -498,7 +518,7 @@ function Message({
             >
               <Ionicons name="download-outline" size={18} color="#1d4ed8" />
               <Text style={styles.sharedPlaylistActionText}>Guardar en este dispositivo</Text>
-            </Pressable>
+            </Pressable>}
           </View>
         ) : null}
         {webPreviewUrl ? <WebPreviewCard url={webPreviewUrl} compact /> : null}
@@ -835,7 +855,7 @@ export default function ChatScreen({ onBack, initialAlias, playlistOwnerId } = {
   const refreshedNewsDatesRef = useRef(false);
   const scrollPosition = useRef({ room: null, nearEnd: true });
   const { language } = useI18n();
-  const { shareLocalPlaylist, getSharedPlaylist,
+  const { shareLocalPlaylist, getSharedPlaylist, confirmPlaylistDownload,
     createRoom, deleteRoomMutation, createCustomYouTubePlaylist,
     updateCustomYouTubePlaylist, refreshNewsYouTubePublishedDates,
   } = useChatExtendedActions();
@@ -906,8 +926,10 @@ export default function ChatScreen({ onBack, initialAlias, playlistOwnerId } = {
     },
     [alias, canShareLocalPlaylist, nodeMode, shareBusy, shareLocalPlaylist],
   );
+  const [savedShares, setSavedShares] = useState(() => new Set());
   const importSharedPlaylist = useCallback(
     (message) => {
+      if (message.sharedPlaylist?.byMe || savedShares.has(shareKey(message))) return;
       safeAlert(
         "Importar playlist",
         `¿Importar «${message.sharedPlaylist?.title}» en este dispositivo?`,
@@ -940,7 +962,21 @@ export default function ChatScreen({ onBack, initialAlias, playlistOwnerId } = {
                   playlists: validated,
                   collection: shared.collectionType,
                   ownerId: nodeMode ? playlistOwnerId : undefined,
+                  chatSource: nodeMode ? shareKey(message) : undefined,
                 });
+                if (nodeMode && (result.added || result.skipped)) {
+                  setSavedShares(previous => new Set(previous).add(shareKey(message)));
+                  if (result.added) {
+                    try {
+                      await confirmPlaylistDownload({
+                        messageId: message._id, deviceId: await downloadDeviceId(playlistOwnerId),
+                      });
+                    } catch {
+                      safeAlert("Playlist guardada", "La copia local está disponible, pero no se pudo confirmar la descarga al servidor.");
+                      return;
+                    }
+                  }
+                }
                 safeAlert(
                   "Importación finalizada",
                   `${result.added || 0} añadida(s), ${result.skipped || 0} duplicada(s).`,
@@ -953,7 +989,7 @@ export default function ChatScreen({ onBack, initialAlias, playlistOwnerId } = {
         ],
       );
     },
-    [getSharedPlaylist, nodeMode, playlistOwnerId],
+    [getSharedPlaylist, nodeMode, playlistOwnerId, savedShares, confirmPlaylistDownload],
   );
   const [room, setRoom] = useState("compras");
   const [customRooms, setCustomRooms] = useState([]);
@@ -1096,6 +1132,23 @@ export default function ChatScreen({ onBack, initialAlias, playlistOwnerId } = {
           clientId: chatClientId,
         },
   );
+  useEffect(() => {
+    if (!nodeMode || room !== "musica" || !playlistOwnerId) return;
+    let active = true;
+    const sync = async () => {
+      try {
+        const rows = await Promise.all(['playlist','classical'].map(type => playlistRepo.list(type)));
+        if (active) setSavedShares(new Set(rows.flat().filter(p =>
+          p.localOwnerId === playlistOwnerId && p.chatSource).map(p => p.chatSource)));
+      } catch { /* The import transaction still checks for duplicates. */ }
+    };
+    sync();
+    if (typeof window !== 'undefined') window.addEventListener?.('focus', sync);
+    return () => {
+      active = false;
+      if (typeof window !== 'undefined') window.removeEventListener?.('focus', sync);
+    };
+  }, [nodeMode, room, playlistOwnerId]);
   const roomSummaries = useChatRoomSummaries(roomSummaryArgs);
   const roomSummaryById = useMemo(
     () => new Map((roomSummaries?.rooms || []).map((item) => [item.id, item])),
@@ -2630,6 +2683,7 @@ export default function ChatScreen({ onBack, initialAlias, playlistOwnerId } = {
                   onEditAlbum={openAlbumEditor}
                   onEditCustomPlaylist={openCustomPlaylistEditor}
                   onImagePress={setExpandedImageUri}
+                  savedHere={savedShares.has(shareKey(item))}
                   onImportSharedPlaylist={importSharedPlaylist}
                   deleting={deletingMessageId === item._id}
                 />

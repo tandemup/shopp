@@ -37,7 +37,9 @@ function mapMessage(row, req) {
     canDelete: admin || (ownsRecord && !hidden), canEditYouTubeAlbum: !hidden && (ownsRecord || admin),
     isOwnMessage: own, isAdminViewer: admin, isDeletedByUser: hidden,
     ...addMediaUrls(row.details, req.auth.sessionId),
-    sharedPlaylist: row.shared_playlist,
+    sharedPlaylist: row.shared_playlist ? {
+      ...row.shared_playlist, byMe: ownsRecord, downloads: Number(row.downloads || 0),
+    } : row.shared_playlist,
   };
 }
 
@@ -131,7 +133,10 @@ chatRouter.get('/messages', async (req, res) => {
   const limit = Math.min(Math.max(Number.parseInt(req.query.limit, 10) || 100, 1), 200);
   const beforeId = validMessageId(req.query.beforeId) ? req.query.beforeId : null;
   const { rows } = await pool.query(
-    `SELECT ${messageColumns}, shared_playlist - 'payload' AS shared_playlist
+    `SELECT ${messageColumns}, shared_playlist - 'payload' AS shared_playlist,
+       CASE WHEN m.shared_playlist IS NOT NULL THEN
+         (SELECT COUNT(DISTINCT d.user_id) FROM playlist_downloads d WHERE d.share_id = m.id)
+       END AS downloads
      FROM chat_messages m WHERE room = $1 AND ${firstPlaylist} AND (status = 'visible' OR ($4::boolean AND status = 'hidden'))
        AND ${unexpired} AND ($2::bigint IS NULL OR id < $2::bigint)
      ORDER BY id DESC LIMIT $3`,
@@ -306,16 +311,39 @@ chatRouter.post('/shared-playlists', async (req, res) => {
   res.status(201).json({ messageId: String(row.id) });
 });
 
-chatRouter.get('/shared-playlists/:id', async (req, res) => {
+async function readableShare(client, req, lock = false) {
   if (!validMessageId(req.params.id)) throw new ChatError('Identificador no válido.', 400, 'invalid_id');
-  const { rows: [row] } = await pool.query(
-    `SELECT shared_playlist FROM chat_messages WHERE id = $1 AND room = 'musica' AND status = 'visible' AND ${unexpired}`,
-    [req.params.id],
+  const { rows: [row] } = await client.query(
+    `SELECT user_id, shared_playlist FROM chat_messages
+     WHERE id = $1 AND room = 'musica' AND status = 'visible' AND ${unexpired}
+     ${lock ? 'FOR SHARE' : ''}`, [req.params.id],
   );
   if (!row?.shared_playlist) throw new ChatError('La playlist compartida ha caducado o se ha borrado.', 404, 'share_not_found');
-  const { payload, collectionType } = row.shared_playlist;
+  if (row.user_id === req.auth.user.id) throw new ChatError('Esta playlist la has compartido tú.', 403, 'own_playlist');
+  return row.shared_playlist;
+}
+
+chatRouter.get('/shared-playlists/:id', async (req, res) => {
   res.set('Cache-Control', 'private, no-store');
+  const { payload, collectionType } = await readableShare(pool, req);
   res.json({ payload, collectionType });
+});
+
+chatRouter.post('/shared-playlists/:id/downloads', async (req, res) => {
+  const device = req.body?.deviceId;
+  if (typeof device !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(device)) {
+    throw new ChatError('Dispositivo no válido.', 400, 'invalid_device');
+  }
+  const recorded = await transaction(async client => {
+    await readableShare(client, req, true);
+    const result = await client.query(
+      'INSERT INTO playlist_downloads (share_id, user_id, device_id) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING',
+      [req.params.id, req.auth.user.id, device],
+    );
+    return result.rowCount > 0;
+  });
+  if (recorded) await publishChatEvent('musica', { type: 'chat.message.updated', messageId: req.params.id });
+  res.json({ recorded });
 });
 
 chatRouter.post('/news/refresh', async (_req, res) => res.json(await refreshNewsDates()));

@@ -328,20 +328,46 @@ export async function auditLocalPlaylists(type) {
   });
 }
 
-export async function undoImport(type) {
+
+function describeChange(current, snapshot) {
+  const ids = new Set(snapshot.rows.map(row => row.id));
+  const removed = current.filter(row => !ids.has(row.id)).length;
+  return { before: current.length, after: snapshot.rows.length, removed,
+    added: snapshot.rows.length - current.length + removed,
+    token: JSON.stringify([snapshot.after, revision(snapshot.rows)]) };
+}
+
+export async function undoImport(type, token) { return moveHistory(type, false, false, token); }
+export async function redoImport(type, token) { return moveHistory(type, true, false, token); }
+export async function previewImportHistory(type, redo) { return moveHistory(type, redo, true); }
+
+async function moveHistory(type, redo, preview, token) {
+
   assertType(type);
-  return transaction([STORE, LRC, JOURNAL], 'readwrite', (tx, done) => {
+  return transaction([STORE, LRC, JOURNAL], preview ? 'readonly' : 'readwrite', (tx, done) => {
     const history = tx.objectStore(JOURNAL), store = tx.objectStore(STORE), lyrics = tx.objectStore(LRC);
     const req = history.get(undoKey(type));
     req.onsuccess = () => {
-      const entry = req.result, snapshot = entry?.stack?.[0];
+      const entry = req.result;
+      const source = redo ? 'redo' : 'stack', destination = redo ? 'stack' : 'redo';
+      const snapshot = entry?.[source]?.[0];
       if (!snapshot) { done('empty'); return; }
       const read = store.getAll();
       read.onsuccess = () => {
         const current = read.result.filter(p => p.collectionType === type);
         if (revision(current) !== snapshot.after) { done('changed'); return; }
+        const info = describeChange(current, snapshot);
+        if (preview) { done(info); return; }
+        if (token && info.token !== token) { done('changed'); return; }
+        const inverse = { rows: current, after: revision(snapshot.rows), lyrics: [] };
         const keep = referencedLyrics([...read.result.filter(p => p.collectionType !== type), ...snapshot.rows]);
-        for (const key of referencedLyrics(current)) if (!keep.has(key)) lyrics.delete(key);
+        for (const key of referencedLyrics(current)) if (!keep.has(key)) {
+          const prior = lyrics.get(key);
+          prior.onsuccess = () => {
+            if (prior.result !== undefined) inverse.lyrics.push([key, prior.result]);
+          };
+          lyrics.delete(key);
+        }
         for (const [key, record] of snapshot.lyrics) {
           const existing = lyrics.get(key);
           existing.onsuccess = () => {
@@ -350,9 +376,14 @@ export async function undoImport(type) {
         }
         current.forEach(row => store.delete(row.id));
         snapshot.rows.forEach(row => store.add(row));
-        entry.stack.shift();
-        history.put(entry);
-        done('ok');
+        entry[source].shift();
+        entry[destination] = [inverse, ...(entry[destination] || [])].slice(0, 5);
+        // Wait for earlier lyric reads before IndexedDB clones the inverse.
+        history.get(entry.id).onsuccess = save;
+        function save() {
+          history.put(entry);
+          done('ok');
+        }
       };
     };
   });
