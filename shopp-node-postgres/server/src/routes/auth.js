@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { pool } from '../db.js';
 import { config, authConfigurationError } from '../config.js';
 import { sendAuthCode } from '../email.js';
-import { requireAuth, publicUser, accountUser } from '../middleware/auth.js';
+import { clientLabel, requireAuth, publicUser, accountUser } from '../middleware/auth.js';
 import { authRateLimit } from '../middleware/rateLimit.js';
 import { profileAvatarRouter } from './profileAvatar.js';
 import {
@@ -21,6 +21,29 @@ authRouter.get('/me', requireAuth, authRateLimit({ limit: 120 }), (req, res) => 
   });
 });
 authRouter.use(authRateLimit());
+authRouter.get('/sessions', requireAuth, async (req, res, next) => {
+  try {
+    const { rows } = await pool.query(`SELECT id::text AS id, id=$2::bigint AS current_session,
+      created_at, last_seen_at, expires_at, client_label
+      FROM auth_sessions WHERE user_id=$1 AND revoked_at IS NULL AND expires_at>NOW()
+      ORDER BY current_session DESC, last_seen_at DESC NULLS LAST, created_at DESC`,
+      [req.auth.user.id, req.auth.sessionId]);
+    res.json({ sessions: rows });
+  } catch (error) { next(error); }
+});
+
+authRouter.post('/sessions/revoke', requireAuth, async (req, res, next) => {
+  const target = req.body?.target;
+  if (typeof target !== 'string' || (target !== 'others' && !/^[1-9][0-9]{0,18}$/.test(target)))
+    return res.status(400).json({error:{message:'Selección no válida.'}});
+  try {
+    const result = await pool.query(`UPDATE auth_sessions SET revoked_at=NOW()
+      WHERE user_id=$1 AND id<>$2::bigint AND revoked_at IS NULL AND expires_at>NOW()
+      AND ($3::text='others' OR id::text=$3)`, [req.auth.user.id, req.auth.sessionId, target]);
+    res.json({ revoked: result.rowCount });
+  } catch (error) { next(error); }
+});
+
 authRouter.use('/me/avatar', profileAvatarRouter);
 
 function ensureAuthConfigured(res) {
@@ -50,13 +73,13 @@ async function createChallenge(client, userId, purpose, targetEmail = null) {
   return code;
 }
 
-async function issueSession(client, userId) {
+async function issueSession(client, userId, req) {
   const expiresAt = new Date(Date.now() + config.sessionTtlHours * 60 * 60 * 1000);
   const token = createSessionToken(userId, expiresAt);
   const { rows } = await client.query(
-    `INSERT INTO auth_sessions (user_id, token_hash, expires_at)
-     VALUES ($1, $2, $3) RETURNING expires_at`,
-    [userId, digestToken(token), expiresAt],
+    `INSERT INTO auth_sessions (user_id, token_hash, expires_at, last_seen_at, client_label)
+     VALUES ($1, $2, $3, NOW(), $4) RETURNING expires_at`,
+    [userId, digestToken(token), expiresAt, clientLabel(req)],
   );
   return { token, expiresAt: rows[0].expires_at };
 }
@@ -154,7 +177,7 @@ authRouter.post('/verify-email', async (req, res, next) => {
       return res.status(400).json({ error: { code: 'invalid_code', message: 'Correo o código no válido o caducado' } });
     }
     await client.query('UPDATE app_users SET email_verified_at = COALESCE(email_verified_at, NOW()), updated_at = NOW() WHERE id = $1', [user.id]);
-    const session = await issueSession(client, user.id);
+    const session = await issueSession(client, user.id, req);
     await client.query('COMMIT');
     res.json({
       token: session.token,
@@ -236,7 +259,7 @@ authRouter.post('/login', async (req, res, next) => {
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
-      const session = await issueSession(client, user.id);
+      const session = await issueSession(client, user.id, req);
       await client.query('COMMIT');
       res.json({ token: session.token, expiresAt: session.expiresAt, user: accountUser(user) });
     } catch (error) {
