@@ -1,3 +1,4 @@
+import AccountStatus from "./AccountStatus";
 import { COLORS } from "@/src/constants/colors";
 import React, { useEffect, useState } from "react";
 import { FlatList, Linking, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
@@ -774,6 +775,7 @@ export function NodeSettingsUtility({ user, onProfile, onDashboard, onStoreCatal
     <ScrollView style={styles.settings} contentContainerStyle={styles.settingsContent}>
       <UtilityHeader title="Ajustes" subtitle="Cuenta y configuración de Shopp" />
       <View style={styles.card}><View style={styles.icon}><Ionicons name="person-outline" size={24} color="#2563eb" /></View><View style={styles.copy}><Text style={styles.label}>{user.name || user.alias || user.email}</Text><Text style={styles.description}>{user.email}</Text></View></View>
+      <AccountStatus key={user.id} />
       <UtilityCard icon="person-circle-outline" title="Mi perfil" subtitle="Editar tus datos y opciones de la cuenta" onPress={onProfile} />
       {user.role === "admin" && <UtilityCard icon="speedometer-outline" title="Panel del servidor" subtitle="Gestión de usuarios y revisión de productos" onPress={onDashboard} />}
       {user.role === "admin" && (

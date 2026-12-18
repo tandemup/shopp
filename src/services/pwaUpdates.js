@@ -4,7 +4,7 @@
  * Sin dependencia de Convex ni acceso a IndexedDB, localStorage o CacheStorage.
  * Solo se ejecuta en un navegador web. Nunca recarga automáticamente.
  */
-const CURRENT_BUILD = process.env.EXPO_PUBLIC_SHOPP_BUILD_ID || "development";
+export const CURRENT_BUILD = process.env.EXPO_PUBLIC_SHOPP_BUILD_ID || "development";
 const CHECK_INTERVAL_MS = 10 * 60 * 1000;
 const MIN_CHECK_GAP_MS = 15 * 1000;
 const DISMISS_PREFIX = "shopp-pwa-update-dismissed:";
@@ -51,9 +51,8 @@ function createButton(text, filled, onClick) {
   return button;
 }
 
-async function reloadForUpdate(button) {
-  button.disabled = true;
-  button.textContent = "Actualizando…";
+export async function reloadForUpdate(button) {
+  if (button) { button.disabled = true; button.textContent = "Actualizando…"; }
   try {
     if ("serviceWorker" in navigator) {
       const registration = await navigator.serviceWorker.getRegistration("/");
@@ -120,9 +119,10 @@ function showUpdate(buildId, simulated = false) {
   visibleBanner = banner;
 }
 
-async function fetchLatestVersion() {
+export async function fetchLatestVersion(signal) {
   // La query evita proxies intermedios que ignoran cabeceras de caché.
   const response = await fetch(`/version.json?check=${Date.now()}`, {
+    signal,
     method: "GET",
     cache: "no-store",
     headers: { Accept: "application/json" },

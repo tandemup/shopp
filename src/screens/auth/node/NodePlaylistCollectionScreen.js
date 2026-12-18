@@ -312,6 +312,7 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
   const [printPlaylist, setPrintPlaylist] = useState(null);
   const [classicalDetails, setClassicalDetails] = useState({});
   const [collectionDetailsOpen, setCollectionDetailsOpen] = useState(false);
+  const [showOtherTracks, setShowOtherTracks] = useState(false);
   const [catalogId, setCatalogId] = useState(null);
   const [workDraft, setWorkDraft] = useState(null);
   const [worksCount, setWorksCount] = useState(0);
@@ -725,6 +726,22 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
     }
   };
 
+  const originalWork = workDraft?.id
+    ? catalog?.works?.find(work => work.id === workDraft.id) : emptyWork;
+  const workChanged = !!workDraft && (workDraft.title !== originalWork?.title ||
+    JSON.stringify(workDraft.trackKeys) !== JSON.stringify(originalWork?.trackKeys));
+  const openWork = (next, closeCatalog = false) => {
+    if (busy) return;
+    const change = () => {
+      setWorkDraft(next);
+      setShowOtherTracks(!next?.id);
+      if (closeCatalog) setCatalogId(null);
+    };
+    if (!workChanged) return change();
+    safeConfirm('Cambios sin guardar', '¿Descartar los cambios de esta obra?', change,
+      { confirmText: 'Descartar', destructive: true });
+  };
+
   const saveWork = () => {
     if (!catalog || !workDraft?.title.trim() || !workDraft.trackKeys.length) return;
     const works = catalog.works || [];
@@ -1096,54 +1113,68 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
       onRefresh={refresh}
     />
     {catalog && (
-      <Modal visible transparent animationType="fade" onRequestClose={() => !busy && setCatalogId(null)}>
+      <Modal visible transparent animationType="fade" onRequestClose={() => openWork(null, true)}>
         <View style={styles.modalBackdrop}>
           <View style={[styles.modal, styles.importDialog]}>
             <Text style={styles.modalTitle}>Catálogo de obras</Text>
             <Text style={styles.modalSubtitle}>{catalog.title}</Text>
             {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
             <ScrollView style={styles.cardPicker} keyboardShouldPersistTaps="handled">
-              {(catalog.works || []).map(work => (
-                <Pressable key={work.id} accessibilityRole="button" disabled={busy} onPress={() => setWorkDraft(work)} style={[styles.secondary, styles.cardChoice]}>
-                  <Text style={styles.secondaryText}>{work.title}</Text>
-                </Pressable>
-              ))}
-              {!workDraft && (catalog.works?.length || 0) < 100 && (
-                <Pressable accessibilityRole="button" disabled={busy} onPress={() => setWorkDraft(emptyWork)} style={styles.secondary}>
-                  <Text style={styles.secondaryText}>Nueva obra</Text>
-                </Pressable>
-              )}
-              {workDraft && (
-                <>
-                  <TextInput placeholderTextColor={COLORS.textSoft} accessibilityLabel="Título de la obra" placeholder="Título de la obra" style={styles.input} maxLength={300}
-                    value={workDraft.title} editable={!busy} onChangeText={title => setWorkDraft(current => ({ ...current, title }))} />
-                  {catalog.tracks.filter(track => trackKey(track)).map((track, index) => {
-                    const key = trackKey(track);
-                    const selected = workDraft.trackKeys.includes(key);
-                    return (
-                      <Pressable key={key + ':' + index} accessibilityRole="checkbox" accessibilityState={{ checked: selected }}
-                        disabled={busy} style={[styles.secondary, styles.cardChoice]}
-                        onPress={() => setWorkDraft(current => ({ ...current, trackKeys: selected
-                          ? current.trackKeys.filter(id => id !== key) : [...current.trackKeys, key] }))}>
-                        <Ionicons name={selected ? 'checkbox' : 'square-outline'} size={19} color="#2563eb" />
-                        <Text style={styles.secondaryText}>{track.title || key}</Text>
-                      </Pressable>
-                    );
-                  })}
-                  <Pressable accessibilityRole="button" disabled={busy || !workDraft.title.trim() || !workDraft.trackKeys.length}
-                    onPress={saveWork} style={styles.primary}><Text style={styles.primaryText}>Guardar obra</Text></Pressable>
-                  {workDraft.id && (
-                    <Pressable accessibilityRole="button" disabled={busy} style={styles.secondary}
-                      onPress={() => safeConfirm('Quitar obra del catálogo', `¿Quitar «${workDraft.title}»?`,
-                        () => updateCard(catalog, { works: catalog.works.filter(work => work.id !== workDraft.id) }),
-                        { confirmText: 'Quitar', destructive: true })}>
-                      <Text style={styles.removeMediaText}>Quitar obra</Text>
+              {[...(catalog.works || []), ...((catalog.works?.length || 0) < 100 ? [emptyWork] : [])].map(work => {
+                const expanded = !!workDraft && workDraft.id === work.id;
+                const keys = expanded ? workDraft.trackKeys : work.trackKeys;
+                const count = keys.length;
+                return (
+                  <View key={work.id || 'new-work'} style={{ marginBottom: 8 }}>
+                    <Pressable accessibilityRole="button" accessibilityState={{ expanded }}
+                      disabled={busy} onPress={() => openWork(expanded ? null : work)}
+                      style={[styles.secondary, { paddingVertical: 10, backgroundColor: expanded ? '#eff6ff' : '#fff' }]}>
+                      <Ionicons name={expanded ? 'chevron-down' : 'chevron-forward'} size={18} color="#2563eb" />
+                      <Text style={[styles.secondaryText, { flex: 1 }]}>{work.id ? work.title : 'Nueva obra'}</Text>
+                      {!!work.id && <Text style={styles.hint}>{count} {count === 1 ? 'pista' : 'pistas'}</Text>}
                     </Pressable>
-                  )}
-                </>
-              )}
+                    {expanded && <View style={{ borderWidth: 1, borderTopWidth: 0, borderColor: '#bfdbfe', padding: 10, gap: 7 }}>
+                      <TextInput placeholderTextColor={COLORS.textSoft} accessibilityLabel="Título de la obra" placeholder="Título de la obra" style={styles.input} maxLength={300}
+                        value={workDraft.title} editable={!busy} onChangeText={title => setWorkDraft(current => ({ ...current, title }))} />
+                      {catalog.tracks.map((track, index) => {
+                        const key = trackKey(track);
+                        if (!key || (!showOtherTracks && !work.trackKeys.includes(key) && !keys.includes(key))) return null;
+                        const selected = workDraft.trackKeys.includes(key);
+                        return (
+                          <Pressable key={key + ':' + index} accessibilityRole="checkbox" accessibilityState={{ checked: selected }}
+                            disabled={busy} style={[styles.secondary, styles.cardChoice, { marginBottom: 0 }]}
+                            onPress={() => setWorkDraft(current => ({ ...current, trackKeys: selected
+                              ? current.trackKeys.filter(id => id !== key) : [...current.trackKeys, key] }))}>
+                            <Ionicons name={selected ? 'checkbox' : 'square-outline'} size={19} color="#2563eb" />
+                            <Text style={{ flex: 1, color: '#1e293b', lineHeight: 20 }}>{index + 1}. {track.title || key}</Text>
+                          </Pressable>
+                        );
+                      })}
+                      {!!work.id && <Pressable accessibilityRole="button" disabled={busy}
+                        onPress={() => setShowOtherTracks(value => !value)} style={styles.secondary}>
+                        <Text style={styles.secondaryText}>{showOtherTracks ? 'Ocultar pistas sin asignar' : 'Mostrar todas las pistas'}</Text>
+                      </Pressable>}
+                      <Text style={styles.hint}>{count
+                        ? 'Las pistas desmarcadas se quitarán solo de esta obra al guardar.'
+                        : 'Marca al menos una pista para guardar la obra.'}</Text>
+                      <Pressable accessibilityRole="button" disabled={busy || !workDraft.title.trim() || !workDraft.trackKeys.length}
+                        onPress={saveWork} style={styles.primary}><Text style={styles.primaryText}>Guardar obra</Text></Pressable>
+                      {workDraft.id && (
+                        <Pressable accessibilityRole="button" disabled={busy} style={styles.secondary}
+                          onPress={() => safeConfirm('Quitar obra del catálogo', `¿Quitar «${workDraft.title}»?`,
+                            () => updateCard(catalog, { works: catalog.works.filter(work => work.id !== workDraft.id) }),
+                            { confirmText: 'Quitar', destructive: true })}>
+                          <Text style={styles.removeMediaText}>Quitar obra</Text>
+                        </Pressable>
+                      )}
+                      <Pressable accessibilityRole="button" disabled={busy} style={styles.secondary}
+                        onPress={() => openWork(null)}><Text style={styles.secondaryText}>Cancelar</Text></Pressable>
+                    </View>}
+                  </View>
+                );
+              })}
             </ScrollView>
-            <Pressable accessibilityRole="button" disabled={busy} onPress={() => setCatalogId(null)} style={styles.secondary}>
+            <Pressable accessibilityRole="button" disabled={busy} onPress={() => openWork(null, true)} style={styles.secondary}>
               <Text style={styles.secondaryText}>Cerrar</Text>
             </Pressable>
           </View>
