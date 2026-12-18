@@ -67,6 +67,12 @@ export const nodeChatApi = Object.freeze({
     return apiClient.request(`api/v1/chat/shared-playlists/${encodeURIComponent(messageId)}`, { accessToken });
   },
 
+  confirmPlaylistDownload(accessToken, { messageId, deviceId }) {
+    return apiClient.request(`api/v1/chat/shared-playlists/${encodeURIComponent(messageId)}/downloads`, {
+      method: 'POST', accessToken, body: { deviceId },
+    });
+  },
+
   refreshNews(accessToken) {
     return apiClient.request('api/v1/chat/news/refresh', { method: 'POST', accessToken });
   },

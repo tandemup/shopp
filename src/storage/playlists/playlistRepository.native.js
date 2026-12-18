@@ -131,6 +131,7 @@ export async function importBatch(type, items, lyrics, { replace = false, ownerI
         const raw = await AsyncStorage.getItem(k);
         if (raw !== null) snapshot.lyrics.push([k, raw]);
       }
+      delete data[key + ":redo"];
       data[key] = [snapshot, ...(data[key] || [])].slice(0, 5);
     }
     return result;
@@ -144,14 +145,35 @@ export async function importBatch(type, items, lyrics, { replace = false, ownerI
   });
 }
 
-export async function undoImport(type) {
+
+function describeChange(current, snapshot) {
+  const ids = new Set(snapshot.rows.map(row => row.id));
+  const removed = current.filter(row => !ids.has(row.id)).length;
+  return { before: current.length, after: snapshot.rows.length, removed,
+    added: snapshot.rows.length - current.length + removed,
+    token: JSON.stringify([snapshot.after, revision(snapshot.rows)]) };
+}
+
+export async function undoImport(type, token) { return moveHistory(type, false, false, token); }
+export async function redoImport(type, token) { return moveHistory(type, true, false, token); }
+export async function previewImportHistory(type, redo) { return moveHistory(type, redo, true); }
+
+async function moveHistory(type, redo, preview, token) {
+
   assertType(type);
   const cleanup = [];
-  return modify(async data => {
-    const stack = data[undoKey(type)], snapshot = stack?.[0];
+  const key = undoKey(type), redoKey = key + ':redo';
+  const destination = redo ? key : redoKey;
+  const run = preview ? fn => queue.then(async () => fn(await read())) : modify;
+  return run(async data => {
+    const stack = data[redo ? redoKey : key], snapshot = stack?.[0];
     if (!snapshot) return 'empty';
     const current = data.items.filter(p => p.collectionType === type);
     if (revision(current) !== snapshot.after) return 'changed';
+    const info = describeChange(current, snapshot);
+    if (preview) return info;
+    if (token && token !== info.token) return 'changed';
+    const inverse = { rows: current, after: revision(snapshot.rows), lyrics: [] };
     for (const [key, raw] of snapshot.lyrics) {
       if (await AsyncStorage.getItem(key) === null) await AsyncStorage.setItem(key, raw);
     }
@@ -161,6 +183,11 @@ export async function undoImport(type) {
     for (const key of keys(current)) {
       if (/^@shopping\/playlist-lyrics\/track:[A-Za-z0-9_-]+$/.test(key) && !keep.has(key)) cleanup.push(key);
     }
+    for (const k of cleanup) {
+      const raw = await AsyncStorage.getItem(k);
+      if (raw != null) inverse.lyrics.push([k, raw]);
+    }
+    data[destination] = [inverse, ...(data[destination] || [])].slice(0, 5);
     stack.shift();
     return 'ok';
   }, async () => {

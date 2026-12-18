@@ -178,6 +178,7 @@ function useActions() {
       updateYouTubeAlbum: mutation(nodeChatApi.updateYouTubeAlbum),
       shareLocalPlaylist: mutation(nodeChatApi.sharePlaylist),
       refreshNewsYouTubePublishedDates: mutation(nodeChatApi.refreshNews),
+      confirmPlaylistDownload: mutation(nodeChatApi.confirmPlaylistDownload),
       getSharedPlaylist: messageId => runWithSession(token => nodeChatApi.getSharedPlaylist(token, messageId)),
       generateImageUploadUrl: () => runWithSession(token => nodeChatApi.getUploadUrl(token)),
     };

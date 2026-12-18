@@ -950,27 +950,38 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
     />;
   }
 
-  const undoLastImport = () => {
+  const changeHistory = async redo => {
     setToolbarMenuOpen(false);
-    safeConfirm('¿Deshacer la última importación?',
-      'Se recuperará el estado anterior de esta sección en el dispositivo. Se conservan las cinco últimas importaciones con cambios.',
-      async () => {
-        setBusy(true);
-        setError('');
-        setMessage('');
-        try {
-          const status = await localRepo.undoImport(collection);
-          if (status === 'ok') {
-            await refresh();
-            setMessage('Importación deshecha. Se ha recuperado la colección anterior.');
-          } else {
-            safeAlert('Deshacer importación', status === 'empty'
-              ? 'Todavía no hay copias de importaciones en esta sección.'
-              : 'La colección ha cambiado desde la importación. Se han conservado tus cambios.');
-          }
-        } catch (cause) { setError(explain(cause)); }
-        finally { setBusy(false); }
-      }, { confirmText: 'Deshacer' });
+    const action = redo ? 'Rehacer' : 'Deshacer';
+    const title = action + ' importación';
+    const changed = 'La colección ha cambiado. Para proteger tus datos, se ha cancelado la operación.';
+    let info;
+    try {
+      info = await localRepo.previewImportHistory(collection, redo);
+    } catch (cause) { setError(explain(cause)); return; }
+    if (info === 'changed') return safeAlert(title, changed);
+    if (info === 'empty') return safeAlert(title, redo
+      ? 'No hay importaciones deshechas que puedas rehacer.'
+      : 'No hay importaciones guardadas que puedas deshacer.');
+    const warning = [
+      `Listas actuales en esta sección: ${info.before}. Después: ${info.after}.`,
+      `Se retirarán ${info.removed} y se recuperarán ${info.added}, con sus pistas, carátulas y letras disponibles.`,
+      'El cambio afecta a todas las cuentas de esta sección en el dispositivo.',
+      `Se guardará el estado actual. Podrás volver con «${redo ? 'Deshacer' : 'Rehacer'}» mientras no edites las listas ni hagas otra importación.`,
+    ].join('\n\n');
+    safeConfirm('¿' + action + ' la importación?', warning, async () => {
+      setBusy(true);
+      setError('');
+      setMessage('');
+      try {
+        const apply = redo ? localRepo.redoImport : localRepo.undoImport;
+        const status = await apply(collection, info.token);
+        if (status !== 'ok') return safeAlert(title, changed);
+        await refresh();
+        setMessage(redo ? 'Importación rehecha.' : 'Importación deshecha. Puedes pulsar Rehacer para volver.');
+      } catch (cause) { setError(explain(cause)); }
+      finally { setBusy(false); }
+    }, { confirmText: action, destructive: info.removed > 0 });
   };
 
   const secondaryActions = (
@@ -981,9 +992,14 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
         <Text style={styles.secondaryText}>Importar</Text>
       </Pressable>
       <Pressable accessibilityRole="button" disabled={busy || loading}
-        onPress={undoLastImport} style={styles.collectionButton}>
+        onPress={() => changeHistory(false)} style={styles.collectionButton}>
         <Ionicons name="arrow-undo-outline" size={18} color="#2563eb" />
-        <Text style={styles.secondaryText}>Deshacer última importación</Text>
+        <Text style={styles.secondaryText}>Deshacer</Text>
+      </Pressable>
+      <Pressable accessibilityRole="button" disabled={busy || loading}
+        onPress={() => changeHistory(true)} style={styles.collectionButton}>
+        <Ionicons name="arrow-redo-outline" size={18} color="#2563eb" />
+        <Text style={styles.secondaryText}>Rehacer</Text>
       </Pressable>
       <Pressable accessibilityRole="button" disabled={busy}
         onPress={() => { setToolbarMenuOpen(false); requestExport(); }} style={styles.collectionButton}>
@@ -1235,13 +1251,13 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
                   </Text>
                   <Text style={styles.hint}>{replace
                     ? 'Sustituye todas las listas locales de esta sección, incluidas las vinculadas a otras cuentas.'
-                    : 'Conserva las listas actuales y omite duplicados.'}</Text>
+                    : 'Conserva las listas actuales y omite duplicados. Si se añaden listas, se borrará el historial de Rehacer.'}</Text>
                 </View>
               </Pressable>
             ))}
             {importConfirmation && <Text accessibilityRole="alert" style={styles.importReplaceTitle}>
               {local.length > pendingImport.playlists.length ? '¡Atención! Se reducirá la colección. ' : ''}
-              Se retirarán {local.length} listas y se importarán hasta {pendingImport.playlists.length}. Se guardará una copia local.
+              Se retirarán {local.length} listas y se importarán hasta {pendingImport.playlists.length}. Se guardará una copia local y se borrará el historial de Rehacer.
             </Text>}
             </ScrollView>
             <View style={styles.modalActions}>
