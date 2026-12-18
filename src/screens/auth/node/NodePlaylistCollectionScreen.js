@@ -672,7 +672,10 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
     });
   };
 
-  const trackKinds = isClassical
+  const editingClassical = isClassical && Boolean(editingId);
+  const trackKinds = editingClassical
+    ? [['single', 'Obra', 'Una obra, movimiento o interpretación individual.']]
+    : isClassical
     ? [['single', 'Obra', 'Una obra, movimiento o interpretación individual.'], ['album', 'Playlist de YouTube', 'Una playlist de YouTube con varios movimientos u obras.']]
     : [['single', 'Single', 'Una canción o vídeo individual de YouTube.'], ['album', 'Álbum', 'Una playlist de YouTube con varias canciones.']];
   const addTrack = kind => setTracksDraft(current => {
@@ -1410,7 +1413,7 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
                 <Pressable accessibilityRole="button" accessibilityLabel="Bajar elemento" onPress={() => move(1)} disabled={editorBusy || !canDown} style={styles.orderButton}><Ionicons name="chevron-down" size={19} color={!canDown ? '#cbd5e1' : '#2563eb'} /></Pressable>
                 {tracksDraft.length > 1 ? <Pressable accessibilityRole="button" accessibilityLabel="Quitar elemento" onPress={() => removeDraftTrack(index)} disabled={editorBusy} style={styles.removeButton}><Ionicons name="trash-outline" size={18} color="#dc2626" /></Pressable> : null}
               </View></View>
-              {!group.id ? <View style={styles.kindRow}>
+              {!group.id && !editingClassical ? <View style={styles.kindRow}>
                 {trackKinds.map(([kind, label]) => (
                   <Pressable key={kind} accessibilityRole="button" accessibilityState={{ selected: track.kind === kind }}
                     disabled={editorBusy} onPress={() => updateDraftTrack(track.key, 'kind', kind)}
@@ -1421,7 +1424,7 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
                 ))}
               </View> : null}
               {isClassical && !group.id && tracksDraft.slice(index, index + 3).length === 3 && tracksDraft.slice(index, index + 3).every(t => t.kind === 'single' && !t.concertId) ? <Pressable disabled={editorBusy} onPress={() => groupThree(index)} style={[styles.secondary, { marginBottom: 8 }]}><Text style={styles.secondaryText}>Agrupar con los dos movimientos siguientes</Text></Pressable> : null}
-              <TextInput placeholderTextColor={COLORS.textSoft} value={track.title} onChangeText={value => updateDraftTrack(track.key, 'title', value)} placeholder={group.id ? "Título del movimiento" : isClassical ? "Título de la obra o playlist" : "Título de la canción o álbum"} style={styles.input} maxLength={120} editable={!editorBusy} />
+              <TextInput placeholderTextColor={COLORS.textSoft} value={track.title} onChangeText={value => updateDraftTrack(track.key, 'title', value)} placeholder={group.id ? "Título del movimiento" : editingClassical ? (track.kind === "album" ? "Título de la lista existente" : "Título de la obra") : isClassical ? "Título de la obra o playlist" : "Título de la canción o álbum"} style={styles.input} maxLength={120} editable={!editorBusy} />
               <TextInput placeholderTextColor={COLORS.textSoft} value={track.url} onChangeText={value => updateDraftTrack(track.key, 'url', value)} placeholder={track.kind === 'album' ? 'https://www.youtube.com/playlist?list=…' : 'https://www.youtube.com/watch?v=…'} style={[styles.input, styles.urlInput]} autoCapitalize="none" autoCorrect={false} keyboardType="url" editable={!editorBusy} />
               <View style={styles.mediaSection}>
                 <Text style={styles.fieldLabel}>Carátula (opcional)</Text>
