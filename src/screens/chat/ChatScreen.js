@@ -851,7 +851,7 @@ function ComputerLinkLibrary({ clientId, language }) {
   );
 }
 
-export default function ChatScreen({ onBack, initialAlias, playlistOwnerId } = {}) {
+export default function ChatScreen({ onBack, initialAlias, playlistOwnerId, unreadRooms } = {}) {
   const listRef = useRef(null);
   const refreshedNewsDatesRef = useRef(false);
   const scrollPosition = useRef({ room: null, nearEnd: true });
@@ -1150,11 +1150,14 @@ export default function ChatScreen({ onBack, initialAlias, playlistOwnerId } = {
 
   // Al mostrar la Biblioteca integrada no necesitamos mantener también la
   // suscripción reactiva al chat de esa sala.
+  const [awayFromEnd, setAwayFromEnd] = useState(null);
+  useEffect(() => { setAwayFromEnd(null); }, [room]);
   const messages = useChatMessages(
     room === "informatica" && computerMode === "library"
       ? "skip"
       : {
           room,
+          ...(nodeMode ? {atEnd: awayFromEnd !== room} : {}),
           clientId: chatClientId,
         },
   );
@@ -2374,6 +2377,11 @@ export default function ChatScreen({ onBack, initialAlias, playlistOwnerId } = {
                         >
                           {formatRoomHashtag(item.label, item.id)}
                         </Text>
+                        {!!unreadRooms?.get(item.id) && (
+                          <View style={[styles.roomCountBadge, {backgroundColor:'#dc2626'}]}>
+                            <Text style={[styles.roomCountText,{color:'#fff'}]}>{unreadRooms.get(item.id)} sin leer</Text>
+                          </View>
+                        )}
                         <View style={styles.roomCountBadge}>
                           <Text style={styles.roomCountText}>{count}</Text>
                         </View>
@@ -2746,6 +2754,7 @@ export default function ChatScreen({ onBack, initialAlias, playlistOwnerId } = {
               const { contentOffset, contentSize, layoutMeasurement } = nativeEvent;
               const remaining = contentSize.height - layoutMeasurement.height - contentOffset.y;
               scrollPosition.current = { room, nearEnd: remaining <= 80 };
+              if (nodeMode) setAwayFromEnd(remaining > 80 ? room : null);
             }}
             onContentSizeChange={() => {
               const position = scrollPosition.current;

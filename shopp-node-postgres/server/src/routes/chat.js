@@ -62,6 +62,35 @@ async function transaction(run) {
   } finally { client.release(); }
 }
 
+chatRouter.get('/unread', async (req, res) => {
+  const { rows } = await pool.query(
+    `SELECT m.room, COUNT(*)::integer AS unread
+     FROM chat_messages m JOIN chat_rooms r ON r.id=m.room
+     LEFT JOIN chat_room_reads seen ON seen.room=m.room AND seen.user_id=$1
+     WHERE m.id > COALESCE(seen.last_id, 0) AND m.user_id <> $1
+       AND m.status='visible' AND (m.expires_at IS NULL OR m.expires_at>NOW())
+       AND ${firstPlaylist}
+     GROUP BY m.room`, [req.auth.user.id]);
+  res.set('Cache-Control', 'private, no-store');
+  res.json({ rooms: rows, total: rows.reduce((sum, row) => sum + row.unread, 0) });
+});
+
+chatRouter.post('/read', async (req, res) => {
+  const { room, messageId } = req.body || {};
+  if (typeof room !== 'string' || !/^[a-z0-9_-]{1,50}$/.test(room) || !validMessageId(messageId))
+    throw new ChatError('Sala o mensaje no válido.', 400, 'invalid_read');
+  const { rowCount } = await pool.query(
+    `INSERT INTO chat_room_reads (user_id,room,last_id)
+     SELECT $1,m.room,m.id FROM chat_messages m JOIN chat_rooms r ON r.id=m.room
+     WHERE m.room=$2 AND m.id=$3 AND m.status='visible'
+       AND (m.expires_at IS NULL OR m.expires_at>NOW())
+     ON CONFLICT (user_id,room) DO UPDATE SET last_id=EXCLUDED.last_id
+       WHERE chat_room_reads.last_id < EXCLUDED.last_id`,
+    [req.auth.user.id,room,messageId]);
+  if (rowCount) await publishChatEvent('global', { type:'chat.read', reader:req.auth.user.id });
+  res.json({ changed: !!rowCount });
+});
+
 chatRouter.get('/rooms', async (req, res) => {
   const { rows } = await pool.query(
     `SELECT r.id, r.label, r.builtin, counts.message_count

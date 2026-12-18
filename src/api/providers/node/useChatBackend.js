@@ -1,3 +1,5 @@
+import { AppState } from 'react-native';
+import { apiClient } from '../../httpClient';
 import { flush } from "@/src/services/chatOutbox";
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useNodeAuth } from '@/src/context/NodeAuthContext';
@@ -5,11 +7,18 @@ import { nodeChatApi, nodeChatMediaUrl } from './chat';
 
 const ChatContext = createContext(null);
 
+const isVisible = () => (!AppState.currentState || AppState.currentState === 'active') &&
+  globalThis.document?.visibilityState !== 'hidden';
+export const useUnreadCount = () => useContext(ChatContext)?.unread?.total || 0;
+export const useUnreadRooms = () => useContext(ChatContext)?.unread?.rooms;
+
 export function NodeChatProvider({ accessToken, children }) {
   const { runWithSession } = useNodeAuth();
   const socketRef = useRef(null);
   const roomRef = useRef(null);
   const revisionTimer = useRef(null);
+  const [foreground, setForeground] = useState(isVisible);
+  const [unread, setUnread] = useState(null);
   const [revision, setRevision] = useState(0);
   const [historyError, setHistoryError] = useState(null);
   const invalidate = useCallback(() => {
@@ -19,6 +28,34 @@ export function NodeChatProvider({ accessToken, children }) {
       setRevision(value => value + 1);
     }, 120);
   }, []);
+
+  useEffect(() => {
+    const resume = () => {
+      setForeground(isVisible());
+      if (isVisible()) invalidate();
+    };
+    const sub = AppState.addEventListener('change', resume);
+    globalThis.document?.addEventListener('visibilitychange', resume);
+    return () => {
+      sub.remove();
+      globalThis.document?.removeEventListener('visibilitychange', resume);
+    };
+  }, [invalidate]);
+
+  useEffect(() => {
+    if (!accessToken) { setUnread(null); return; }
+    if (!foreground) return;
+    const controller = new AbortController();
+    runWithSession(token => apiClient.request('api/v1/chat/unread',
+      {accessToken:token,signal:controller.signal})).then(data => {
+      if (!controller.signal.aborted) setUnread({
+        total:data.total, rooms:new Map(data.rooms.map(row => [row.room,row.unread])),
+      });
+    }).catch(error => {
+      if (!controller.signal.aborted && [401,403,404].includes(error.status)) setUnread(null);
+    });
+    return () => controller.abort();
+  }, [accessToken, foreground, revision, runWithSession]);
 
   const watchRoom = useCallback(room => {
     roomRef.current = room;
@@ -89,8 +126,8 @@ export function NodeChatProvider({ accessToken, children }) {
   }, [accessToken, invalidate, watchRoom, runWithSession]);
 
   const context = useMemo(() => ({
-    accessToken, revision, invalidate, watchRoom, historyError, setHistoryError, runWithSession,
-  }), [accessToken, revision, invalidate, watchRoom, historyError, runWithSession]);
+    unread, foreground, accessToken, revision, invalidate, watchRoom, historyError, setHistoryError, runWithSession,
+  }), [unread, foreground, accessToken, revision, invalidate, watchRoom, historyError, runWithSession]);
 
   return <ChatContext.Provider value={context}>{children}</ChatContext.Provider>;
 }
@@ -145,7 +182,28 @@ export function useChatMessagesBackend(args) {
     const data = await nodeChatApi.listMessages(token, { room, limit, signal });
     return data.messages.map(decorate);
   }, [room, limit]);
-  return useChatResource(room && room + ':' + limit, load, setHistoryError);
+  const result = useChatResource(room && room + ':' + limit, load, setHistoryError);
+  const { foreground, runWithSession, invalidate, unread } = useContext(ChatContext);
+  const last = useRef(null);
+  const atEnd = args?.atEnd !== false;
+  const count = unread?.rooms.get(room) || 0;
+  useEffect(() => {
+    if (!room || !foreground || !atEnd || !count || !result?.length) return;
+    const newest = [...result].reverse().find(item => !item.isDeletedByUser && item.room === room);
+    if (!newest || last.current === newest._id) return;
+    const timer = setTimeout(async () => {
+      if (!isVisible()) return;
+      try {
+        await runWithSession(accessToken => apiClient.request('api/v1/chat/read', {
+          method:'POST',accessToken,body:{room,messageId:newest._id},
+        }));
+        last.current = newest._id;
+        invalidate();
+      } catch { /* Reintentar al recibir el siguiente historial. */ }
+    }, 450);
+    return () => clearTimeout(timer);
+  }, [room, foreground, atEnd, count, result, runWithSession, invalidate]);
+  return result;
 }
 
 export function useChatRoomSummariesBackend(args) {

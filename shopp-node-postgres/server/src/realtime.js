@@ -35,14 +35,19 @@ export async function attachRealtime(server) {
   let closing = false;
   const realtimeApi = {
     async publishChatEvent(room, event) {
-      const subscribers = [...wss.clients].filter(ws => ws.readyState === WebSocket.OPEN && ws.rooms.has(room));
+      const read = event.type === 'chat.read';
+      const broadcast = event.type.startsWith('chat.message.');
+      const subscribers = [...wss.clients].filter(ws => ws.readyState === WebSocket.OPEN &&
+        (read ? ws.user.id === event.reader :
+          ws.rooms.has(room) || (broadcast && ws.rooms.has('global'))));
       if (!subscribers.length) return;
       const valid = await activeChatSessions(subscribers);
       const payload = JSON.stringify(event);
       for (const ws of subscribers) {
         if (ws.readyState !== WebSocket.OPEN) continue;
         if (!valid.has(String(ws.sessionId))) ws.terminate();
-        else if (ws.rooms.has(room)) ws.send(payload);
+        else if (read || !ws.rooms.has(room)) ws.send(JSON.stringify({ type:'chat.unread', room:'global' }));
+        else ws.send(payload);
       }
     },
   };
