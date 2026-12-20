@@ -567,18 +567,6 @@ export default function PublicMusicCardScreen() {
                           </View>
                           <Ionicons name="open-outline" size={19} color="#475569" />
                         </Pressable>
-                        <LyricsDisplay original={activeLyric || lrcLines.find(line => line.text)?.text}
-                          renderLauncher={(open, ready) => (
-                            <Pressable onPress={open} disabled={!ready} accessibilityRole="button"
-                              accessibilityLabel="Configurar letras" style={[styles.optionButton, styles.youtubeOption]}>
-                              <Ionicons name="text-outline" size={25} color="#2563eb" />
-                              <View style={styles.optionTextContainer}>
-                                <Text style={styles.optionTitle}>Configurar letras</Text>
-                                <Text style={styles.optionSubtitle}>Tamaño, color y visibilidad en Shopp</Text>
-                              </View>
-                              <Ionicons name="chevron-forward" size={21} color="#475569" />
-                            </Pressable>
-                          )} />
                       </View>
                     </View>
                   ) : embedSrc ? (
