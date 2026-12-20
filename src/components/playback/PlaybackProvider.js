@@ -25,7 +25,10 @@ import Slider from "@react-native-community/slider";
 import { I18nText as Text, tr } from "@/src/i18n";
 import YouTubeSurface from "./YouTubeSurface";
 import { formatTime, normalizeTrack, parseLrc } from "./youtubeUtils";
-import { concertGroups, nextConcertIndex } from "@/src/services/classicalConcerts";
+import {
+  concertGroups,
+  nextConcertIndex,
+} from "@/src/services/classicalConcerts";
 import { getLocalLyrics } from "@/src/storage/lyricsStorage";
 
 const PlaybackContext = createContext(null);
@@ -50,12 +53,16 @@ function buildDiscHeaders(works, tracks) {
   const headers = {};
   const displayed = new Set();
   tracks.forEach((track, index) => {
-    const work = ranges.get(track.kind === "album" ? track.playlistId : track.videoId);
+    const work = ranges.get(
+      track.kind === "album" ? track.playlistId : track.videoId,
+    );
     if (!work || displayed.has(work)) return;
     displayed.add(work);
     headers[index] = {
       title: work.title,
-      subtitle: work.subtitle || [work.composer, work.soloist].filter(Boolean).join(" · "),
+      subtitle:
+        work.subtitle ||
+        [work.composer, work.soloist].filter(Boolean).join(" · "),
     };
   });
   return headers;
@@ -65,8 +72,17 @@ function movementLabel(title, position) {
   const match = title.match(/(?:^|\s|[:–—-])(?:[IVXLCDM]+)[.):–—-]\s*(.+)$/i);
   const name = match ? match[1] : title;
   let numeral = "";
-  for (const [value, symbol] of [[10,"X"],[9,"IX"],[5,"V"],[4,"IV"],[1,"I"]]) {
-    while (position >= value) { numeral += symbol; position -= value; }
+  for (const [value, symbol] of [
+    [10, "X"],
+    [9, "IX"],
+    [5, "V"],
+    [4, "IV"],
+    [1, "I"],
+  ]) {
+    while (position >= value) {
+      numeral += symbol;
+      position -= value;
+    }
   }
   return numeral + ". " + name;
 }
@@ -133,7 +149,14 @@ function SyncedLyricLine({ track, uri, time, compact = false }) {
     return () => {
       cancelled = true;
     };
-  }, [track?.videoId, track?.playlistId, track?.url, track?.lyricsKey, track?.lyricsDisabled, uri]);
+  }, [
+    track?.videoId,
+    track?.playlistId,
+    track?.url,
+    track?.lyricsKey,
+    track?.lyricsDisabled,
+    uri,
+  ]);
   if (!lines.length) return null;
   let index = -1;
   lines.forEach((line, i) => {
@@ -154,16 +177,15 @@ function SyncedLyricLine({ track, uri, time, compact = false }) {
   );
 }
 
-
 function trackHasLyricsReference(track) {
   if (track?.lyricsDisabled === true) return false;
   return Boolean(
     track?.lyricsFileName ||
-      track?.lyricsStorageId ||
-      track?.lyricsUri ||
-      track?.lyricsUrl ||
-      track?.lyricsKey ||
-      track?.hasLyrics,
+    track?.lyricsStorageId ||
+    track?.lyricsUri ||
+    track?.lyricsUrl ||
+    track?.lyricsKey ||
+    track?.hasLyrics,
   );
 }
 
@@ -174,9 +196,10 @@ function LyricsAvailabilityMark({ track }) {
     let cancelled = false;
     const initial = trackHasLyricsReference(track);
     setAvailable(initial);
-    if (initial) return () => {
-      cancelled = true;
-    };
+    if (initial)
+      return () => {
+        cancelled = true;
+      };
     (async () => {
       try {
         const local = await getLocalLyrics(track);
@@ -239,7 +262,14 @@ function QueueLyricsPreview({ track, uri, time }) {
     return () => {
       cancelled = true;
     };
-  }, [track?.videoId, track?.playlistId, track?.url, track?.lyricsKey, track?.lyricsDisabled, uri]);
+  }, [
+    track?.videoId,
+    track?.playlistId,
+    track?.url,
+    track?.lyricsKey,
+    track?.lyricsDisabled,
+    uri,
+  ]);
 
   let activeIndex = -1;
   lines.forEach((line, i) => {
@@ -277,12 +307,23 @@ function LyricsBelowVideo({ track, uri, time, containerStyle }) {
         if (!cancelled) setLines([]);
       }
     })();
-    return () => { cancelled = true; };
-  }, [track?.videoId, track?.playlistId, track?.url, track?.lyricsKey, track?.lyricsDisabled, uri]);
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    track?.videoId,
+    track?.playlistId,
+    track?.url,
+    track?.lyricsKey,
+    track?.lyricsDisabled,
+    uri,
+  ]);
 
-  const translation = useMemo(() => parseLrc(track?.translationLrc?.text || "", true),
-    [track?.translationLrc?.text]);
-  const activeText = cues => {
+  const translation = useMemo(
+    () => parseLrc(track?.translationLrc?.text || "", true),
+    [track?.translationLrc?.text],
+  );
+  const activeText = (cues) => {
     let text = "";
     for (const cue of cues) {
       if (cue.time > time + 0.08) break;
@@ -293,8 +334,14 @@ function LyricsBelowVideo({ track, uri, time, containerStyle }) {
   const original = activeText(lines);
   const translated = activeText(translation);
   if (!lines.length && !translation.length) return null;
-  return <LyricsDisplay original={original} translation={translated}
-    bilingual={translation.length > 0} containerStyle={containerStyle}/>;
+  return (
+    <LyricsDisplay
+      original={original}
+      translation={translated}
+      bilingual={translation.length > 0}
+      containerStyle={containerStyle}
+    />
+  );
 }
 
 function DesktopLyricsPanel({ track, uri, time, title }) {
@@ -333,7 +380,14 @@ function DesktopLyricsPanel({ track, uri, time, title }) {
     return () => {
       cancelled = true;
     };
-  }, [track?.videoId, track?.playlistId, track?.url, track?.lyricsKey, track?.lyricsDisabled, uri]);
+  }, [
+    track?.videoId,
+    track?.playlistId,
+    track?.url,
+    track?.lyricsKey,
+    track?.lyricsDisabled,
+    uri,
+  ]);
   let activeIndex = -1;
   lines.forEach((line, i) => {
     if (line.time <= time + 0.08) activeIndex = i;
@@ -371,7 +425,9 @@ function DesktopLyricsPanel({ track, uri, time, title }) {
         </View>
       ) : !lines.length ? (
         <View style={styles.desktopLyricsEmpty}>
-          <Text style={styles.desktopLyricsEmptyText}>No se encontraron líneas LRC con marcas de tiempo.</Text>
+          <Text style={styles.desktopLyricsEmptyText}>
+            No se encontraron líneas LRC con marcas de tiempo.
+          </Text>
         </View>
       ) : (
         <ScrollView
@@ -447,19 +503,24 @@ export default function PlaybackProvider({ children }) {
       // Music/Classical PWA reproduce exclusivamente LRC locales. Aunque
       // una colección migrada conserve URLs antiguas de almacenamiento Convex,
       // no se descargan durante la reproducción habitual.
-      const localCollection = Platform.OS === "web" &&
+      const localCollection =
+        Platform.OS === "web" &&
         ["playlist", "classical"].includes(playlist?.collectionType);
       const tracks = (playlist?.tracks || [])
-        .map(track => localCollection
-          ? { ...track, lyricsUri: undefined, lyricsUrl: undefined }
-          : track)
+        .map((track) =>
+          localCollection
+            ? { ...track, lyricsUri: undefined, lyricsUrl: undefined }
+            : track,
+        )
         .map(normalizeTrack)
         .filter(Boolean);
       if (!tracks.length) return;
       // Inherit the first movement's cover, without modifying stored tracks.
       for (const group of concertGroups(tracks)) {
         if (group.id && group.tracks[0].artworkUrl) {
-          group.tracks.forEach(item => { if (!item.artworkUrl) item.artworkUrl = group.tracks[0].artworkUrl; });
+          group.tracks.forEach((item) => {
+            if (!item.artworkUrl) item.artworkUrl = group.tracks[0].artworkUrl;
+          });
         }
       }
       const discHeaders = buildDiscHeaders(playlist.works, tracks);
@@ -515,13 +576,23 @@ export default function PlaybackProvider({ children }) {
     return () => subscription.remove();
   }, [Boolean(session), expanded]);
   const track = session?.tracks[session.index];
-  const logicalQueue = useMemo(() => concertGroups(session?.tracks || []), [session?.tracks]);
+  const logicalQueue = useMemo(
+    () => concertGroups(session?.tracks || []),
+    [session?.tracks],
+  );
   const [openGroups, setOpenGroups] = useState({});
-  const activeStart = logicalQueue.find(g => g.id && session.index >= g.start &&
-    session.index < g.start + g.tracks.length)?.start;
-  useEffect(() => { setOpenGroups({}); }, [session?.requestId]);
+  const activeStart = logicalQueue.find(
+    (g) =>
+      g.id &&
+      session.index >= g.start &&
+      session.index < g.start + g.tracks.length,
+  )?.start;
   useEffect(() => {
-    if (activeStart != null) setOpenGroups(prev => ({ ...prev, [activeStart]: true }));
+    setOpenGroups({});
+  }, [session?.requestId]);
+  useEffect(() => {
+    if (activeStart != null)
+      setOpenGroups((prev) => ({ ...prev, [activeStart]: true }));
   }, [activeStart, session?.requestId]);
   const lyricsUri = track?.lyricsUri || track?.lyricsUrl;
   const select = (index) => {
@@ -538,12 +609,23 @@ export default function PlaybackProvider({ children }) {
     // una canción pierde la autorización de reproducción de Safari/iOS.
     if (Platform.OS === "web" && player.current?.loadTrack) {
       const nextTrack = session.tracks[index];
-      const updated = { ...session, index, resumeTime: 0, resumePlaylistIndex: 0, autoPlay: true };
+      const updated = {
+        ...session,
+        index,
+        resumeTime: 0,
+        resumePlaylistIndex: 0,
+        autoPlay: true,
+      };
       sessionRef.current = updated;
       const loading = {
-        ...statusRef.current, state: 3, time: 0, duration: 0,
-        videoId: nextTrack.videoId || "", videoTitle: nextTrack.title || "",
-        error: null, notice: null,
+        ...statusRef.current,
+        state: 3,
+        time: 0,
+        duration: 0,
+        videoId: nextTrack.videoId || "",
+        videoTitle: nextTrack.title || "",
+        error: null,
+        notice: null,
       };
       statusRef.current = loading;
       setStatus(loading);
@@ -576,8 +658,8 @@ export default function PlaybackProvider({ children }) {
   // Chrome puede entrar en el rango "tableta" pese a ser una ventana de laptop.
   // En 1 columna necesita la misma anchura centrada y un scroll de lista real.
   const tabletOneColumn = tabletColumnSelector && desktopColumns === 1;
-  const tabletLandscape = tablet && width > height &&
-    (!tabletColumnSelector || desktopColumns === 2);
+  const tabletLandscape =
+    tablet && width > height && (!tabletColumnSelector || desktopColumns === 2);
   const tabletPortrait = tablet && !tabletLandscape;
   // El iPad en vertical tiene bastante anchura, pero la altura debe
   // compartirse entre el vídeo fijo y la cola desplazable. Aplicamos este
@@ -587,7 +669,7 @@ export default function PlaybackProvider({ children }) {
   // que en escritorio. Conservamos el tamaño "medium" de la versión anterior
   // y acotamos el vídeo para que la cola siga disponiendo de scroll propio.
   const ipadPortraitSizeConfig = {
-    small: { heightFactor: 0.20, minWidth: 300 },
+    small: { heightFactor: 0.2, minWidth: 300 },
     medium: { heightFactor: 0.275, minWidth: 390 },
     large: { heightFactor: 0.33, minWidth: 440 },
   };
@@ -695,7 +777,11 @@ export default function PlaybackProvider({ children }) {
   }, []);
   const selectRelative = (direction) => {
     if (!session?.tracks?.length) return;
-    if (shuffle && !logicalQueue.some(group => group.id) && session.tracks.length > 1) {
+    if (
+      shuffle &&
+      !logicalQueue.some((group) => group.id) &&
+      session.tracks.length > 1
+    ) {
       let next = session.index;
       while (next === session.index)
         next = Math.floor(Math.random() * session.tracks.length);
@@ -709,7 +795,11 @@ export default function PlaybackProvider({ children }) {
   };
   useEffect(() => {
     if (!session || status.state !== 0) return;
-    const next = nextConcertIndex(session.tracks, session.index, { repeat, autoNext, shuffle });
+    const next = nextConcertIndex(session.tracks, session.index, {
+      repeat,
+      autoNext,
+      shuffle,
+    });
     if (next === session.index) {
       player.current?.seek(0);
       player.current?.play();
@@ -775,26 +865,34 @@ export default function PlaybackProvider({ children }) {
   // En todos los modos de una columna (incluido iPad vertical), el panel
   // exterior es View y la lista interna es el único ScrollView.
   // En dos columnas se conserva el comportamiento que ya funciona.
-  const TrackPaneComponent = twoColumnDesktop || fixedVideoColumn ? View : ScrollView;
+  const TrackPaneComponent =
+    twoColumnDesktop || fixedVideoColumn ? View : ScrollView;
   const QueueRowsComponent = queueHasOwnScroll ? ScrollView : View;
 
   // DIAGNÓSTICO TEMPORAL DEL LAYOUT
   // Mide la cadena vertical completa para localizar exactamente dónde se
   // pierde altura en el modo escritorio de 2 columnas. El prefijo permite
   // filtrar fácilmente la consola de Chrome por "PlaybackLayout".
-  const logLayout = useCallback((name) => (event) => {
-    if (Platform.OS !== "web" || !expanded || !twoColumnDesktop) return;
-    const { x, y, width: layoutWidth, height: layoutHeight } =
-      event.nativeEvent.layout;
-    console.log(`[PlaybackLayout] ${name}`, {
-      x: Math.round(x),
-      y: Math.round(y),
-      width: Math.round(layoutWidth),
-      height: Math.round(layoutHeight),
-      windowWidth: Math.round(width),
-      windowHeight: Math.round(height),
-    });
-  }, [expanded, twoColumnDesktop, width, height]);
+  const logLayout = useCallback(
+    (name) => (event) => {
+      if (Platform.OS !== "web" || !expanded || !twoColumnDesktop) return;
+      const {
+        x,
+        y,
+        width: layoutWidth,
+        height: layoutHeight,
+      } = event.nativeEvent.layout;
+      console.log(`[PlaybackLayout] ${name}`, {
+        x: Math.round(x),
+        y: Math.round(y),
+        width: Math.round(layoutWidth),
+        height: Math.round(layoutHeight),
+        windowWidth: Math.round(width),
+        windowHeight: Math.round(height),
+      });
+    },
+    [expanded, twoColumnDesktop, width, height],
+  );
 
   useEffect(() => {
     if (Platform.OS !== "web" || !expanded || !twoColumnDesktop) return;
@@ -817,34 +915,35 @@ export default function PlaybackProvider({ children }) {
 
   // Las pistas individuales de los álbumes clásicos también deben formar
   // parte del mismo scroll cuando el vídeo permanece fijo en una columna.
-  const albumVideoRows = track?.kind === "album" && ids.length > 0 ? (
-    <View style={styles.albumVideos}>
-      <Text style={styles.trackTitle}>Vídeos de {track.title}</Text>
-      {ids.map((id, index) => (
-        <Pressable
-          key={`${id}:${index}`}
-          onPress={() => player.current?.selectVideo(index)}
-          accessibilityRole="button"
-          accessibilityLabel={`Reproducir vídeo ${index + 1}`}
-          style={[
-            styles.track,
-            styles.albumVideoRow,
-            index === albumIndex && styles.activeTrack,
-          ]}
-        >
-          <Image
-            source={{ uri: `https://i.ytimg.com/vi/${id}/mqdefault.jpg` }}
-            style={styles.thumbnail}
-          />
-          <Text style={styles.trackText}>
-            {index === albumIndex && status.videoTitle
-              ? status.videoTitle
-              : `Vídeo ${index + 1}`}
-          </Text>
-        </Pressable>
-      ))}
-    </View>
-  ) : null;
+  const albumVideoRows =
+    track?.kind === "album" && ids.length > 0 ? (
+      <View style={styles.albumVideos}>
+        <Text style={styles.trackTitle}>Vídeos de {track.title}</Text>
+        {ids.map((id, index) => (
+          <Pressable
+            key={`${id}:${index}`}
+            onPress={() => player.current?.selectVideo(index)}
+            accessibilityRole="button"
+            accessibilityLabel={`Reproducir vídeo ${index + 1}`}
+            style={[
+              styles.track,
+              styles.albumVideoRow,
+              index === albumIndex && styles.activeTrack,
+            ]}
+          >
+            <Image
+              source={{ uri: `https://i.ytimg.com/vi/${id}/mqdefault.jpg` }}
+              style={styles.thumbnail}
+            />
+            <Text style={styles.trackText}>
+              {index === albumIndex && status.videoTitle
+                ? status.videoTitle
+                : `Vídeo ${index + 1}`}
+            </Text>
+          </Pressable>
+        ))}
+      </View>
+    ) : null;
 
   const transport = (
     <View style={styles.queueTransport}>
@@ -852,12 +951,16 @@ export default function PlaybackProvider({ children }) {
         accessibilityRole="button"
         accessibilityLabel="Retroceder 1 segundo"
         disabled={!status.ready}
-        onPress={() => player.current?.seek(
-          Math.max(0, (status.time || 0) - 1)
-        )}
+        onPress={() =>
+          player.current?.seek(Math.max(0, (status.time || 0) - 1))
+        }
         style={styles.queueSeekButton}
       >
-        <Ionicons name="play-back" size={18} color={status.ready ? "#f9a8d4" : "#71717a"} />
+        <Ionicons
+          name="play-back"
+          size={18}
+          color={status.ready ? "#f9a8d4" : "#71717a"}
+        />
         <Text style={styles.queueSeekLabel}>1 s</Text>
       </Pressable>
       <View style={styles.queueProgressArea}>
@@ -865,7 +968,10 @@ export default function PlaybackProvider({ children }) {
           style={styles.queueProgressSlider}
           minimumValue={0}
           maximumValue={Math.max(status.duration || 0, 1)}
-          value={Math.max(0, Math.min(status.time || 0, Math.max(status.duration || 0, 1)))}
+          value={Math.max(
+            0,
+            Math.min(status.time || 0, Math.max(status.duration || 0, 1)),
+          )}
           disabled={!status.ready || !status.duration}
           onSlidingComplete={(value) => player.current?.seek(value)}
           minimumTrackTintColor="#ec1970"
@@ -873,21 +979,34 @@ export default function PlaybackProvider({ children }) {
           thumbTintColor="#ec1970"
         />
         <View style={styles.queueTimeRow}>
-          <Text style={styles.queueTimeText}>{formatTime(status.time || 0)}</Text>
-          <Text style={styles.queueTimeText}>{status.duration ? formatTime(status.duration) : "—:—"}</Text>
+          <Text style={styles.queueTimeText}>
+            {formatTime(status.time || 0)}
+          </Text>
+          <Text style={styles.queueTimeText}>
+            {status.duration ? formatTime(status.duration) : "—:—"}
+          </Text>
         </View>
       </View>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel="Avanzar 10 segundos"
+        accessibilityLabel="Avanzar 1 segundos"
         disabled={!status.ready}
-        onPress={() => player.current?.seek(
-          Math.min(status.duration || Number.MAX_SAFE_INTEGER, (status.time || 0) + 10)
-        )}
+        onPress={() =>
+          player.current?.seek(
+            Math.min(
+              status.duration || Number.MAX_SAFE_INTEGER,
+              (status.time || 0) + 10,
+            ),
+          )
+        }
         style={styles.queueSeekButton}
       >
-        <Ionicons name="play-forward" size={18} color={status.ready ? "#f9a8d4" : "#71717a"} />
-        <Text style={styles.queueSeekLabel}>10 s</Text>
+        <Ionicons
+          name="play-forward"
+          size={18}
+          color={status.ready ? "#f9a8d4" : "#71717a"}
+        />
+        <Text style={styles.queueSeekLabel}>1 s</Text>
       </Pressable>
     </View>
   );
@@ -918,14 +1037,22 @@ export default function PlaybackProvider({ children }) {
                   ],
             ]}
           >
-            <View style={[styles.header, expanded && width < 740 && styles.headerCompact]}>
+            <View
+              style={[
+                styles.header,
+                expanded && width < 740 && styles.headerCompact,
+              ]}
+            >
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={tr(
                   expanded ? "Minimizar reproductor" : "Ampliar reproductor",
                 )}
                 onPress={() => setExpanded((value) => !value)}
-                style={[styles.heading, expanded && width < 740 && styles.headingCompact]}
+                style={[
+                  styles.heading,
+                  expanded && width < 740 && styles.headingCompact,
+                ]}
               >
                 {expanded && desktop ? (
                   <View style={styles.headerPlaylistTitle}>
@@ -937,7 +1064,10 @@ export default function PlaybackProvider({ children }) {
                     </Text>
                   </View>
                 ) : (
-                  <Text numberOfLines={expanded && width < 740 ? 2 : 1} style={styles.title}>
+                  <Text
+                    numberOfLines={expanded && width < 740 ? 2 : 1}
+                    style={styles.title}
+                  >
                     {expanded ? session.title : currentTitle || session.title}
                   </Text>
                 )}
@@ -957,26 +1087,63 @@ export default function PlaybackProvider({ children }) {
                 />
               ) : null}
               {expanded && session.tracks.length > 1 ? (
-                <View style={[styles.headerPlaybackOptions, width < 600 && styles.headerPlaybackOptionsMobile]}>
+                <View
+                  style={[
+                    styles.headerPlaybackOptions,
+                    width < 600 && styles.headerPlaybackOptionsMobile,
+                  ]}
+                >
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel="Repetir una canción"
                     accessibilityState={{ selected: repeat }}
-                    onPress={() => setRepeat(value => !value)}
-                    style={[styles.headerPlaybackOption, width < 600 && styles.headerPlaybackOptionMobile, repeat && styles.headerPlaybackOptionActive]}
+                    onPress={() => setRepeat((value) => !value)}
+                    style={[
+                      styles.headerPlaybackOption,
+                      width < 600 && styles.headerPlaybackOptionMobile,
+                      repeat && styles.headerPlaybackOptionActive,
+                    ]}
                   >
-                    <Ionicons name="repeat" size={18} color={repeat ? "#f9a8d4" : "#d4d4d8"} />
-                    <Text style={[styles.headerPlaybackOptionText, repeat && styles.headerPlaybackOptionTextActive]}>1</Text>
+                    <Ionicons
+                      name="repeat"
+                      size={18}
+                      color={repeat ? "#f9a8d4" : "#d4d4d8"}
+                    />
+                    <Text
+                      style={[
+                        styles.headerPlaybackOptionText,
+                        repeat && styles.headerPlaybackOptionTextActive,
+                      ]}
+                    >
+                      1
+                    </Text>
                   </Pressable>
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel="Pasar automáticamente a la siguiente canción"
                     accessibilityState={{ selected: autoNext }}
-                    onPress={() => setAutoNext(value => !value)}
-                    style={[styles.headerPlaybackOption, width < 600 && styles.headerPlaybackOptionMobile, autoNext && styles.headerPlaybackOptionActive]}
+                    onPress={() => setAutoNext((value) => !value)}
+                    style={[
+                      styles.headerPlaybackOption,
+                      width < 600 && styles.headerPlaybackOptionMobile,
+                      autoNext && styles.headerPlaybackOptionActive,
+                    ]}
                   >
-                    <Ionicons name="play-skip-forward-outline" size={18} color={autoNext ? "#f9a8d4" : "#d4d4d8"} />
-                    {width >= 600 ? <Text style={[styles.headerPlaybackOptionText, autoNext && styles.headerPlaybackOptionTextActive]}>Next</Text> : null}
+                    <Ionicons
+                      name="play-skip-forward-outline"
+                      size={18}
+                      color={autoNext ? "#f9a8d4" : "#d4d4d8"}
+                    />
+                    {width >= 600 ? (
+                      <Text
+                        style={[
+                          styles.headerPlaybackOptionText,
+                          autoNext && styles.headerPlaybackOptionTextActive,
+                        ]}
+                      >
+                        Next
+                      </Text>
+                    ) : null}
                   </Pressable>
                 </View>
               ) : null}
@@ -989,13 +1156,15 @@ export default function PlaybackProvider({ children }) {
                     onPress={() => setDesktopColumns(1)}
                     style={[
                       styles.desktopColumnSelectorButton,
-                      desktopColumns === 1 && styles.desktopColumnSelectorButtonActive,
+                      desktopColumns === 1 &&
+                        styles.desktopColumnSelectorButtonActive,
                     ]}
                   >
                     <Text
                       style={[
                         styles.desktopColumnSelectorText,
-                        desktopColumns === 1 && styles.desktopColumnSelectorTextActive,
+                        desktopColumns === 1 &&
+                          styles.desktopColumnSelectorTextActive,
                       ]}
                     >
                       1 col
@@ -1008,13 +1177,15 @@ export default function PlaybackProvider({ children }) {
                     onPress={() => setDesktopColumns(2)}
                     style={[
                       styles.desktopColumnSelectorButton,
-                      desktopColumns === 2 && styles.desktopColumnSelectorButtonActive,
+                      desktopColumns === 2 &&
+                        styles.desktopColumnSelectorButtonActive,
                     ]}
                   >
                     <Text
                       style={[
                         styles.desktopColumnSelectorText,
-                        desktopColumns === 2 && styles.desktopColumnSelectorTextActive,
+                        desktopColumns === 2 &&
+                          styles.desktopColumnSelectorTextActive,
                       ]}
                     >
                       2 col
@@ -1037,7 +1208,10 @@ export default function PlaybackProvider({ children }) {
             </View>
             {!expanded ? (
               <View pointerEvents="none" style={styles.playerEngineHidden}>
-                <YouTubeSurface key={session.requestId} {...playerSurfaceProps} />
+                <YouTubeSurface
+                  key={session.requestId}
+                  {...playerSurfaceProps}
+                />
               </View>
             ) : null}
             <View
@@ -1074,7 +1248,10 @@ export default function PlaybackProvider({ children }) {
                           tablet && styles.tabletVideoFrame,
                           oneColumnLayout && { width: oneColumnVideoWidth },
                           tabletPortrait && {
-                            maxWidth: Math.min(720, Math.max(360, (height * 0.55 * 16) / 9)),
+                            maxWidth: Math.min(
+                              720,
+                              Math.max(360, (height * 0.55 * 16) / 9),
+                            ),
                           },
                           // En vertical, limitar el vídeo al 27,5 % del alto
                           // útil aproximado; el espacio restante corresponde
@@ -1090,14 +1267,22 @@ export default function PlaybackProvider({ children }) {
                           {...playerSurfaceProps}
                         />
                       </View>
-                    <LyricsBelowVideo
+                      <LyricsBelowVideo
                         key={`lyrics-media:${session.requestId}`}
                         track={track}
                         uri={lyricsUri}
                         time={status.time || 0}
                         containerStyle={[
-                          oneColumnLayout && { alignSelf: "center", width: oneColumnVideoWidth, maxWidth: oneColumnVideoWidth },
-                          ipadPortrait && { alignSelf: "center", width: ipadPortraitVideoWidth, maxWidth: ipadPortraitVideoWidth },
+                          oneColumnLayout && {
+                            alignSelf: "center",
+                            width: oneColumnVideoWidth,
+                            maxWidth: oneColumnVideoWidth,
+                          },
+                          ipadPortrait && {
+                            alignSelf: "center",
+                            width: ipadPortraitVideoWidth,
+                            maxWidth: ipadPortraitVideoWidth,
+                          },
                         ]}
                       />
                     </View>
@@ -1110,7 +1295,7 @@ export default function PlaybackProvider({ children }) {
                           {...playerSurfaceProps}
                         />
                       </View>
-                    <LyricsBelowVideo
+                      <LyricsBelowVideo
                         key={`lyrics-mobile:${session.requestId}`}
                         track={track}
                         uri={lyricsUri}
@@ -1118,514 +1303,638 @@ export default function PlaybackProvider({ children }) {
                       />
                     </View>
                   ) : null}
-                <TrackPaneComponent
-                  onLayout={logLayout("trackPane")}
-                  style={[
-                    styles.trackPane,
-                    !mediaLayout && styles.mobileTrackPane,
-                    tablet && styles.tabletTrackPane,
-                    tabletPortrait && styles.tabletTrackPanePortrait,
-                    // iPad en vertical: el listado coincide exactamente con el ancho del vídeo.
-                    ipadPortrait && { width: ipadPortraitVideoWidth, maxWidth: ipadPortraitVideoWidth, alignSelf: "center" },
-                    tabletLandscape && styles.tabletTrackPaneLandscape,
-                    tabletOneColumn && styles.tabletTrackPaneOneColumn,
-                    tabletOneColumn && { width: oneColumnVideoWidth, maxWidth: oneColumnVideoWidth },
-                    desktop && styles.desktopTrackPane,
-                    oneColumnDesktop && styles.desktopTrackPaneOneColumn,
-                    oneColumnDesktop && { width: oneColumnVideoWidth, maxWidth: oneColumnVideoWidth },
-                    twoColumnDesktop && styles.desktopTrackPaneTwoColumns,
-                    // En 2 columnas el propio View es también el content container.
-                    twoColumnDesktop && styles.trackList,
-                    twoColumnDesktop && styles.desktopTrackList,
-                    twoColumnDesktop && styles.desktopTrackListTwoColumns,
-                    twoColumnDesktop && styles.desktopTrackPaneNativeScroll,
-                    // En una columna no desplazamos el panel exterior.
-                    // Solo la lista interior recibe los gestos de scroll.
-                    fixedVideoColumn && styles.fixedVideoQueuePane,
-                    fixedVideoColumn && styles.trackList,
-                    tablet && fixedVideoColumn && styles.tabletTrackList,
-                    desktop && fixedVideoColumn && styles.desktopTrackList,
-                    fixedVideoColumn && styles.fixedVideoQueuePaneSpacing,
-                  ]}
-                  {...(!(twoColumnDesktop || fixedVideoColumn)
-                    ? {
-                        contentContainerStyle: [
-                          styles.trackList,
-                          tablet && styles.tabletTrackList,
-                          desktop && styles.desktopTrackList,
-                          oneColumnDesktop && styles.desktopTrackListOneColumn,
-                        ],
-                        scrollEnabled: true,
-                        showsVerticalScrollIndicator: false,
-                        alwaysBounceVertical: true,
-                        bounces: true,
-                        nestedScrollEnabled: true,
-                        directionalLockEnabled: true,
-                        canCancelContentTouches: true,
-                        overScrollMode: "always",
-                        decelerationRate: "normal",
-                        keyboardShouldPersistTaps: "handled",
-                        keyboardDismissMode: "on-drag",
-                        scrollEventThrottle: 16,
-                      }
-                    : {})}
-                >
-                  {status.error ? (
-                    <View style={styles.message}>
-                      <Text style={styles.error}>{status.error}</Text>
-                      <View style={styles.errorActions}>
-                        <Pressable
-                          accessibilityRole="button"
-                          onPress={() => installSession(session)}
-                        >
-                          <Text style={styles.retry}>Reintentar</Text>
-                        </Pressable>
-                        <Pressable
-                          accessibilityRole="button"
-                          onPress={openExternal}
-                        >
-                          <Text style={styles.retry}>Abrir en YouTube</Text>
-                        </Pressable>
-                      </View>
-                    </View>
-                  ) : status.notice ? (
-                    <Text style={styles.notice}>{status.notice}</Text>
-                  ) : null}
-                  {session.tracks.map((item, index) => {
-                    const active = index === session.index;
-                    if (!active) return null;
-                    const itemPlaying = active && playing;
-                    const remembered = rememberedPlayback.current.get(
-                      trackKey(item),
-                    );
-                    const elapsed = active
-                      ? status.time
-                      : remembered?.time || 0;
-                    const duration = active
-                      ? status.duration
-                      : remembered?.duration || 0;
-                    const imageId =
-                      active && status.videoId ? status.videoId : item.videoId;
-                    const cardTitle = active
-                      ? currentTitle || item.title
-                      : item.title;
-                    return (
-                      <View
-                        key={index}
-                        style={[
-                          styles.track,
-                          styles.legacyCurrentTrack,
-                          !wideTransport && styles.trackMobile,
-                        ]}
-                      >
-                        <Pressable
-                          onPress={() => select(index)}
-                          accessibilityRole="button"
-                          accessibilityLabel={tr(
-                            itemPlaying
-                              ? `Pausar ${item.title}`
-                              : `Reproducir ${item.title}`,
-                          )}
-                          accessibilityState={{ selected: active }}
-                          style={[
-                            styles.cardArtworkButton,
-                            !wideTransport && styles.cardArtworkButtonMobile,
-                          ]}
-                        >
-                          {(item.artworkUrl || imageId) ? (
-                            <Image
-                              source={{
-                                uri: /^(https:\/\/[^\s]+|data:image\/(?:jpeg|png|webp);base64,)/i.test(item.artworkUrl || "")
-                                  ? item.artworkUrl
-                                  : `https://i.ytimg.com/vi/${imageId}/mqdefault.jpg`,
-                              }}
-                              style={[
-                                styles.cardArtwork,
-                                !wideTransport && styles.cardArtworkMobile,
-                              ]}
-                            />
-                          ) : (
-                            <View
-                              style={[
-                                styles.cardArtwork,
-                                !wideTransport && styles.cardArtworkMobile,
-                                styles.fallback,
-                              ]}
-                            >
-                              <Ionicons
-                                name="albums-outline"
-                                size={34}
-                                color="#dc2626"
-                              />
-                            </View>
-                          )}
-                        </Pressable>
-
-                        <View
-                          style={[
-                            styles.cardRight,
-                            !wideTransport && styles.cardRightMobile,
-                          ]}
-                        >
-                          <View
-                            style={[
-                              styles.cardUpperHalf,
-                              PLAYBACK_CARD_LAYOUT === "balanced"
-                                ? styles.cardUpperBalanced
-                                : styles.cardUpperVolumeInControls,
-                              !wideTransport && styles.cardUpperHalfMobile,
-                            ]}
-                          >
-                            <View style={styles.cardTextBlock}>
-                              <Text
-                                style={[
-                                  styles.cardHeadingTitle,
-                                  !wideTransport &&
-                                    styles.cardHeadingTitleMobile,
-                                ]}
-                                numberOfLines={1}
-                              >
-                                {cardTitle}
-                              </Text>
-                            </View>
-                            <View
-                              style={[
-                                styles.cardTimes,
-                                !wideTransport && styles.cardTimesMobile,
-                              ]}
-                            >
-                              <Text
-                                style={[
-                                  styles.cardCurrentTime,
-                                  !wideTransport &&
-                                    styles.cardCurrentTimeMobile,
-                                ]}
-                              >
-                                {formatTime(elapsed)}
-                              </Text>
-                              <Text
-                                style={[
-                                  styles.cardTotalTime,
-                                  !wideTransport && styles.cardTotalTimeMobile,
-                                ]}
-                              >
-                                {duration ? formatTime(duration) : "—:—"}
-                              </Text>
-                            </View>
-                          </View>
-
-                          <View
-                            style={[
-                              styles.cardProgressRow,
-                              !wideTransport && styles.cardProgressRowMobile,
-                            ]}
-                          >
-                            <Slider
-                              style={styles.cardProgressSlider}
-                              minimumValue={0}
-                              maximumValue={Math.max(duration || 0, 1)}
-                              value={Math.min(
-                                elapsed || 0,
-                                Math.max(duration || 0, 1),
-                              )}
-                              disabled={!active || !status.ready || !duration}
-                              onSlidingComplete={(value) =>
-                                player.current?.seek(value)
-                              }
-                              minimumTrackTintColor="#ec1970"
-                              maximumTrackTintColor="transparent"
-                              thumbTintColor="transparent"
-                            />
-                          </View>
-
-                          <View
-                            style={[
-                              styles.cardLowerHalf,
-                              PLAYBACK_CARD_LAYOUT === "balanced"
-                                ? styles.cardLowerBalanced
-                                : styles.cardLowerVolumeInControls,
-                              !wideTransport && styles.cardLowerHalfMobile,
-                            ]}
-                          >
-                            <Pressable
-                              accessibilityRole="button"
-                              accessibilityLabel="Repetir canción"
-                              onPress={() => setRepeat((value) => !value)}
-                              style={[
-                                styles.playerOptionButton,
-                                styles.sectionThreeButton,
-                              ]}
-                            >
-                              <Ionicons
-                                name="repeat"
-                                size={22}
-                                color={repeat ? "#ec1970" : "#9aa0a6"}
-                              />
-                            </Pressable>
-                            <View style={styles.playbackButtons}>
-                              <Pressable
-                                accessibilityRole="button"
-                                accessibilityLabel="Canción anterior"
-                                onPress={() => selectRelative(-1)}
-                                style={[
-                                  styles.trackNavButton,
-                                  styles.sectionThreeButton,
-                                ]}
-                              >
-                                <Ionicons
-                                  name="play-skip-back"
-                                  size={25}
-                                  color="#202124"
-                                />
-                              </Pressable>
-                              <Pressable
-                                accessibilityRole="button"
-                                accessibilityLabel={tr(
-                                  itemPlaying
-                                    ? `Pausar ${item.title}`
-                                    : `Reproducir ${item.title}`,
-                                )}
-                                disabled={
-                                  active &&
-                                  (!status.ready || Boolean(status.error))
-                                }
-                                onPress={() => select(index)}
-                                style={[
-                                  styles.transportPlayButton,
-                                  styles.sectionThreeButton,
-                                  !wideTransport &&
-                                    styles.transportPlayButtonMobile,
-                                  itemPlaying && styles.transportPauseButton,
-                                ]}
-                              >
-                                <Ionicons
-                                  name={itemPlaying ? "pause" : "play"}
-                                  size={wideTransport ? 28 : 19}
-                                  color="#202124"
-                                />
-                              </Pressable>
-                              <Pressable
-                                accessibilityRole="button"
-                                accessibilityLabel="Detener canción"
-                                disabled={!active || !status.ready}
-                                onPress={stopCurrentTrack}
-                                style={({ pressed }) => [
-                                  styles.trackStopButton,
-                                  styles.sectionThreeButton,
-                                  !wideTransport &&
-                                    styles.trackStopButtonMobile,
-                                  pressed && styles.trackStopButtonPressed,
-                                  (!active || !status.ready) &&
-                                    styles.trackStopButtonDisabled,
-                                ]}
-                              >
-                                <Ionicons
-                                  name="stop"
-                                  size={wideTransport ? 24 : 19}
-                                  color="#202124"
-                                />
-                              </Pressable>
-                              <Pressable
-                                accessibilityRole="button"
-                                accessibilityLabel="Canción siguiente"
-                                onPress={() => selectRelative(1)}
-                                style={[
-                                  styles.trackNavButton,
-                                  styles.sectionThreeButton,
-                                ]}
-                              >
-                                <Ionicons
-                                  name="play-skip-forward"
-                                  size={25}
-                                  color="#202124"
-                                />
-                              </Pressable>
-                            </View>
-                            <Pressable
-                              accessibilityRole="button"
-                              accessibilityLabel="Orden aleatorio"
-                              onPress={() => setShuffle((value) => !value)}
-                              style={[
-                                styles.playerOptionButton,
-                                styles.sectionThreeButton,
-                              ]}
-                            >
-                              <Ionicons
-                                name="shuffle"
-                                size={22}
-                                color={shuffle ? "#ec1970" : "#9aa0a6"}
-                              />
-                            </Pressable>
-                            <Pressable
-                              accessibilityRole="link"
-                              accessibilityLabel={tr(
-                                `Abrir ${cardTitle} en YouTube`,
-                              )}
-                              onPress={() => openTrackExternal(item, active)}
-                              style={[
-                                styles.youtubeButton,
-                                styles.youtubeButtonLower,
-                                styles.sectionThreeButton,
-                                !wideTransport && styles.youtubeButtonMobile,
-                              ]}
-                            >
-                              <Ionicons
-                                name="logo-youtube"
-                                size={wideTransport ? 30 : 22}
-                                color="#ff0000"
-                              />
-                            </Pressable>
-                          </View>
-                        </View>
-                      </View>
-                    );
-                  })}
-                  <View
-                    onLayout={logLayout("queueSection")}
+                  <TrackPaneComponent
+                    onLayout={logLayout("trackPane")}
                     style={[
-                      styles.queueSection,
-                      twoColumnDesktop && styles.queueSectionTwoColumns,
-                      fixedVideoColumn && styles.queueSectionTabletOneColumn,
+                      styles.trackPane,
+                      !mediaLayout && styles.mobileTrackPane,
+                      tablet && styles.tabletTrackPane,
+                      tabletPortrait && styles.tabletTrackPanePortrait,
+                      // iPad en vertical: el listado coincide exactamente con el ancho del vídeo.
+                      ipadPortrait && {
+                        width: ipadPortraitVideoWidth,
+                        maxWidth: ipadPortraitVideoWidth,
+                        alignSelf: "center",
+                      },
+                      tabletLandscape && styles.tabletTrackPaneLandscape,
+                      tabletOneColumn && styles.tabletTrackPaneOneColumn,
+                      tabletOneColumn && {
+                        width: oneColumnVideoWidth,
+                        maxWidth: oneColumnVideoWidth,
+                      },
+                      desktop && styles.desktopTrackPane,
+                      oneColumnDesktop && styles.desktopTrackPaneOneColumn,
+                      oneColumnDesktop && {
+                        width: oneColumnVideoWidth,
+                        maxWidth: oneColumnVideoWidth,
+                      },
+                      twoColumnDesktop && styles.desktopTrackPaneTwoColumns,
+                      // En 2 columnas el propio View es también el content container.
+                      twoColumnDesktop && styles.trackList,
+                      twoColumnDesktop && styles.desktopTrackList,
+                      twoColumnDesktop && styles.desktopTrackListTwoColumns,
+                      twoColumnDesktop && styles.desktopTrackPaneNativeScroll,
+                      // En una columna no desplazamos el panel exterior.
+                      // Solo la lista interior recibe los gestos de scroll.
+                      fixedVideoColumn && styles.fixedVideoQueuePane,
+                      fixedVideoColumn && styles.trackList,
+                      tablet && fixedVideoColumn && styles.tabletTrackList,
+                      desktop && fixedVideoColumn && styles.desktopTrackList,
+                      fixedVideoColumn && styles.fixedVideoQueuePaneSpacing,
                     ]}
+                    {...(!(twoColumnDesktop || fixedVideoColumn)
+                      ? {
+                          contentContainerStyle: [
+                            styles.trackList,
+                            tablet && styles.tabletTrackList,
+                            desktop && styles.desktopTrackList,
+                            oneColumnDesktop &&
+                              styles.desktopTrackListOneColumn,
+                          ],
+                          scrollEnabled: true,
+                          showsVerticalScrollIndicator: false,
+                          alwaysBounceVertical: true,
+                          bounces: true,
+                          nestedScrollEnabled: true,
+                          directionalLockEnabled: true,
+                          canCancelContentTouches: true,
+                          overScrollMode: "always",
+                          decelerationRate: "normal",
+                          keyboardShouldPersistTaps: "handled",
+                          keyboardDismissMode: "on-drag",
+                          scrollEventThrottle: 16,
+                        }
+                      : {})}
                   >
-                    <QueueRowsComponent
-                      onLayout={logLayout("queueRowsScroll")}
-                      style={[
-                        styles.queueRowsScroll,
-                        !queueHasOwnScroll && styles.queueRows,
-                        // El layout de laptop/Chrome necesita aprovechar
-                        // TODO el alto restante; el maxHeight heredado de
-                        // tabletPortrait limitaba la lista a ~260 px.
-                        // La altura depende del flex restante del panel;
-                        // el maxHeight anterior cortaba la lista en iPad.
-                        (twoColumnDesktop || tabletLandscape) && styles.queueRowsScrollTwoColumns,
-                        oneColumnLayout && styles.queueRowsScrollOneColumn,
-                        fixedVideoColumn && styles.queueRowsScrollTabletOneColumn,
-                      ]}
-                      {...(!queueHasOwnScroll
-                        ? {}
-                        : {
-                            contentContainerStyle: styles.queueRows,
-                            nestedScrollEnabled: true,
-                            scrollEnabled: true,
-                            showsVerticalScrollIndicator: false,
-                            keyboardShouldPersistTaps: "handled",
-                          })}
-                    >
-                      {session.tracks.map((item, index) => {
-                        const groupIndex = logicalQueue.findIndex(g => index >= g.start && index < g.start + g.tracks.length);
-                        const group = logicalQueue[groupIndex];
-                        const groupActive = session.index >= group.start && session.index < group.start + group.tracks.length;
-                        const first = index === group.start;
-                        const open = openGroups[group.start] ?? groupActive;
-                        if (group.id && !open && !first) return null;
-                        const active = index === session.index;
-                        const fullTitle =
-                          item.title ||
-                          `${session.isTutorial ? "Vídeo" : "Elemento"} ${index + 1}`;
-                        const itemTitle = group.id ? movementLabel(fullTitle, index - group.start + 1) : fullTitle;
-                        const seconds = (active && status.duration) || rememberedPlayback.current.get(trackKey(item))?.duration || item.durationSeconds;
-                        const kindLabel = session.isTutorial
-                          ? item.kind === "album"
-                            ? "Serie"
-                            : "Vídeo"
-                          : item.kind === "album"
-                            ? "Álbum"
-                            : "Single";
-                        const header = session.discHeaders?.[index];
-                        return (
-                          <React.Fragment key={`${trackKey(item)}:${index}`}>
-                          {header ? (
-                            <View style={styles.discHeader}>
-                              <Text accessibilityRole="header" style={styles.discHeaderTitle}>{header.title}</Text>
-                              {header.subtitle ? <Text style={styles.discHeaderSubtitle}>{header.subtitle}</Text> : null}
-                            </View>
-                          ) : null}
-                          {group.id && first ? (
-                            <View style={[styles.queueRow, { backgroundColor: "#1c1c20" }, groupActive && styles.queueRowActive]}>
-                              <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }}
-                                accessibilityLabel={`${open ? "Contraer" : "Expandir"} ${group.title}`}
-                                onPress={() => setOpenGroups(prev => ({ ...prev, [group.start]: !open }))}
-                                style={{ flex: 1, minWidth: 0, minHeight: 48, flexDirection: "row", alignItems: "center", gap: 8 }}>
-                                <Ionicons name={open ? "chevron-down" : "chevron-forward"} size={20} color="#ddd" />
-                                <View style={styles.queueRowText}>
-                                  <Text style={styles.queueRowTitle}>{groupIndex + 1}. {group.title}</Text>
-                                  <Text style={styles.queueRowMeta}>{group.tracks.length} movimientos</Text>
-                                </View>
-                              </Pressable>
-                              <Pressable accessibilityRole="button" accessibilityLabel={`Reproducir desde el inicio: ${group.title}`}
-                                style={{ width: 44, height: 44, justifyContent: "center", alignItems: "center" }}
-                                onPress={() => {
-                                  setOpenGroups(prev => ({ ...prev, [group.start]: true }));
-                                  if (!active) select(group.start);
-                                  else { player.current?.seek(0); player.current?.play(); }
-                                }}>
-                                <Ionicons name="play-circle-outline" size={26} color="#ec1970" />
-                              </Pressable>
-                            </View>
-                          ) : null}
-                          {(!group.id || open) ? <View
-                            style={[styles.queueEntry, active && styles.queueEntryActive]}
-                          >
+                    {status.error ? (
+                      <View style={styles.message}>
+                        <Text style={styles.error}>{status.error}</Text>
+                        <View style={styles.errorActions}>
                           <Pressable
                             accessibilityRole="button"
+                            onPress={() => installSession(session)}
+                          >
+                            <Text style={styles.retry}>Reintentar</Text>
+                          </Pressable>
+                          <Pressable
+                            accessibilityRole="button"
+                            onPress={openExternal}
+                          >
+                            <Text style={styles.retry}>Abrir en YouTube</Text>
+                          </Pressable>
+                        </View>
+                      </View>
+                    ) : status.notice ? (
+                      <Text style={styles.notice}>{status.notice}</Text>
+                    ) : null}
+                    {session.tracks.map((item, index) => {
+                      const active = index === session.index;
+                      if (!active) return null;
+                      const itemPlaying = active && playing;
+                      const remembered = rememberedPlayback.current.get(
+                        trackKey(item),
+                      );
+                      const elapsed = active
+                        ? status.time
+                        : remembered?.time || 0;
+                      const duration = active
+                        ? status.duration
+                        : remembered?.duration || 0;
+                      const imageId =
+                        active && status.videoId
+                          ? status.videoId
+                          : item.videoId;
+                      const cardTitle = active
+                        ? currentTitle || item.title
+                        : item.title;
+                      return (
+                        <View
+                          key={index}
+                          style={[
+                            styles.track,
+                            styles.legacyCurrentTrack,
+                            !wideTransport && styles.trackMobile,
+                          ]}
+                        >
+                          <Pressable
+                            onPress={() => select(index)}
+                            accessibilityRole="button"
                             accessibilityLabel={tr(
-                              active
-                                ? `${playing ? "Pausar" : "Reproducir"} ${itemTitle}`
-                                : `Reproducir ${itemTitle}`,
+                              itemPlaying
+                                ? `Pausar ${item.title}`
+                                : `Reproducir ${item.title}`,
                             )}
                             accessibilityState={{ selected: active }}
-                            onPress={() => select(index)}
-                            style={[styles.queueRow, active && styles.queueRowActive, active && styles.queueRowIntegrated, group.id && { minHeight: 54, paddingLeft: 16 }]}
+                            style={[
+                              styles.cardArtworkButton,
+                              !wideTransport && styles.cardArtworkButtonMobile,
+                            ]}
+                          >
+                            {item.artworkUrl || imageId ? (
+                              <Image
+                                source={{
+                                  uri: /^(https:\/\/[^\s]+|data:image\/(?:jpeg|png|webp);base64,)/i.test(
+                                    item.artworkUrl || "",
+                                  )
+                                    ? item.artworkUrl
+                                    : `https://i.ytimg.com/vi/${imageId}/mqdefault.jpg`,
+                                }}
+                                style={[
+                                  styles.cardArtwork,
+                                  !wideTransport && styles.cardArtworkMobile,
+                                ]}
+                              />
+                            ) : (
+                              <View
+                                style={[
+                                  styles.cardArtwork,
+                                  !wideTransport && styles.cardArtworkMobile,
+                                  styles.fallback,
+                                ]}
+                              >
+                                <Ionicons
+                                  name="albums-outline"
+                                  size={34}
+                                  color="#dc2626"
+                                />
+                              </View>
+                            )}
+                          </Pressable>
+
+                          <View
+                            style={[
+                              styles.cardRight,
+                              !wideTransport && styles.cardRightMobile,
+                            ]}
                           >
                             <View
                               style={[
-                                styles.queueRowIndex,
-                                active && styles.queueRowIndexActive,
+                                styles.cardUpperHalf,
+                                PLAYBACK_CARD_LAYOUT === "balanced"
+                                  ? styles.cardUpperBalanced
+                                  : styles.cardUpperVolumeInControls,
+                                !wideTransport && styles.cardUpperHalfMobile,
                               ]}
                             >
-                              {group.id && !active ? null : active ? (
-                                <Ionicons
-                                  name={playing ? "pause" : "musical-note"}
-                                  size={15}
-                                  color="#ec1970"
-                                />
-                              ) : (
-                                <Text style={styles.queueRowIndexText}>{group.id ? index - group.start + 1 : groupIndex + 1}</Text>
-                              )}
-                                </View>
-                            <View style={styles.queueRowText}>
-                              <View style={styles.queueRowTitleLine}>
-                                <Text style={styles.queueRowTitle} numberOfLines={1}>
-                                  {itemTitle}
+                              <View style={styles.cardTextBlock}>
+                                <Text
+                                  style={[
+                                    styles.cardHeadingTitle,
+                                    !wideTransport &&
+                                      styles.cardHeadingTitleMobile,
+                                  ]}
+                                  numberOfLines={1}
+                                >
+                                  {cardTitle}
                                 </Text>
-                                <LyricsAvailabilityMark track={item} />
                               </View>
-                              {!group.id && <Text style={styles.queueRowMeta}>
-                                {active
-                                  ? playing
-                                    ? "Reproduciendo"
-                                    : "Seleccionada"
-                                  : kindLabel}
-                              </Text>}
+                              <View
+                                style={[
+                                  styles.cardTimes,
+                                  !wideTransport && styles.cardTimesMobile,
+                                ]}
+                              >
+                                <Text
+                                  style={[
+                                    styles.cardCurrentTime,
+                                    !wideTransport &&
+                                      styles.cardCurrentTimeMobile,
+                                  ]}
+                                >
+                                  {formatTime(elapsed)}
+                                </Text>
+                                <Text
+                                  style={[
+                                    styles.cardTotalTime,
+                                    !wideTransport &&
+                                      styles.cardTotalTimeMobile,
+                                  ]}
+                                >
+                                  {duration ? formatTime(duration) : "—:—"}
+                                </Text>
+                              </View>
                             </View>
-                              {group.id && !active && <Text style={styles.queueTimeText}>{seconds > 0 ? formatTime(seconds) : "—:—"}</Text>}
-                            <Ionicons
-                              name={active && playing ? "pause-circle" : "play-circle-outline"}
-                              size={24}
-                              color={active ? "#ec1970" : "#9ca3af"}
-                            />
-                          </Pressable>
-                          {active ? transport : null}
-                          </View> : null}
-                          </React.Fragment>
-                        );
-                      })}
-                      {fixedVideoColumn ? albumVideoRows : null}
-                    </QueueRowsComponent>
-                  </View>
-                  {!fixedVideoColumn ? albumVideoRows : null}
-                </TrackPaneComponent>
+
+                            <View
+                              style={[
+                                styles.cardProgressRow,
+                                !wideTransport && styles.cardProgressRowMobile,
+                              ]}
+                            >
+                              <Slider
+                                style={styles.cardProgressSlider}
+                                minimumValue={0}
+                                maximumValue={Math.max(duration || 0, 1)}
+                                value={Math.min(
+                                  elapsed || 0,
+                                  Math.max(duration || 0, 1),
+                                )}
+                                disabled={!active || !status.ready || !duration}
+                                onSlidingComplete={(value) =>
+                                  player.current?.seek(value)
+                                }
+                                minimumTrackTintColor="#ec1970"
+                                maximumTrackTintColor="transparent"
+                                thumbTintColor="transparent"
+                              />
+                            </View>
+
+                            <View
+                              style={[
+                                styles.cardLowerHalf,
+                                PLAYBACK_CARD_LAYOUT === "balanced"
+                                  ? styles.cardLowerBalanced
+                                  : styles.cardLowerVolumeInControls,
+                                !wideTransport && styles.cardLowerHalfMobile,
+                              ]}
+                            >
+                              <Pressable
+                                accessibilityRole="button"
+                                accessibilityLabel="Repetir canción"
+                                onPress={() => setRepeat((value) => !value)}
+                                style={[
+                                  styles.playerOptionButton,
+                                  styles.sectionThreeButton,
+                                ]}
+                              >
+                                <Ionicons
+                                  name="repeat"
+                                  size={22}
+                                  color={repeat ? "#ec1970" : "#9aa0a6"}
+                                />
+                              </Pressable>
+                              <View style={styles.playbackButtons}>
+                                <Pressable
+                                  accessibilityRole="button"
+                                  accessibilityLabel="Canción anterior"
+                                  onPress={() => selectRelative(-1)}
+                                  style={[
+                                    styles.trackNavButton,
+                                    styles.sectionThreeButton,
+                                  ]}
+                                >
+                                  <Ionicons
+                                    name="play-skip-back"
+                                    size={25}
+                                    color="#202124"
+                                  />
+                                </Pressable>
+                                <Pressable
+                                  accessibilityRole="button"
+                                  accessibilityLabel={tr(
+                                    itemPlaying
+                                      ? `Pausar ${item.title}`
+                                      : `Reproducir ${item.title}`,
+                                  )}
+                                  disabled={
+                                    active &&
+                                    (!status.ready || Boolean(status.error))
+                                  }
+                                  onPress={() => select(index)}
+                                  style={[
+                                    styles.transportPlayButton,
+                                    styles.sectionThreeButton,
+                                    !wideTransport &&
+                                      styles.transportPlayButtonMobile,
+                                    itemPlaying && styles.transportPauseButton,
+                                  ]}
+                                >
+                                  <Ionicons
+                                    name={itemPlaying ? "pause" : "play"}
+                                    size={wideTransport ? 28 : 19}
+                                    color="#202124"
+                                  />
+                                </Pressable>
+                                <Pressable
+                                  accessibilityRole="button"
+                                  accessibilityLabel="Detener canción"
+                                  disabled={!active || !status.ready}
+                                  onPress={stopCurrentTrack}
+                                  style={({ pressed }) => [
+                                    styles.trackStopButton,
+                                    styles.sectionThreeButton,
+                                    !wideTransport &&
+                                      styles.trackStopButtonMobile,
+                                    pressed && styles.trackStopButtonPressed,
+                                    (!active || !status.ready) &&
+                                      styles.trackStopButtonDisabled,
+                                  ]}
+                                >
+                                  <Ionicons
+                                    name="stop"
+                                    size={wideTransport ? 24 : 19}
+                                    color="#202124"
+                                  />
+                                </Pressable>
+                                <Pressable
+                                  accessibilityRole="button"
+                                  accessibilityLabel="Canción siguiente"
+                                  onPress={() => selectRelative(1)}
+                                  style={[
+                                    styles.trackNavButton,
+                                    styles.sectionThreeButton,
+                                  ]}
+                                >
+                                  <Ionicons
+                                    name="play-skip-forward"
+                                    size={25}
+                                    color="#202124"
+                                  />
+                                </Pressable>
+                              </View>
+                              <Pressable
+                                accessibilityRole="button"
+                                accessibilityLabel="Orden aleatorio"
+                                onPress={() => setShuffle((value) => !value)}
+                                style={[
+                                  styles.playerOptionButton,
+                                  styles.sectionThreeButton,
+                                ]}
+                              >
+                                <Ionicons
+                                  name="shuffle"
+                                  size={22}
+                                  color={shuffle ? "#ec1970" : "#9aa0a6"}
+                                />
+                              </Pressable>
+                              <Pressable
+                                accessibilityRole="link"
+                                accessibilityLabel={tr(
+                                  `Abrir ${cardTitle} en YouTube`,
+                                )}
+                                onPress={() => openTrackExternal(item, active)}
+                                style={[
+                                  styles.youtubeButton,
+                                  styles.youtubeButtonLower,
+                                  styles.sectionThreeButton,
+                                  !wideTransport && styles.youtubeButtonMobile,
+                                ]}
+                              >
+                                <Ionicons
+                                  name="logo-youtube"
+                                  size={wideTransport ? 30 : 22}
+                                  color="#ff0000"
+                                />
+                              </Pressable>
+                            </View>
+                          </View>
+                        </View>
+                      );
+                    })}
+                    <View
+                      onLayout={logLayout("queueSection")}
+                      style={[
+                        styles.queueSection,
+                        twoColumnDesktop && styles.queueSectionTwoColumns,
+                        fixedVideoColumn && styles.queueSectionTabletOneColumn,
+                      ]}
+                    >
+                      <QueueRowsComponent
+                        onLayout={logLayout("queueRowsScroll")}
+                        style={[
+                          styles.queueRowsScroll,
+                          !queueHasOwnScroll && styles.queueRows,
+                          // El layout de laptop/Chrome necesita aprovechar
+                          // TODO el alto restante; el maxHeight heredado de
+                          // tabletPortrait limitaba la lista a ~260 px.
+                          // La altura depende del flex restante del panel;
+                          // el maxHeight anterior cortaba la lista en iPad.
+                          (twoColumnDesktop || tabletLandscape) &&
+                            styles.queueRowsScrollTwoColumns,
+                          oneColumnLayout && styles.queueRowsScrollOneColumn,
+                          fixedVideoColumn &&
+                            styles.queueRowsScrollTabletOneColumn,
+                        ]}
+                        {...(!queueHasOwnScroll
+                          ? {}
+                          : {
+                              contentContainerStyle: styles.queueRows,
+                              nestedScrollEnabled: true,
+                              scrollEnabled: true,
+                              showsVerticalScrollIndicator: false,
+                              keyboardShouldPersistTaps: "handled",
+                            })}
+                      >
+                        {session.tracks.map((item, index) => {
+                          const groupIndex = logicalQueue.findIndex(
+                            (g) =>
+                              index >= g.start &&
+                              index < g.start + g.tracks.length,
+                          );
+                          const group = logicalQueue[groupIndex];
+                          const groupActive =
+                            session.index >= group.start &&
+                            session.index < group.start + group.tracks.length;
+                          const first = index === group.start;
+                          const open = openGroups[group.start] ?? groupActive;
+                          if (group.id && !open && !first) return null;
+                          const active = index === session.index;
+                          const fullTitle =
+                            item.title ||
+                            `${session.isTutorial ? "Vídeo" : "Elemento"} ${index + 1}`;
+                          const itemTitle = group.id
+                            ? movementLabel(fullTitle, index - group.start + 1)
+                            : fullTitle;
+                          const seconds =
+                            (active && status.duration) ||
+                            rememberedPlayback.current.get(trackKey(item))
+                              ?.duration ||
+                            item.durationSeconds;
+                          const kindLabel = session.isTutorial
+                            ? item.kind === "album"
+                              ? "Serie"
+                              : "Vídeo"
+                            : item.kind === "album"
+                              ? "Álbum"
+                              : "Single";
+                          const header = session.discHeaders?.[index];
+                          return (
+                            <React.Fragment key={`${trackKey(item)}:${index}`}>
+                              {header ? (
+                                <View style={styles.discHeader}>
+                                  <Text
+                                    accessibilityRole="header"
+                                    style={styles.discHeaderTitle}
+                                  >
+                                    {header.title}
+                                  </Text>
+                                  {header.subtitle ? (
+                                    <Text style={styles.discHeaderSubtitle}>
+                                      {header.subtitle}
+                                    </Text>
+                                  ) : null}
+                                </View>
+                              ) : null}
+                              {group.id && first ? (
+                                <View
+                                  style={[
+                                    styles.queueRow,
+                                    { backgroundColor: "#1c1c20" },
+                                    groupActive && styles.queueRowActive,
+                                  ]}
+                                >
+                                  <Pressable
+                                    accessibilityRole="button"
+                                    accessibilityState={{ expanded: open }}
+                                    accessibilityLabel={`${open ? "Contraer" : "Expandir"} ${group.title}`}
+                                    onPress={() =>
+                                      setOpenGroups((prev) => ({
+                                        ...prev,
+                                        [group.start]: !open,
+                                      }))
+                                    }
+                                    style={{
+                                      flex: 1,
+                                      minWidth: 0,
+                                      minHeight: 48,
+                                      flexDirection: "row",
+                                      alignItems: "center",
+                                      gap: 8,
+                                    }}
+                                  >
+                                    <Ionicons
+                                      name={
+                                        open
+                                          ? "chevron-down"
+                                          : "chevron-forward"
+                                      }
+                                      size={20}
+                                      color="#ddd"
+                                    />
+                                    <View style={styles.queueRowText}>
+                                      <Text style={styles.queueRowTitle}>
+                                        {groupIndex + 1}. {group.title}
+                                      </Text>
+                                      <Text style={styles.queueRowMeta}>
+                                        {group.tracks.length} movimientos
+                                      </Text>
+                                    </View>
+                                  </Pressable>
+                                  <Pressable
+                                    accessibilityRole="button"
+                                    accessibilityLabel={`Reproducir desde el inicio: ${group.title}`}
+                                    style={{
+                                      width: 44,
+                                      height: 44,
+                                      justifyContent: "center",
+                                      alignItems: "center",
+                                    }}
+                                    onPress={() => {
+                                      setOpenGroups((prev) => ({
+                                        ...prev,
+                                        [group.start]: true,
+                                      }));
+                                      if (!active) select(group.start);
+                                      else {
+                                        player.current?.seek(0);
+                                        player.current?.play();
+                                      }
+                                    }}
+                                  >
+                                    <Ionicons
+                                      name="play-circle-outline"
+                                      size={26}
+                                      color="#ec1970"
+                                    />
+                                  </Pressable>
+                                </View>
+                              ) : null}
+                              {!group.id || open ? (
+                                <View
+                                  style={[
+                                    styles.queueEntry,
+                                    active && styles.queueEntryActive,
+                                  ]}
+                                >
+                                  <Pressable
+                                    accessibilityRole="button"
+                                    accessibilityLabel={tr(
+                                      active
+                                        ? `${playing ? "Pausar" : "Reproducir"} ${itemTitle}`
+                                        : `Reproducir ${itemTitle}`,
+                                    )}
+                                    accessibilityState={{ selected: active }}
+                                    onPress={() => select(index)}
+                                    style={[
+                                      styles.queueRow,
+                                      active && styles.queueRowActive,
+                                      active && styles.queueRowIntegrated,
+                                      group.id && {
+                                        minHeight: 54,
+                                        paddingLeft: 16,
+                                      },
+                                    ]}
+                                  >
+                                    <View
+                                      style={[
+                                        styles.queueRowIndex,
+                                        active && styles.queueRowIndexActive,
+                                      ]}
+                                    >
+                                      {group.id && !active ? null : active ? (
+                                        <Ionicons
+                                          name={
+                                            playing ? "pause" : "musical-note"
+                                          }
+                                          size={15}
+                                          color="#ec1970"
+                                        />
+                                      ) : (
+                                        <Text style={styles.queueRowIndexText}>
+                                          {group.id
+                                            ? index - group.start + 1
+                                            : groupIndex + 1}
+                                        </Text>
+                                      )}
+                                    </View>
+                                    <View style={styles.queueRowText}>
+                                      <View style={styles.queueRowTitleLine}>
+                                        <Text
+                                          style={styles.queueRowTitle}
+                                          numberOfLines={1}
+                                        >
+                                          {itemTitle}
+                                        </Text>
+                                        <LyricsAvailabilityMark track={item} />
+                                      </View>
+                                      {!group.id && (
+                                        <Text style={styles.queueRowMeta}>
+                                          {active
+                                            ? playing
+                                              ? "Reproduciendo"
+                                              : "Seleccionada"
+                                            : kindLabel}
+                                        </Text>
+                                      )}
+                                    </View>
+                                    {group.id && !active && (
+                                      <Text style={styles.queueTimeText}>
+                                        {seconds > 0
+                                          ? formatTime(seconds)
+                                          : "—:—"}
+                                      </Text>
+                                    )}
+                                    <Ionicons
+                                      name={
+                                        active && playing
+                                          ? "pause-circle"
+                                          : "play-circle-outline"
+                                      }
+                                      size={24}
+                                      color={active ? "#ec1970" : "#9ca3af"}
+                                    />
+                                  </Pressable>
+                                  {active ? transport : null}
+                                </View>
+                              ) : null}
+                            </React.Fragment>
+                          );
+                        })}
+                        {fixedVideoColumn ? albumVideoRows : null}
+                      </QueueRowsComponent>
+                    </View>
+                    {!fixedVideoColumn ? albumVideoRows : null}
+                  </TrackPaneComponent>
                 </>
               ) : null}
             </View>
@@ -1665,13 +1974,51 @@ const styles = StyleSheet.create({
   },
   heading: { flex: 1, minWidth: 0, paddingLeft: 16 },
   headerCompact: { flexWrap: "nowrap", paddingVertical: 5, paddingRight: 4 },
-  headingCompact: { flexBasis: "auto", flexGrow: 1, flexShrink: 1, minWidth: 0, minHeight: 30, paddingRight: 4, paddingLeft: 10, justifyContent: "center" },
-  headerPlaybackOptions: { flexDirection: "row", alignItems: "center", flexShrink: 0, gap: 5, marginRight: 8 },
-  headerPlaybackOption: { flexDirection: "row", alignItems: "center", justifyContent: "center", minHeight: 38, minWidth: 46, paddingHorizontal: 8, gap: 3, borderWidth: 1, borderRadius: 6, borderColor: "#3f3f46", backgroundColor: "#18181b" },
+  headingCompact: {
+    flexBasis: "auto",
+    flexGrow: 1,
+    flexShrink: 1,
+    minWidth: 0,
+    minHeight: 30,
+    paddingRight: 4,
+    paddingLeft: 10,
+    justifyContent: "center",
+  },
+  headerPlaybackOptions: {
+    flexDirection: "row",
+    alignItems: "center",
+    flexShrink: 0,
+    gap: 5,
+    marginRight: 8,
+  },
+  headerPlaybackOption: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    minHeight: 38,
+    minWidth: 46,
+    paddingHorizontal: 8,
+    gap: 3,
+    borderWidth: 1,
+    borderRadius: 6,
+    borderColor: "#3f3f46",
+    backgroundColor: "#18181b",
+  },
   headerPlaybackOptionsMobile: { gap: 4, marginRight: 2, flexShrink: 0 },
-  headerPlaybackOptionMobile: { minWidth: 44, minHeight: 44, paddingHorizontal: 5 },
-  headerPlaybackOptionActive: { borderColor: "#ec1970", backgroundColor: "#411629" },
-  headerPlaybackOptionText: { fontSize: 11, color: "#d4d4d8", fontWeight: "700" },
+  headerPlaybackOptionMobile: {
+    minWidth: 44,
+    minHeight: 44,
+    paddingHorizontal: 5,
+  },
+  headerPlaybackOptionActive: {
+    borderColor: "#ec1970",
+    backgroundColor: "#411629",
+  },
+  headerPlaybackOptionText: {
+    fontSize: 11,
+    color: "#d4d4d8",
+    fontWeight: "700",
+  },
   headerPlaybackOptionTextActive: { color: "#f9a8d4" },
 
   headerPlaylistTitle: {
@@ -2185,12 +2532,14 @@ const styles = StyleSheet.create({
   queueRowsScrollTabletOneColumn: {
     flex: 1,
     minHeight: 0,
-    ...Platform.select({ web: {
-      overflowY: "auto",
-      overflowX: "hidden",
-      overscrollBehaviorY: "contain",
-      WebkitOverflowScrolling: "touch",
-    } }),
+    ...Platform.select({
+      web: {
+        overflowY: "auto",
+        overflowX: "hidden",
+        overscrollBehaviorY: "contain",
+        WebkitOverflowScrolling: "touch",
+      },
+    }),
   },
   queueRowsScrollTwoColumns: {
     width: "100%",
@@ -2198,7 +2547,12 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   queueRows: { gap: 6 },
-  discHeader: { paddingVertical: 9, paddingHorizontal: 12, borderBottomWidth: 1, borderBottomColor: "#52525b" },
+  discHeader: {
+    paddingVertical: 9,
+    paddingHorizontal: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: "#52525b",
+  },
   discHeaderTitle: { color: "#f4f4f5", fontSize: 16, fontWeight: "700" },
   discHeaderSubtitle: { color: "#a1a1aa", marginTop: 2, fontSize: 12 },
   queueEntry: { width: "100%" },
@@ -2222,11 +2576,23 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     alignItems: "center",
   },
-  queueSeekLabel: { fontSize: 9, color: "#f9a8d4", fontVariant: ["tabular-nums"] },
+  queueSeekLabel: {
+    fontSize: 9,
+    color: "#f9a8d4",
+    fontVariant: ["tabular-nums"],
+  },
   queueProgressArea: { flex: 1, minWidth: 0 },
   queueProgressSlider: { width: "100%", height: 25 },
-  queueTimeRow: { flexDirection: "row", justifyContent: "space-between", paddingHorizontal: 3 },
-  queueTimeText: { color: "#a1a1aa", fontSize: 10, fontVariant: ["tabular-nums"] },
+  queueTimeRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    paddingHorizontal: 3,
+  },
+  queueTimeText: {
+    color: "#a1a1aa",
+    fontSize: 10,
+    fontVariant: ["tabular-nums"],
+  },
   queueRow: {
     minHeight: 64,
     width: "100%",
