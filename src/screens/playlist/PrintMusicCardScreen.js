@@ -1,3 +1,5 @@
+import DialogHost from "@/src/components/ui/alert/DialogHost";
+import { safeConfirm } from "@/src/components/ui/alert/safeAlert";
 import { apiClient } from "../../api/httpClient";
 import { publicCardId } from "../../services/musicQr";
 import { preparePublicCards } from "../../services/preparePublicCards";
@@ -1821,15 +1823,29 @@ export function MusicCardPrintEditor({
         throw new Error("No hay letras disponibles. Guarda el LRC en la pista o desmarca la opción de letras.");
       const covers = cards.filter(c=>c.coverUrl).length;
       if (withCover && !covers) throw new Error("Selecciona una carátula local o desmarca la opción de carátula.");
-      const detail = cards.length+" ficha(s), "+count+" letra(s) y "+covers+" carátula(s).";
-      if (!window.confirm("¿Publicar o sustituir las fichas de esta selección? "+detail+
-        " Las fichas anteriores de la misma selección se reemplazarán, incluidos los datos que ahora omitas. Cualquiera con el enlace podrá acceder.")) return;
-      const path = "api/v1/public-music-cards/" + (isClassical ? "classical" : "playlist");
-      const {ids} = await apiClient.request(path,{method:"POST",accessToken:publicationToken,body:{cards}});
-      if (!Array.isArray(ids) || ids.length!==cards.length || !ids.every(id=>publicCardId.test(id)))
-        throw new Error("Respuesta de publicación incorrecta.");
-      setMyCards(null);
-      setPublication({entries:draftEntries,withCover,ids,detail});
+      const detail = [cards.length === 1 ? "1 ficha" : cards.length + " fichas",
+        count === 1 ? "1 letra" : count + " letras",
+        covers === 1 ? "1 carátula" : covers + " carátulas"].join(" · ");
+      safeConfirm(
+        "¿Publicar o actualizar las fichas?",
+        detail + "\n\nSi ya publicaste esta selección, se sustituirán sus datos y se eliminarán las letras o carátulas que ahora omitas.\n\nCualquiera con el enlace podrá acceder.",
+        async () => {
+          setSavingCards(true);
+          try {
+            const path = "api/v1/public-music-cards/" + (isClassical ? "classical" : "playlist");
+            const {ids} = await apiClient.request(path,{method:"POST",accessToken:publicationToken,body:{cards}});
+            if (!Array.isArray(ids) || ids.length!==cards.length || !ids.every(id=>publicCardId.test(id)))
+              throw new Error("Respuesta de publicación incorrecta.");
+            setMyCards(null);
+            setPublication({entries:draftEntries,withCover,ids,detail});
+          } catch (error) {
+            setPublishError(error.message || "No se pudo publicar.");
+          } finally {
+            setSavingCards(false);
+          }
+        },
+        {confirmText:"Publicar", cancelText:"Cancelar"}
+      );
     } catch (e) { setPublishError(e.message || "No se pudo publicar."); }
     finally { setSavingCards(false); }
   }
@@ -1844,17 +1860,19 @@ export function MusicCardPrintEditor({
     } catch (e) {setPublishError(e.message);}
     finally {setSavingCards(false);}
   }
-  async function withdrawCard(id) {
-    if (!publicationToken || savingCards || !window.confirm("¿Retirar esta ficha? Su QR impreso dejará de funcionar.")) return;
-    setSavingCards(true);
-    try {
-
-      await apiClient.request("api/v1/public-music-cards/"+id,{method:"DELETE",accessToken:publicationToken});
-      if (publication?.ids.includes(id)) setPublication(null);
-      setMyCards(items=>items?.filter(item=>item.id!==id) || null);
-      setPublishError("Ficha retirada. Volver a publicarla generará un enlace nuevo.");
-    } catch (e) { setPublishError(e.message); }
-    finally { setSavingCards(false); }
+  function withdrawCard(id) {
+    if (!publicationToken || savingCards) return;
+    safeConfirm("¿Retirar esta ficha?", "El QR impreso dejará de funcionar.", async () => {
+      setSavingCards(true);
+      try {
+  
+        await apiClient.request("api/v1/public-music-cards/"+id,{method:"DELETE",accessToken:publicationToken});
+        if (publication?.ids.includes(id)) setPublication(null);
+        setMyCards(items=>items?.filter(item=>item.id!==id) || null);
+        setPublishError("Ficha retirada. Volver a publicarla generará un enlace nuevo.");
+      } catch (e) { setPublishError(e.message); }
+      finally { setSavingCards(false); }
+    }, {confirmText:"Retirar", cancelText:"Cancelar", destructive:true});
   }
 
   // Reordena exclusivamente las tarjetas activas, sin modificar las pistas ni sus QR.
@@ -3107,6 +3125,7 @@ export function MusicCardPrintEditor({
 
   return (
     <SafeAreaView style={styles.screen}>
+      {localPrint && <DialogHost />}
       <ScrollView contentContainerStyle={styles.content}>
         <View style={styles.pageIntro}>
           <View style={styles.pageTitleRow}>

@@ -13,3 +13,4 @@
 cd ~/Developer/shopp/shopp-node-postgres
 docker compose up -d --build api
 docker compose ps
+docker compose logs -f api
