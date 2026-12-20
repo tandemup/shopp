@@ -321,9 +321,7 @@ export default function PublicMusicCardScreen() {
   }, []);
 
   const appView = viewMode === "app-one" || viewMode === "app-two";
-  const singleTrack = data?.tracks?.length === 1;
-  const twoColumnApp = !showViewSettings && !singleTrack && viewMode === "app-two" && width >= 740;
-  const heading = ["Canción compartida", "Vídeo de YouTube"].includes(data?.title) ? "" : data?.title;
+  const twoColumnApp = viewMode === "app-two" && width >= 740;
   const showTracks = viewMode === "complete" || appView;
   const currentTrack = data?.tracks?.[index];
 
@@ -485,15 +483,17 @@ export default function PublicMusicCardScreen() {
     <ScrollView style={styles.page} contentContainerStyle={[styles.body, isMobile && styles.bodyMobile]}>
       <View style={[styles.container, isMobile && styles.containerMobile]}>
         <View style={[styles.topBar, isMobile && styles.topBarMobile]}>
-          <Pressable onPress={goHome} style={styles.brandRow} accessibilityRole="button" accessibilityLabel="Ir a Shopp">
+          <View style={styles.brandRow}>
             <View style={styles.brandIcon}><Text style={styles.brandIconText}>S</Text></View>
-            <Text style={styles.brand}>Shopp</Text>
+            <View style={styles.brandTitles}>
+              <Text style={styles.brand}>Shopp</Text>
+              <Text style={styles.brandSubtitle}>Música compartida · Acceso público</Text>
+            </View>
+          </View>
+          <Pressable onPress={goHome} style={styles.homeButton} accessibilityRole="button">
+            <Ionicons name="home-outline" size={17} color="#2563eb" />
+            <Text style={styles.homeText}>Ir a Shopp</Text>
           </Pressable>
-          {status === "ready" && (
-            <Pressable onPress={toggleSelector} accessibilityRole="button" accessibilityLabel={showViewSettings ? "Cerrar selector" : "Elegir reproductor"} style={styles.viewSettingsToggle}>
-              <Ionicons name={showViewSettings ? "close-outline" : "options-outline"} size={21} color="#2563eb" />
-            </Pressable>
-          )}
         </View>
 
         {status === "loading" ? (
@@ -509,12 +509,24 @@ export default function PublicMusicCardScreen() {
           </View>
         ) : (
           <>
-            {heading || data.author ? (
-              <View style={{gap: 3}}>
-                {heading ? <Text style={{fontWeight: "700", fontSize: 20, color: "#0f172a"}}>{heading}</Text> : null}
+            <View style={styles.publicHeaderRow}>
+              <View style={[styles.header, styles.publicHeaderContent, isMobile && styles.headerMobile]}>
+                <Text style={styles.eyebrow}>{data.tracks.length > 1 ? "PLAYLIST COMPARTIDA" : "VÍDEO COMPARTIDO"}</Text>
+                <Text style={styles.title}>{data.title}</Text>
                 {data.author ? <Text style={styles.author}>{data.author}</Text> : null}
+
               </View>
-            ) : null}
+              <Pressable
+                onPress={toggleSelector}
+                accessibilityRole="button"
+                accessibilityLabel={showViewSettings ? "Cerrar selector de reproductor" : "Elegir reproductor"}
+                accessibilityState={{ expanded: showViewSettings }}
+                style={styles.viewSettingsToggle}>
+                <Ionicons name="options-outline" size={20} color="#64748b" />
+              </Pressable>
+            </View>
+
+
             <View style={[
               styles.mainArea,
               (isWide && viewMode === "complete" || twoColumnApp) && styles.mainAreaWide,
@@ -526,19 +538,24 @@ export default function PublicMusicCardScreen() {
                 <View style={[styles.playerCard, appView && styles.appPlayerCard]}>
                   {showViewSettings ? (
                     <View style={[styles.selectionPanel, appView && styles.appSelection]}>
-                      <Text style={[styles.selectionTitle, appView && styles.appText]}>¿Dónde quieres escuchar?</Text>
+                      <View style={styles.musicIcon}><Ionicons name="musical-notes" size={31} color="#2563eb" /></View>
+                      <Text style={[styles.selectionTitle, appView && styles.appText]}>¿Dónde quieres reproducirlo?</Text>
+                      <Text style={[styles.selectionSub, appView && styles.appMuted]}>
+                        {currentTrack?.title || data.title}
+                      </Text>
+                      <Text style={[styles.selectionHelp, appView && styles.appMuted]}>Puedes escuchar sin registrarte.</Text>
                       <Pressable accessibilityRole="checkbox" accessibilityState={{checked: remember}}
                         onPress={() => setRemember(value => !value)}
                         style={{flexDirection:"row",alignItems:"center",minHeight:44,gap:8}}>
                         <Ionicons name={remember ? "checkbox" : "square-outline"} size={22} color={appView ? "#93c5fd" : "#1d4ed8"} />
-                        <Text style={[{flexShrink:1}, appView && styles.appText]}>Recordar mi elección</Text>
+                        <Text style={[{flexShrink:1}, appView && styles.appText]}>Recordar mi elección en este navegador</Text>
                       </Pressable>
                       <View style={styles.playerOptions}>
                         <Pressable onPress={() => choosePlayer("shopp")} style={[styles.optionButton, styles.shoppOption]} accessibilityRole="button">
                           <Ionicons name="play-circle-outline" size={25} color="#ffffff" />
                           <View style={styles.optionTextContainer}>
                             <Text style={styles.optionTitleOnBlue}>Reproducir en Shopp</Text>
-
+                            <Text style={styles.optionSubtitleOnBlue}>Sin salir de esta pantalla</Text>
                           </View>
                           <Ionicons name="chevron-forward" size={21} color="#ffffff" />
                         </Pressable>
@@ -546,7 +563,7 @@ export default function PublicMusicCardScreen() {
                           <Ionicons name="logo-youtube" size={25} color="#dc2626" />
                           <View style={styles.optionTextContainer}>
                             <Text style={styles.optionTitle}>Abrir en YouTube</Text>
-                            {!singleTrack && <Text style={styles.optionSubtitle}>Solo la pista actual</Text>}
+                            <Text style={styles.optionSubtitle}>{data.tracks.length > 1 ? "Solo la pista actual" : "Aplicación o navegador"}</Text>
                           </View>
                           <Ionicons name="open-outline" size={19} color="#475569" />
                         </Pressable>
@@ -558,14 +575,14 @@ export default function PublicMusicCardScreen() {
                         preview ? (
                           <Pressable onPress={() => chooseTrack(index)} accessibilityRole="button"
                             accessibilityLabel={`Reproducir ${currentTrack.title || data.title} en YouTube`}
-                            style={{ width: "100%", aspectRatio: currentTrack.coverUrl ? 1 : 16 / 9, maxWidth: 660, alignSelf: "center",
+                            style={{ width: "100%", aspectRatio: 1, maxWidth: 512, alignSelf: "center",
                               alignItems: "center", justifyContent: "center", backgroundColor: "#111114" }}>
                             <Image source={{ uri: imageUrl }} resizeMode="contain" style={StyleSheet.absoluteFillObject}
                               onError={() => { if (imageUrl !== thumb) setFailedCover(imageUrl); }} />
                             <View style={{ backgroundColor: "#111111cf", padding: 14 }}>
                               <Ionicons name="play" size={34} color="#fff" />
                             </View>
-
+                            <Text style={{ position: "absolute", bottom: 8, right: 8, backgroundColor: "#111111dc", color: "white", padding: 5 }}>YouTube</Text>
                           </Pressable>
                         ) : <View style={[styles.videoFrame, isMobile && styles.videoFrameMobile]}>
                           {React.createElement("iframe", {
@@ -611,7 +628,7 @@ export default function PublicMusicCardScreen() {
                 </Text>}
               </View>
 
-              {!showViewSettings && showTracks && (!singleTrack || (compactVideo && !preview)) ? (
+              {!showViewSettings && showTracks && (appView || data.tracks.length > 1) ? (
                 <View style={[styles.playlistPanel, viewMode === "complete" && isWide && styles.playlistPanelWide, appView && styles.appPlaylistPanel, twoColumnApp && styles.appPlaylistWide, appView && !twoColumnApp && styles.appPlaylistCentered]}>
                   {data.tracks.length > 1 && <View style={[styles.playlistHeader, width < 520 && styles.playlistHeaderMobile]}>
 
@@ -643,8 +660,7 @@ export default function PublicMusicCardScreen() {
                   </View>}
                   {data.tracks.map((item, i) => (
                     <React.Fragment key={`${i}-${item.videoId || item.playlistId}`}>
-                    <View style={singleTrack ? {width:"100%"} : [styles.trackRow, index === i && styles.trackRowSelected, appView && styles.appTrackRow, appView && index === i && styles.appTrackSelected]}>
-                    {!singleTrack && (
+                    <View style={[styles.trackRow, index === i && styles.trackRowSelected, appView && styles.appTrackRow, appView && index === i && styles.appTrackSelected]}>
                     <Pressable
                       onPress={() => chooseTrack(i)}
                       accessibilityRole="button"
@@ -663,7 +679,7 @@ export default function PublicMusicCardScreen() {
                       </View>
                       <Ionicons name={index === i && currentPlaying ? "pause-circle" : (index === i ? "play-circle" : "play-circle-outline")} size={18} color={appView ? (index === i ? "#ec1680" : "#9ca3af") : (index === i ? "#2563eb" : "#94a3b8")} />
                       </View>
-                    </Pressable>)}
+                    </Pressable>
                     {index === i && !preview && (
                       <View style={[styles.trackProgressArea, appView && styles.appTrackProgressArea]}>
                         <Text style={[styles.trackProgressText, appView && styles.appTimeText]} accessibilityLabel="Tiempo transcurrido">
@@ -727,17 +743,17 @@ const styles = StyleSheet.create({
   controlCaption: { fontSize: 11, fontWeight: "600", color: "#64748b" },
   controlActiveText: { color: "#2563eb" },
   // Vistas de prueba inspiradas en Music Playlist; no acceden a IndexedDB ni requieren sesión.
-  appArea: { backgroundColor: "#101013", padding: 0, borderRadius: 0, gap: 0 },
+  appArea: { backgroundColor: "#101013", padding: 15, borderRadius: 12, gap: 14 },
   appAreaStacked: { alignItems: "center" },
   appPlayerArea: { flexBasis: 0, flexGrow: 1 },
   appPlayerCentered: { width: "100%", maxWidth: 660, flexBasis: "auto" },
-  appPlayerCard: { backgroundColor: "#141416", borderColor: "#28282e", borderRadius: 0, borderWidth: 0 },
+  appPlayerCard: { backgroundColor: "#141416", borderColor: "#28282e" },
   appToolbar: { backgroundColor: "#17171b" },
   appText: { color: "#f8fafc" },
   appMuted: { color: "#a1a1aa" },
   appFallback: { borderColor: "#34343a" },
   appSelection: { backgroundColor: "#17171b" },
-  appPlaylistPanel: { backgroundColor: "#101013", borderColor: "#28282e", borderRadius: 0, borderWidth: 0 },
+  appPlaylistPanel: { backgroundColor: "#101013", borderColor: "#28282e" },
   appPlaylistWide: { width: "48%", flexShrink: 0 },
   appPlaylistCentered: { width: "100%", maxWidth: 660 },
   appTrackRow: { backgroundColor: "#19191d", borderColor: "#34343a" },
@@ -801,7 +817,7 @@ const styles = StyleSheet.create({
   changeText: { color: "#1d4ed8", fontSize: 12, fontWeight: "700" },
   fallbackButton: { flexDirection: "row", gap: 8, alignItems: "center", justifyContent: "center", padding: 12, borderTopWidth: 1, borderColor: "#e2e8f0" },
   fallbackText: { color: "#b91c1c", fontWeight: "700", fontSize: 13 },
-  selectionPanel: { paddingHorizontal: 18, paddingVertical: 18, alignItems: "center", gap: 8 },
+  selectionPanel: { paddingHorizontal: 18, paddingVertical: 27, alignItems: "center", gap: 8 },
   musicIcon: { height: 58, width: 58, backgroundColor: "#eff6ff", borderRadius: 17, alignItems: "center", justifyContent: "center", marginBottom: 6 },
   selectionTitle: { fontSize: 21, fontWeight: "800", textAlign: "center", color: "#0f172a" },
   selectionSub: { color: "#475569", fontSize: 15, textAlign: "center", fontWeight: "600" },
