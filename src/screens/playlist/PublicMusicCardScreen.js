@@ -1,3 +1,4 @@
+import {queueIds} from '../../services/musicQr';
 import LyricsDisplay from "../../components/playback/LyricsDisplay";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -254,6 +255,7 @@ export default function PublicMusicCardScreen() {
           }
         });
     } else {
+      const ids = queueIds(query.get("videos"));
       const videoId = query.get("v") || "";
       const playlistId = query.get("ytpl") || "";
       const raw = VIDEO_RE.test(videoId) ? { videoId } :
@@ -261,7 +263,11 @@ export default function PublicMusicCardScreen() {
       const title = clean(query.get("t") || "Canción compartida");
       const author = clean(query.get("a"), 100);
       const track = normalizeTrack(raw ? { ...raw, title, author } : null);
-      if (track) {
+      if (ids.length) {
+        setData({title: "Selección musical", author: "", tracks: ids.map((videoId,i) =>
+          normalizeTrack({videoId, title: "Pista " + (i+1)}))});
+        setStatus("ready");
+      } else if (track) {
         setData({
           title,
           author,

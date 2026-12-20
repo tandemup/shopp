@@ -37,12 +37,10 @@ function ShoppApp() {
     new URLSearchParams(window.location.search).get("shoppCard") === "1";
 
   // Acceso público desde QR: sin sesión; las fichas Convex usan el proxy público de Netlify.
-  if (publicMusicCardRequested && convex) {
+  if (publicMusicCardRequested) {
     return (
       <SafeAreaProvider>
-        <ConvexAuthProvider client={convex}>
           <PublicMusicCardScreen />
-        </ConvexAuthProvider>
       </SafeAreaProvider>
     );
   }
