@@ -1,3 +1,5 @@
+import {apiClient} from '../../api/httpClient';
+import {publicCardId} from '../../services/musicQr';
 import {queueIds} from '../../services/musicQr';
 import LyricsDisplay from "../../components/playback/LyricsDisplay";
 import React, { useEffect, useMemo, useRef, useState } from "react";
@@ -212,7 +214,30 @@ export default function PublicMusicCardScreen() {
 
     const convexCardId = query.get("card") || "";
     const publicId = query.get("p") || "";
-    if (convexCardId) {
+    if (query.has("pg")) {
+      const id = query.get("pg");
+      if (!publicCardId.test(id)) {
+        setError("Identificador de tarjeta no válido.");
+        setStatus("error");
+        return;
+      }
+      apiClient.request("api/v1/public-music-cards/" + id).then(card => {
+        if (!active) return;
+        if (card?.id !== id || !Array.isArray(card.tracks)) throw new Error("Ficha incorrecta.");
+        const cover = typeof card.coverUrl === "string" && card.coverUrl.length <= 2800000 &&
+          /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(card.coverUrl) ? card.coverUrl : "";
+        const tracks = card.tracks.slice(0,20).map(normalizeTrack).filter(Boolean)
+          .map(track => ({...track,coverUrl:cover || track.coverUrl}));
+        if (!tracks.length) throw new Error("La tarjeta no contiene pistas válidas.");
+        setData({title:clean(card.title || tracks[0].title),author:clean(card.author,100),tracks});
+        setStatus("ready");
+      }).catch(error => {
+        if (active) {
+          setError(error.status === 404 ? "Tarjeta retirada o inexistente." : error.message);
+          setStatus("error");
+        }
+      });
+    } else if (convexCardId) {
       if (!/^card-[a-z0-9-]{12,70}$/.test(convexCardId)) {
         setError("El identificador de la ficha Convex no es válido.");
         setStatus("error");
@@ -511,6 +536,8 @@ export default function PublicMusicCardScreen() {
           <>
             <View style={styles.publicHeaderRow}>
               <View style={[styles.header, styles.publicHeaderContent, isMobile && styles.headerMobile]}>
+                {currentTrack?.coverUrl?.startsWith("data:image/") && (!preview || showViewSettings) ?
+                  <Image source={{uri:currentTrack.coverUrl}} resizeMode="contain" style={{width:68,height:68}}/> : null}
                 <Text style={styles.eyebrow}>{data.tracks.length > 1 ? "PLAYLIST COMPARTIDA" : "VÍDEO COMPARTIDO"}</Text>
                 <Text style={styles.title}>{data.title}</Text>
                 {data.author ? <Text style={styles.author}>{data.author}</Text> : null}
