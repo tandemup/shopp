@@ -1,3 +1,6 @@
+import { apiClient } from "../../api/httpClient";
+import { publicCardId } from "../../services/musicQr";
+import { preparePublicCards } from "../../services/preparePublicCards";
 import { COLORS } from "@/src/constants/colors";
 import React, { useEffect, useMemo, useState } from "react";
 import {
@@ -732,6 +735,7 @@ function localPrintUrl(tracks, destination, title, author) {
 }
 
 export function MusicCardPrintEditor({
+  publicationToken = null,
   playlist = {},
   convexCard = null,
   isClassical = false,
@@ -1545,7 +1549,14 @@ export function MusicCardPrintEditor({
   );
   const frontTone = useMemo(() => getFrontTone(frontToneId), [frontToneId]);
 
-  const cardEntries = useMemo(() => {
+  const [fullQr,setFullQr] = useState(false);
+  const [withCover,setWithCover] = useState(false);
+  const [publication,setPublication] = useState(null);
+  const [savingCards,setSavingCards] = useState(false);
+  const [myCards,setMyCards] = useState(null);
+  const [publishError,setPublishError] = useState("");
+  const wantsPublication = localPrint && fullQr;
+  const draftEntries = useMemo(() => {
     const origin = normalizePublicBase(publicBaseUrl);
     if (!origin || (convexCard && !convexQrUrl)) return [];
     if (cardMode === "playlist") {
@@ -1568,7 +1579,7 @@ export function MusicCardPrintEditor({
                 videoIdFromTrack(first),
               )
             : "";
-      if (!url) return [];
+      if (!url && !localPrint) return [];
       if (!customPlaylistReverses)
         return [
           { title: title || "Playlist Shopp", author, cover: coverUri, url },
@@ -1787,6 +1798,65 @@ export function MusicCardPrintEditor({
     singleLyricsOverrides,
     includePublicLyrics,
   ]);
+  const publicationReady = Boolean(publicationToken && publication &&
+    publication.entries === draftEntries && publication.withCover === withCover);
+  const cardEntries = useMemo(() => {
+    if (!wantsPublication) return draftEntries;
+    return draftEntries.map((entry,i) => ({...entry,url:publicationReady
+      ? DEFAULT_LANDING_URL + "/?shoppCard=1&pg=" + publication.ids[i] : ""}));
+  }, [wantsPublication,draftEntries,publicationReady,publication]);
+
+  async function publishCards() {
+    if (!publicationToken || savingCards) return;
+    setSavingCards(true);
+    setPublishError("");
+    try {
+      const cards = await preparePublicCards({
+        entries:draftEntries,tracks:validTracks,playlistId:playlist.id || playlist._id,
+        mode:cardMode,includeLyrics:includePublicLyrics,includeCover:withCover,
+        overrides:singleLyricsOverrides,getLocalLyrics,videoIdFromTrack,youtubePlaylistIdFromTrack
+      });
+      const count = cards.flatMap(c=>c.tracks).filter(t=>t.lyrics.trim()).length;
+      if (includePublicLyrics && !count)
+        throw new Error("No hay letras disponibles. Guarda el LRC en la pista o desmarca la opción de letras.");
+      const covers = cards.filter(c=>c.coverUrl).length;
+      if (withCover && !covers) throw new Error("Selecciona una carátula local o desmarca la opción de carátula.");
+      const detail = cards.length+" ficha(s), "+count+" letra(s) y "+covers+" carátula(s).";
+      if (!window.confirm("¿Publicar o sustituir las fichas de esta selección? "+detail+
+        " Las fichas anteriores de la misma selección se reemplazarán, incluidos los datos que ahora omitas. Cualquiera con el enlace podrá acceder.")) return;
+      const path = "api/v1/public-music-cards/" + (isClassical ? "classical" : "playlist");
+      const {ids} = await apiClient.request(path,{method:"POST",accessToken:publicationToken,body:{cards}});
+      if (!Array.isArray(ids) || ids.length!==cards.length || !ids.every(id=>publicCardId.test(id)))
+        throw new Error("Respuesta de publicación incorrecta.");
+      setMyCards(null);
+      setPublication({entries:draftEntries,withCover,ids,detail});
+    } catch (e) { setPublishError(e.message || "No se pudo publicar."); }
+    finally { setSavingCards(false); }
+  }
+
+  async function listCards() {
+    if (myCards) {setMyCards(null);return;}
+    setSavingCards(true);
+    setPublishError("");
+    try {
+      const result = await apiClient.request("api/v1/public-music-cards/mine/"+(isClassical?"classical":"playlist"),{accessToken:publicationToken});
+      setMyCards(result.cards);
+    } catch (e) {setPublishError(e.message);}
+    finally {setSavingCards(false);}
+  }
+  async function withdrawCard(id) {
+    if (!publicationToken || savingCards || !window.confirm("¿Retirar esta ficha? Su QR impreso dejará de funcionar.")) return;
+    setSavingCards(true);
+    try {
+
+      await apiClient.request("api/v1/public-music-cards/"+id,{method:"DELETE",accessToken:publicationToken});
+      if (publication?.ids.includes(id)) setPublication(null);
+      setMyCards(items=>items?.filter(item=>item.id!==id) || null);
+      setPublishError("Ficha retirada. Volver a publicarla generará un enlace nuevo.");
+    } catch (e) { setPublishError(e.message); }
+    finally { setSavingCards(false); }
+  }
+
   // Reordena exclusivamente las tarjetas activas, sin modificar las pistas ni sus QR.
   const movePrintedCard = (position, direction) => {
     const ordered = cardEntries.map((item) => item.sourceIndex);
@@ -2774,7 +2844,7 @@ export function MusicCardPrintEditor({
     if (Platform.OS !== "web" || typeof window === "undefined" || !targetUrl)
       return;
     if (
-      !convexCard &&
+      !localPrint && !convexCard &&
       !publishedPlaylistCard &&
       cardMode === "playlist" &&
       qrDestination !== "youtube" &&
@@ -3336,7 +3406,63 @@ export function MusicCardPrintEditor({
                 </Text>
               </View>
             </View>
-            {targetUrl ? <Text style={styles.infoBoxText}>Enlace del QR: {targetUrl}</Text> : null}
+            {localPrint && Platform.OS === "web" && (
+              <View style={styles.infoBox}>
+                <View style={{flexDirection:"row",flexWrap:"wrap",gap:8}}>
+                  {[false,true].map(value => (
+                    <Pressable key={String(value)} accessibilityRole="radio" disabled={savingCards}
+                      accessibilityState={{checked:fullQr===value}}
+                      onPress={()=>{setFullQr(value);setPublishError("");}}
+                      style={{padding:12,borderWidth:1,borderColor:fullQr===value?"#2563eb":"#cbd5e1",backgroundColor:fullQr===value?"#dbeafe":"white"}}>
+                      <Text>{value?"QR completo":"QR básico"}</Text>
+                    </Pressable>
+                  ))}
+                </View>
+                {!fullQr ? <Text style={styles.infoBoxText}>Enlace directo sin publicar letras ni carátula.</Text> :
+                  !publicationToken ? <Text style={styles.infoBoxText}>Inicia sesión con la cuenta propietaria para publicar.</Text> :
+                  <>
+                    {cardMode==="songs" && <Pressable accessibilityRole="button" disabled={savingCards} onPress={()=>setPrepareCardsOpen(true)}>
+                      <Text style={{color:"#1d4ed8",paddingVertical:8}}>Preparar selección antes de publicar</Text>
+                    </Pressable>}
+                    <Text style={styles.infoBoxText}>Se publicarán los títulos, autores y enlaces de las pistas seleccionadas. Publica solo contenido que puedas compartir. QuickChart recibe el enlace al generar el QR.</Text>
+                    {[[includePublicLyrics,setIncludePublicLyrics,"Incluir letras LRC disponibles"],
+                      [withCover,setWithCover,"Incluir carátula local de cada tarjeta"]].map(([value,setValue,label])=>(
+                      <Pressable key={label} accessibilityRole="checkbox" accessibilityState={{checked:value}}
+                        disabled={savingCards} onPress={()=>{setValue(!value);setPublishError("");}}
+                        style={{flexDirection:"row",alignItems:"center",minHeight:42,gap:8}}>
+                        <Ionicons name={value?"checkbox":"square-outline"} size={22} color="#2563eb"/>
+                        <Text style={{flexShrink:1}}>{label}</Text>
+                      </Pressable>
+                    ))}
+                    <Pressable accessibilityRole="button" disabled={savingCards} onPress={publishCards} style={styles.button}>
+                      <Text style={styles.buttonText}>{savingCards?"Guardando…":"Publicar o actualizar QR"}</Text>
+                    </Pressable>
+                    <Text style={styles.infoBoxText}>{publicationReady ? "Publicado. "+publication.detail : "Publica la selección actual antes de imprimir."}</Text>
+                    <Pressable onPress={listCards} disabled={savingCards} accessibilityRole="button">
+                      <Text style={{color:"#1d4ed8",paddingVertical:8}}>{myCards?"Ocultar fichas":"Mis fichas publicadas"}</Text>
+                    </Pressable>
+                    {publicationReady && targetUrl && typeof window !== "undefined" && window.location.origin !== DEFAULT_LANDING_URL &&
+                      <Pressable onPress={()=>window.open("/"+new URL(targetUrl).search,"_blank","noopener,noreferrer")} accessibilityRole="link">
+                        <Text style={{color:"#1d4ed8",paddingVertical:8}}>Probar ficha en este entorno</Text>
+                        <Text style={styles.infoBoxText}>El QR impreso abre ramworks.netlify.app. Comprueba que usa la misma API antes de imprimir.</Text>
+                      </Pressable>}
+                    {myCards?.length===0 && <Text>No hay fichas publicadas.</Text>}
+                    {myCards?.map(item=>(
+                      <View key={item.id} style={{flexDirection:"row",alignItems:"center",gap:10}}>
+                        <Pressable style={{flex:1}} accessibilityRole="link"
+                          onPress={()=>openCardQrDestination(DEFAULT_LANDING_URL+"/?shoppCard=1&pg="+item.id)}>
+                          <Text style={{color:"#1d4ed8"}}>{item.title || "Tarjeta"} · {item.id.slice(0,8)}</Text>
+                        </Pressable>
+                        <Pressable onPress={()=>withdrawCard(item.id)} disabled={savingCards} accessibilityRole="button">
+                          <Text style={{color:"#b91c1c",padding:10}}>Retirar</Text>
+                        </Pressable>
+                      </View>
+                    ))}
+                    {!!publishError && <Text accessibilityRole="alert" style={{color:"#b91c1c"}}>{publishError}</Text>}
+                  </>}
+              </View>
+            )}
+            {targetUrl ? <Text selectable style={styles.infoBoxText}>Enlace del QR: {targetUrl}</Text> : null}
             {!localPrint &&
               !convexCard &&
               !publishedPlaylistCard &&
@@ -4103,7 +4229,7 @@ export function MusicCardPrintEditor({
           disabled={
             !targetUrl ||
             Platform.OS !== "web" ||
-            (!convexCard &&
+            (!localPrint && !convexCard &&
               !publishedPlaylistCard &&
               cardMode === "playlist" &&
               qrDestination !== "youtube" &&
@@ -4119,7 +4245,7 @@ export function MusicCardPrintEditor({
             styles.button,
             (!targetUrl ||
               Platform.OS !== "web" ||
-              (!convexCard &&
+              (!localPrint && !convexCard &&
                 !publishedPlaylistCard &&
                 cardMode === "playlist" &&
                 qrDestination !== "youtube" &&
@@ -4925,7 +5051,7 @@ export function MusicCardPrintEditor({
                 disabled={!cardEntries.length}
                 onPress={() => {
                   setPrepareCardsOpen(false);
-                  setPrintOpen(true);
+                  if (!wantsPublication || publicationReady) setPrintOpen(true);
                 }}
                 style={[
                   styles.previewButton,
@@ -4933,7 +5059,7 @@ export function MusicCardPrintEditor({
                 ]}
               >
                 <Ionicons name="arrow-forward" size={18} color="#fff" />
-                <Text style={styles.buttonText}>Preparar impresión</Text>
+                <Text style={styles.buttonText}>{wantsPublication && !publicationReady ? "Volver para publicar" : "Preparar impresión"}</Text>
               </Pressable>
             </View>
           </View>
@@ -4949,7 +5075,7 @@ export function MusicCardPrintEditor({
           <View style={styles.modalCard}>
             <View style={styles.modalHeader}>
               <View style={{ flex: 1 }}>
-                <Text style={styles.modalTitle}>Preparar impresión</Text>
+                <Text style={styles.modalTitle}>{wantsPublication && !publicationReady ? "Volver para publicar" : "Preparar impresión"}</Text>
                 <Text style={styles.modalHeaderHelp}>
                   Formato, caras, corte y alineación.
                 </Text>

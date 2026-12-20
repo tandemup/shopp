@@ -1,3 +1,4 @@
+export const publicCardId = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 export function queueIds(value) {
   const ids = (value || '').split('.');
   return ids.length <= 20 && ids.every(id => /^[\w-]{11}$/.test(id)) ? ids : [];
@@ -15,7 +16,10 @@ export function musicRoute(input, origin) {
     let video, list;
     if ([origin, 'https://ramworks.netlify.app'].includes(u.origin) &&
         (u.pathname === '/music-card.html' || (u.pathname === '/' && q.get('shoppCard') === '1'))) {
-      if (/^card-[a-z0-9-]{12,70}$/.test(q.get('card') || '')) p.set('card', q.get('card'));
+      if (q.has('pg')) {
+        if (!publicCardId.test(q.get('pg'))) return '';
+        p.set('pg',q.get('pg'));
+      } else if (/^card-[a-z0-9-]{12,70}$/.test(q.get('card') || '')) p.set('card', q.get('card'));
       else if (/^[a-z0-9][a-z0-9-]{5,63}$/.test(q.get('p') || '')) {
         p.set('p', q.get('p'));
         if (/^\d{1,3}$/.test(q.get('song') || '')) p.set('song', q.get('song'));
@@ -30,7 +34,7 @@ export function musicRoute(input, origin) {
     }
     if (/^[\w-]{11}$/.test(video || '')) p.set('v', video);
     else if (/^[\w-]{10,120}$/.test(list || '')) p.set('ytpl', list);
-    else if (!p.has('card') && !p.has('p') && !p.has('videos')) return '';
+    else if (!p.has('pg') && !p.has('card') && !p.has('p') && !p.has('videos')) return '';
     return out.href;
   } catch { return ''; }
 }

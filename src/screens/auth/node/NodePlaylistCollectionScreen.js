@@ -1,3 +1,4 @@
+import { useNodeAuth } from '@/src/context/NodeAuthContext';
 import MusicScanner from '../../playlist/MusicScanner';
 import { COLORS } from "@/src/constants/colors";
 import { concertGroups, moveConcertGroup, groupExistingMovements, ungroupConcert } from "@/src/services/classicalConcerts";
@@ -309,6 +310,7 @@ function TrackExtras({ collapsible, number, disabled, children }) {
 }
 
 export default function NodePlaylistCollectionScreen({ onBack, collection, playlistOwnerId }) {
+  const {accessToken, user} = useNodeAuth();
   const isClassical = collection === 'classical';
   const screenTitle = isClassical ? 'Música clásica' : 'Play List';
   const { width } = useWindowDimensions();
@@ -995,6 +997,8 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
   if (printPlaylist) {
     return <MusicCardPrintEditor
       playlist={printPlaylist}
+      publicationToken={playlistOwnerId && user?.id === playlistOwnerId &&
+        (!printPlaylist.localOwnerId || printPlaylist.localOwnerId === playlistOwnerId) ? accessToken : null}
       isClassical={isClassical}
       onBack={() => setPrintPlaylist(null)}
     />;
