@@ -711,7 +711,7 @@ export default function PrintMusicCardScreen() {
   );
 }
 
-function localPrintUrl(tracks, destination) {
+function localPrintUrl(tracks, destination, title, author) {
   const first = tracks[0];
   const playlistId = youtubePlaylistIdFromTrack(first);
   const linksToPlaylist =
@@ -728,7 +728,7 @@ function localPrintUrl(tracks, destination) {
       return DEFAULT_LANDING_URL + "/?shoppCard=1&videos=" + ids.join(".");
     if (!linksToPlaylist) return "";
   }
-  return buildSongCardUrl(DEFAULT_LANDING_URL, target, "", "", destination);
+  return buildSongCardUrl(DEFAULT_LANDING_URL, target, title, author, destination);
 }
 
 export function MusicCardPrintEditor({
@@ -774,9 +774,7 @@ export function MusicCardPrintEditor({
   });
   const [selectedSongIndex, setSelectedSongIndex] = useState(0);
   const customPlaylistReverses = false; // Un único reverso: sin personalización de diez tarjetas.
-  const [qrDestination, setQrDestination] = useState(
-    "shopp",
-  );
+  const qrDestination = "shopp";
   const [publicBaseUrl, setPublicBaseUrl] = useState(() =>
     convexCard ? convexProductionOrigin : initialLandingUrl(),
   );
@@ -853,7 +851,6 @@ export function MusicCardPrintEditor({
           sourceTrackKey: "single",
         });
         setPublishedPlaylistCard({ id: saved.id, sourceTrackKey: "single" });
-        setQrDestination("shopp");
         setPublicBaseUrl(convexProductionOrigin);
         setPublished(true);
         showNotice(
@@ -889,7 +886,6 @@ export function MusicCardPrintEditor({
         tracks: collectionTracks,
       });
       setPublishedPlaylistCard({ id: saved.id, sourceTrackKey });
-      setQrDestination("shopp");
       setPublicBaseUrl(convexProductionOrigin);
       setPublished(true);
       showNotice(
@@ -1368,8 +1364,7 @@ export function MusicCardPrintEditor({
       o.selectedSongIndex < validTracks.length
     )
       setSelectedSongIndex(o.selectedSongIndex);
-    if (!localPrint && typeof o.qrDestination === "string")
-      setQrDestination(o.qrDestination);
+
     if (!localPrint && typeof o.publicBaseUrl === "string")
       setPublicBaseUrl(o.publicBaseUrl);
     if (typeof o.title === "string") setTitle(o.title);
@@ -1557,7 +1552,7 @@ export function MusicCardPrintEditor({
       const first = validTracks[0];
       if (!first) return [];
       const url = localPrint
-        ? localPrintUrl(validTracks, qrDestination)
+        ? localPrintUrl(validTracks, qrDestination, title, author)
         : convexCard
           ? convexPlayerUrl(
               convexProductionOrigin,
@@ -1716,7 +1711,7 @@ export function MusicCardPrintEditor({
           // JSON antiguo. Sin una publicación Convex, dejamos el enlace vacío y
           // la validación de impresión bloquea la tarjeta hasta publicarla.
           const url = localPrint
-            ? localPrintUrl(selectedIndices.map((i) => validTracks[i]), qrDestination)
+            ? localPrintUrl(selectedIndices.map((i) => validTracks[i]), qrDestination, cardMode === "single" ? single || trackTitle : settings.title ?? trackTitle, trackAuthor)
             : convexCard
               ? convexPlayerUrl(
                   convexProductionOrigin,
@@ -2196,7 +2191,6 @@ export function MusicCardPrintEditor({
         ),
         publishedEntry,
       ]);
-      setQrDestination("shopp");
       setPublished(true);
       setVerifiedSelections((previous) => ({
         ...previous,
@@ -3326,7 +3320,7 @@ export function MusicCardPrintEditor({
                   : cardMode === "single"
                     ? "Puedes elegir cuántas copias hacer desde el cuadro de impresión."
                     : localPrint
-                      ? "Elige el reproductor en Destino del QR."
+                      ? "El QR permite elegir el reproductor al escanearlo."
                       : "Publica la playlist en Convex para obtener un QR permanente de Shopp."}
               </Text>
             </View>
@@ -3338,163 +3332,11 @@ export function MusicCardPrintEditor({
               <View style={{ flex: 1 }}>
                 <Text style={styles.sectionTitle}>Destino del código QR</Text>
                 <Text style={styles.sectionSubtitle}>
-                  Elige qué verá quien escanee la tarjeta.
+                  Quien escanee la tarjeta podrá elegir Shopp o YouTube sin registrarse.
                 </Text>
               </View>
             </View>
-            {localPrint ? (
-              <View style={styles.infoBox}>
-                <View style={styles.qrOptions}>
-                  {["shopp", "youtube"].map(value => {
-                    const selected = qrDestination === value;
-                    return (
-                      <Pressable key={value} accessibilityRole="radio"
-                        accessibilityState={{checked: selected}}
-                        onPress={() => setQrDestination(value)}
-                        style={[styles.qrOption, selected && styles.choiceTileActive]}>
-                        <Text style={{textAlign: "center", color: selected ? "#1d4ed8" : "#334155"}}>
-                          {selected ? "● " : "○ "}{value === "shopp" ? "Reproductor Shopp" : "YouTube"}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-                <Text style={styles.infoBoxText}>
-                  {targetUrl
-                    ? `Enlace del QR: ${targetUrl}`
-                    : "Añade una pista con un enlace válido de YouTube."}
-                </Text>
-              </View>
-            ) : activeConvexCardId ? (
-              <View style={styles.infoBox}>
-                <Text style={styles.infoBoxTitle}>
-                  Elige el reproductor del QR
-                </Text>
-                <View style={styles.choicesGrid}>
-                  {[
-                    [
-                      "shopp",
-                      "Reproductor Shopp",
-                      "Reproduce la colección completa",
-                      "play-circle-outline",
-                    ],
-                    [
-                      "youtube",
-                      "YouTube",
-                      "Abre la primera canción",
-                      "logo-youtube",
-                    ],
-                  ].map(([value, label, detail, icon]) => {
-                    const selected =
-                      (qrDestination === "youtube" ? "youtube" : "shopp") ===
-                      value;
-                    return (
-                      <Pressable
-                        key={value}
-                        accessibilityRole="radio"
-                        accessibilityState={{ selected }}
-                        onPress={() => setQrDestination(value)}
-                        style={[
-                          styles.choiceTile,
-                          selected && styles.choiceTileActive,
-                        ]}
-                      >
-                        <View style={styles.choiceTop}>
-                          <Ionicons
-                            name={icon}
-                            size={19}
-                            color={selected ? "#1d4ed8" : "#64748b"}
-                          />
-                          <Ionicons
-                            name={
-                              selected ? "radio-button-on" : "radio-button-off"
-                            }
-                            size={19}
-                            color={selected ? "#2563eb" : "#94a3b8"}
-                          />
-                        </View>
-                        <Text style={styles.choiceTitle}>{label}</Text>
-                        <Text style={styles.choiceDescription}>{detail}</Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-                <Text style={styles.infoBoxText}>
-                  {qrDestination === "youtube"
-                    ? "YouTube abre la primera pista; para escuchar todas las pistas seguidas, elige Reproductor Shopp."
-                    : "El enlace conserva el ID permanente de Convex y abre la lista completa en Shopp."}
-                </Text>
-                <Text style={styles.infoBoxText}>
-                  URL del QR: {activeConvexQrUrl}
-                </Text>
-              </View>
-            ) : cardMode === "playlist" ? (
-              <View style={styles.infoBox}>
-                <Text style={styles.infoBoxTitle}>
-                  Reproductor Shopp · publicación en Convex
-                </Text>
-                <Text style={styles.infoBoxText}>
-                  Publica la playlist en Convex en esta pantalla para generar su
-                  QR permanente.
-                </Text>
-              </View>
-            ) : (
-              <View style={styles.choicesGrid}>
-                {[
-                  [
-                    "landing",
-                    "Página Shopp",
-                    "YouTube y reproductor público",
-                    "globe-outline",
-                  ],
-                  [
-                    "youtube",
-                    "YouTube",
-                    "Abrir la canción directamente",
-                    "logo-youtube",
-                  ],
-                  [
-                    "shopp",
-                    "Reproductor Shopp",
-                    "Abrir el reproductor público",
-                    "play-circle-outline",
-                  ],
-                ].map(([value, label, detail, icon]) => (
-                  <Pressable
-                    key={value}
-                    accessibilityRole="radio"
-                    accessibilityState={{ selected: qrDestination === value }}
-                    onPress={() => {
-                      setQrDestination(value);
-                      setPublished(false);
-                    }}
-                    style={[
-                      styles.choiceTile,
-                      qrDestination === value && styles.choiceTileActive,
-                    ]}
-                  >
-                    <View style={styles.choiceTop}>
-                      <Ionicons
-                        name={icon}
-                        size={19}
-                        color={qrDestination === value ? "#1d4ed8" : "#64748b"}
-                      />
-                      <Ionicons
-                        name={
-                          qrDestination === value
-                            ? "radio-button-on"
-                            : "radio-button-off"
-                        }
-                        size={19}
-                        color={qrDestination === value ? "#2563eb" : "#94a3b8"}
-                      />
-                    </View>
-                    <Text style={styles.choiceTitle}>{label}</Text>
-                    <Text style={styles.choiceDescription}>{detail}</Text>
-                  </Pressable>
-                ))}
-              </View>
-            )}
+            {targetUrl ? <Text style={styles.infoBoxText}>Enlace del QR: {targetUrl}</Text> : null}
             {!localPrint &&
               !convexCard &&
               !publishedPlaylistCard &&
@@ -4246,7 +4088,7 @@ export function MusicCardPrintEditor({
             {qrDestination === "youtube"
               ? "YouTube abre la primera pista."
               : "Shopp reproduce la colección completa."}{" "}
-            Cambiar el destino no crea otra ficha. Verifica el enlace antes de
+            Verifica el enlace antes de
             imprimir.
           </Text>
         ) : null}
@@ -4856,7 +4698,7 @@ export function MusicCardPrintEditor({
                   </Text>
                   <Text style={styles.note}>
                     {localPrint
-                      ? "Shopp admite hasta 20 vídeos o una lista de YouTube. YouTube abre la lista común o la primera pista."
+                      ? "Shopp admite hasta 20 vídeos o una lista de YouTube. En una selección de vídeos, YouTube abre la pista actual."
                       : "Una pista: enlace original. Varias pistas: publica la selección en Convex para generar su QR permanente antes de imprimir."}
                   </Text>
                   {validTracks.map((track, trackIndex) => {
@@ -5594,18 +5436,6 @@ const styles = StyleSheet.create({
   subsectionTitle: { fontSize: 14, fontWeight: "700", color: "#334155" },
   sectionDivider: { height: 1, backgroundColor: "#e2e8f0", marginVertical: 3 },
   choicesGrid: { flexDirection: "row", flexWrap: "wrap", gap: 9 },
-  qrOptions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  qrOption: {
-    flexBasis: 154,
-    flexGrow: 1,
-    minHeight: 44,
-    justifyContent: "center",
-    padding: 10,
-    borderRadius: 0,
-    borderWidth: 2,
-    borderColor: "#dbe3ed",
-    backgroundColor: "#fff",
-  },
   choiceTile: {
     flexBasis: 190,
     flexGrow: 1,
