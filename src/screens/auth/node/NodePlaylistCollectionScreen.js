@@ -211,23 +211,32 @@ function parseDraft(title, drafts, collection, classicalDetails) {
   const elements = drafts.filter(draft => draft.concertId || draft.url.trim() || draft.title.trim() || draft.artworkUrl.trim() || draft.lyrics || draft.translation);
   const logical = concertGroups(elements);
   const limit = collection === 'classical' ? 100 : 20;
-  if (logical.length < 1 || logical.length > limit || elements.length > 1000) throw new Error(`Añade entre 1 y ${limit} elementos (máximo 1000 vídeos).`);
+  if (logical.length < 1 || logical.length > limit || elements.length > 1000) throw new Error(`Añade entre 1 y ${limit} ${collection === 'classical' ? 'obras, playlists o conciertos' : 'elementos'} (máximo 1000 vídeos).`);
   for (const group of logical) {
     if (group.id && (!group.title?.trim() || group.tracks.length > 100)) throw new Error('Escribe el título del concierto y añade hasta 100 movimientos.');
   }
   const lyricsChanges = [];
   const tracks = elements.map((draft, index) => {
     const media = draftMedia(draft.url, draft.kind);
-    if (!media) throw new Error(`Introduce un enlace válido para el elemento ${index + 1}.`);
+    if (!media) {
+      if (collection !== 'classical') throw new Error(`Introduce un enlace válido para el elemento ${index + 1}.`);
+      const groups = concertGroups(drafts);
+      const position = groups.findIndex(g => g.tracks.some(t => t.key === draft.key));
+      const group = groups[position];
+      const label = group.id
+        ? `el movimiento ${group.tracks.findIndex(t => t.key === draft.key) + 1} del concierto ${position + 1}`
+        : `${draft.kind === 'album' ? 'la playlist' : 'la obra'} ${position + 1}`;
+      throw new Error(`Introduce un enlace válido para ${label}.`);
+    }
     const originalTrack = originalTrackFor(draft, media);
     const artworkUrl = draft.artworkUrl.trim();
     if (artworkUrl && !isPlaylistArtwork(artworkUrl)) {
-      throw new Error(`Sustituye o quita la carátula no válida del elemento ${index + 1}.`);
+      throw new Error(`Sustituye o quita la carátula no válida de ${collection === 'classical' ? 'la pista' : 'el elemento'} ${index + 1}.`);
     }
     const track = {
       ...(originalTrack || { lyricsDisabled: true }),
       ...media,
-      title: draft.title.trim() || `Elemento ${index + 1}`,
+      title: draft.title.trim() || `${collection !== 'classical' ? 'Elemento' : draft.concertId ? 'Movimiento' : draft.kind === 'album' ? 'Playlist' : 'Obra'} ${index + 1}`,
       artworkUrl,
     };
     delete track.concertId;
@@ -274,6 +283,28 @@ function parseDraft(title, drafts, collection, classicalDetails) {
     for (const [key] of CLASSICAL_FIELDS) playlist[key] = classicalDetails[key]?.trim() || '';
   }
   return { playlist, lyricsChanges };
+}
+
+function TrackExtras({ collapsible, number, disabled, children }) {
+  const [expanded, setExpanded] = useState(false);
+  if (!collapsible) return <>{children}</>;
+  return (
+    <View style={{ marginTop: 6 }}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`Carátula, letra y traducción de la pista ${number}`}
+        accessibilityState={{ expanded, disabled }}
+        disabled={disabled}
+        onPress={() => setExpanded(current => !current)}
+        style={[styles.secondary, { borderRadius: 0, backgroundColor: expanded ? '#eff6ff' : '#fff' }]}
+      >
+        <Ionicons name="folder-open-outline" size={18} color="#1d4ed8" />
+        <Text style={[styles.secondaryText, { flex: 1 }]}>Carátula, letra y traducción</Text>
+        <Ionicons name={expanded ? 'chevron-up' : 'chevron-down'} size={18} color="#1d4ed8" />
+      </Pressable>
+      {expanded && children}
+    </View>
+  );
 }
 
 export default function NodePlaylistCollectionScreen({ onBack, collection, playlistOwnerId }) {
@@ -569,7 +600,7 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
         try {
           track.artworkUrl = await preparePlaylistArtwork(track.artworkUrl);
         } catch (cause) {
-          throw new Error(`Carátula del elemento ${index + 1}. ${explain(cause)}`);
+          throw new Error(`Carátula de ${collection === 'classical' ? 'la pista' : 'el elemento'} ${index + 1}. ${explain(cause)}`);
         }
       }
       await localRepo.saveWithLyrics(editingId || undefined, {
@@ -672,10 +703,7 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
     });
   };
 
-  const editingClassical = isClassical && Boolean(editingId);
-  const trackKinds = editingClassical
-    ? [['single', 'Obra', 'Una obra, movimiento o interpretación individual.']]
-    : isClassical
+  const trackKinds = isClassical
     ? [['single', 'Obra', 'Una obra, movimiento o interpretación individual.'], ['album', 'Playlist de YouTube', 'Una playlist de YouTube con varios movimientos u obras.']]
     : [['single', 'Single', 'Una canción o vídeo individual de YouTube.'], ['album', 'Álbum', 'Una playlist de YouTube con varias canciones.']];
   const addTrack = kind => setTracksDraft(current => {
@@ -1318,7 +1346,7 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
             <Text style={styles.modalTitle}>{isClassical
               ? (editingId ? 'Editar colección clásica' : 'Nueva colección clásica')
               : (editingId ? 'Editar playlist' : 'Nueva playlist')}</Text>
-            <Text style={styles.modalSubtitle}>{isClassical ? 'Añade obras o conciertos mediante sus enlaces de YouTube.' : 'Añade singles o álbumes mediante sus enlaces de YouTube.'}</Text>
+            <Text style={styles.modalSubtitle}>{isClassical ? 'Añade obras, playlists o conciertos mediante sus enlaces de YouTube.' : 'Añade singles o álbumes mediante sus enlaces de YouTube.'}</Text>
           </View>
           <Pressable accessibilityRole="button" accessibilityLabel="Cerrar editor" disabled={editorBusy} onPress={() => setEditorVisible(false)} style={styles.closeButton}><Ionicons name="close" size={22} color="#475569" /></Pressable>
         </View>
@@ -1335,19 +1363,19 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
               onPress={() => setOrderingTracks(true)}
             /> : null}
         <ScrollView style={styles.editorScroll} contentContainerStyle={styles.editorContent} keyboardShouldPersistTaps="handled">
-          <View style={styles.kindRow}>
-            {trackKinds.map(([kind, label, hint]) => (
-              <Pressable key={kind} accessibilityRole="button" accessibilityLabel={`Añadir ${label}`}
-                onPress={() => addTrack(kind)} disabled={editorBusy} style={styles.kindCard}>
-                <Ionicons name={kind === 'single' ? 'musical-note-outline' : 'albums-outline'} size={22} color="#2563eb" />
-                <View style={styles.modalHeading}><Text style={styles.secondaryText}>{label}</Text><Text style={styles.hint}>{hint}</Text></View>
-              </Pressable>
-            ))}
-          </View>
-          {isClassical && <Pressable accessibilityRole="button" onPress={addConcert} disabled={editorBusy} style={[styles.kindCard, { marginBottom: 10, flexBasis: "auto", flexGrow: 0 }]}>
-            <Ionicons name="albums-outline" size={22} color="#2563eb" />
-            <View style={styles.modalHeading}><Text style={styles.secondaryText}>Concierto · varios vídeos</Text><Text style={styles.hint}>Un elemento con tres movimientos iniciales; puedes añadir o quitar.</Text></View>
-          </Pressable>}
+            <View style={styles.kindRow}>
+              {trackKinds.map(([kind, label, hint]) => (
+                <Pressable key={kind} accessibilityRole="button" accessibilityLabel={`Añadir ${label}`}
+                  onPress={() => addTrack(kind)} disabled={editorBusy} style={styles.kindCard}>
+                  <Ionicons name={kind === 'single' ? 'musical-note-outline' : 'albums-outline'} size={22} color="#2563eb" />
+                  <View style={styles.modalHeading}><Text style={styles.secondaryText}>{label}</Text><Text style={styles.hint}>{hint}</Text></View>
+                </Pressable>
+              ))}
+            </View>
+            {isClassical && <Pressable accessibilityRole="button" onPress={addConcert} disabled={editorBusy} style={[styles.kindCard, { marginBottom: 10, flexBasis: "auto", flexGrow: 0 }]}>
+              <Ionicons name="albums-outline" size={22} color="#2563eb" />
+              <View style={styles.modalHeading}><Text style={styles.secondaryText}>Concierto · varios vídeos</Text><Text style={styles.hint}>Tres movimientos iniciales. Puedes añadir o quitar movimientos.</Text></View>
+            </Pressable>}
           {isClassical && (
             <Pressable accessibilityRole="button" accessibilityState={{ expanded: collectionDetailsOpen }}
               onPress={() => setCollectionDetailsOpen(value => !value)} style={styles.detailsToggle}>
@@ -1381,7 +1409,7 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
               </View>
             ) : null}
           </View>
-          <View style={styles.trackSectionHeader}><View><Text style={styles.fieldLabel}>{isClassical ? 'Obras y movimientos' : 'Canciones y álbumes'}</Text><Text style={styles.hint}>{isClassical ? 'Un concierto cuenta como un elemento.' : 'Añade un vídeo o una playlist de YouTube por elemento.'}</Text></View><Text style={styles.trackCount}>{draftGroups.length} / {elementLimit}</Text></View>
+          <View style={styles.trackSectionHeader}><View><Text style={styles.fieldLabel}>{isClassical ? 'Obras, playlists y conciertos' : 'Canciones y álbumes'}</Text><Text style={styles.hint}>{isClassical ? 'Cada concierto cuenta como una sola obra.' : 'Añade un vídeo o una playlist de YouTube por elemento.'}</Text></View><Text style={styles.trackCount}>{draftGroups.length} / {elementLimit}</Text></View>
           {draftGroups.map((group, groupIndex) => (
             <View key={group.id || group.key} style={group.id ? styles.concertEditor : undefined}>
               {group.id ? <View style={{ gap: 8, marginBottom: 10 }}>
@@ -1395,6 +1423,7 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
               </View> : null}
               {group.tracks.map((track, movementIndex) => {
             const index = group.start + movementIndex;
+            const itemName = group.id ? 'Movimiento' : !isClassical ? 'Elemento' : track.kind === 'album' ? 'Playlist' : 'Obra';
             const canUp = group.id ? movementIndex > 0 : groupIndex > 0;
             const canDown = group.id ? movementIndex < group.tracks.length - 1 : groupIndex < draftGroups.length - 1;
             const move = direction => group.id ? moveDraftTrack(index, direction) : setTracksDraft(current => moveConcertGroup(current, groupIndex, groupIndex + direction));
@@ -1408,12 +1437,12 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
             const validArtwork = isPlaylistArtwork(artwork);
             const localArtwork = artwork.startsWith('data:');
             return <View key={track.key} style={styles.trackEditorCard}>
-              <View style={styles.trackEditorTop}><Text style={styles.trackEditorLabel}>{group.id ? `MOVIMIENTO ${movementIndex + 1}` : `ELEMENTO ${groupIndex + 1}`}</Text><View style={styles.trackOrderActions}>
-                <Pressable accessibilityRole="button" accessibilityLabel="Subir elemento" onPress={() => move(-1)} disabled={editorBusy || !canUp} style={styles.orderButton}><Ionicons name="chevron-up" size={19} color={!canUp ? '#cbd5e1' : '#2563eb'} /></Pressable>
-                <Pressable accessibilityRole="button" accessibilityLabel="Bajar elemento" onPress={() => move(1)} disabled={editorBusy || !canDown} style={styles.orderButton}><Ionicons name="chevron-down" size={19} color={!canDown ? '#cbd5e1' : '#2563eb'} /></Pressable>
-                {tracksDraft.length > 1 ? <Pressable accessibilityRole="button" accessibilityLabel="Quitar elemento" onPress={() => removeDraftTrack(index)} disabled={editorBusy} style={styles.removeButton}><Ionicons name="trash-outline" size={18} color="#dc2626" /></Pressable> : null}
+              <View style={styles.trackEditorTop}><Text style={styles.trackEditorLabel}>{`${itemName.toUpperCase()} ${(group.id ? movementIndex : groupIndex) + 1}`}</Text><View style={styles.trackOrderActions}>
+                <Pressable accessibilityRole="button" accessibilityLabel={`Subir ${itemName.toLowerCase()}`} onPress={() => move(-1)} disabled={editorBusy || !canUp} style={styles.orderButton}><Ionicons name="chevron-up" size={19} color={!canUp ? '#cbd5e1' : '#2563eb'} /></Pressable>
+                <Pressable accessibilityRole="button" accessibilityLabel={`Bajar ${itemName.toLowerCase()}`} onPress={() => move(1)} disabled={editorBusy || !canDown} style={styles.orderButton}><Ionicons name="chevron-down" size={19} color={!canDown ? '#cbd5e1' : '#2563eb'} /></Pressable>
+                {tracksDraft.length > 1 ? <Pressable accessibilityRole="button" accessibilityLabel={`Quitar ${itemName.toLowerCase()}`} onPress={() => removeDraftTrack(index)} disabled={editorBusy} style={styles.removeButton}><Ionicons name="trash-outline" size={18} color="#dc2626" /></Pressable> : null}
               </View></View>
-              {!group.id && !editingClassical ? <View style={styles.kindRow}>
+              {!group.id ? <View style={styles.kindRow}>
                 {trackKinds.map(([kind, label]) => (
                   <Pressable key={kind} accessibilityRole="button" accessibilityState={{ selected: track.kind === kind }}
                     disabled={editorBusy} onPress={() => updateDraftTrack(track.key, 'kind', kind)}
@@ -1424,97 +1453,99 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
                 ))}
               </View> : null}
               {isClassical && !group.id && tracksDraft.slice(index, index + 3).length === 3 && tracksDraft.slice(index, index + 3).every(t => t.kind === 'single' && !t.concertId) ? <Pressable disabled={editorBusy} onPress={() => groupThree(index)} style={[styles.secondary, { marginBottom: 8 }]}><Text style={styles.secondaryText}>Agrupar con los dos movimientos siguientes</Text></Pressable> : null}
-              <TextInput placeholderTextColor={COLORS.textSoft} value={track.title} onChangeText={value => updateDraftTrack(track.key, 'title', value)} placeholder={group.id ? "Título del movimiento" : editingClassical ? (track.kind === "album" ? "Título de la lista existente" : "Título de la obra") : isClassical ? "Título de la obra o playlist" : "Título de la canción o álbum"} style={styles.input} maxLength={120} editable={!editorBusy} />
+              <TextInput placeholderTextColor={COLORS.textSoft} value={track.title} onChangeText={value => updateDraftTrack(track.key, 'title', value)} placeholder={group.id ? "Título del movimiento" : isClassical ? "Título de la obra o playlist" : "Título de la canción o álbum"} style={styles.input} maxLength={120} editable={!editorBusy} />
               <TextInput placeholderTextColor={COLORS.textSoft} value={track.url} onChangeText={value => updateDraftTrack(track.key, 'url', value)} placeholder={track.kind === 'album' ? 'https://www.youtube.com/playlist?list=…' : 'https://www.youtube.com/watch?v=…'} style={[styles.input, styles.urlInput]} autoCapitalize="none" autoCorrect={false} keyboardType="url" editable={!editorBusy} />
-              <View style={styles.mediaSection}>
-                <Text style={styles.fieldLabel}>Carátula (opcional)</Text>
-                {!localArtwork ? <TextInput
-                  placeholderTextColor={COLORS.textSoft}
-                  accessibilityLabel="URL HTTPS de la carátula"
-                  value={track.artworkUrl}
-                  onChangeText={value => updateDraftTrack(track.key, 'artworkUrl', value)}
-                  placeholder="https://…/caratula.jpg"
-                  style={styles.input}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  keyboardType="url"
-                  editable={!editorBusy}
-                /> : null}
-                {validArtwork ? <CoverPreview uri={artwork} /> : null}
-                {artwork && !validArtwork ? <Text style={styles.coverHint}>Sustituye o quita la carátula dañada.</Text> : null}
-                <View style={styles.mediaActions}>
-                  <Pressable accessibilityRole="button" disabled={editorBusy} onPress={() => pickTrackArtwork(track.key)} style={styles.secondary}>
-                    <Ionicons name="image-outline" size={17} color="#1d4ed8" />
-                    <Text style={styles.secondaryText}>Añadir carátula desde el dispositivo</Text>
-                  </Pressable>
-                  {artwork ? <Pressable accessibilityRole="button" disabled={editorBusy} onPress={() => updateDraftTrack(track.key, 'artworkUrl', '')} style={styles.secondary}>
-                    <Text style={styles.removeMediaText}>Quitar carátula</Text>
-                  </Pressable> : null}
+              <TrackExtras key={track.key} collapsible={isClassical} number={index + 1} disabled={editorBusy}>
+                <View style={styles.mediaSection}>
+                  <Text style={styles.fieldLabel}>Carátula (opcional)</Text>
+                  {!localArtwork ? <TextInput
+                    placeholderTextColor={COLORS.textSoft}
+                    accessibilityLabel="URL HTTPS de la carátula"
+                    value={track.artworkUrl}
+                    onChangeText={value => updateDraftTrack(track.key, 'artworkUrl', value)}
+                    placeholder="https://…/caratula.jpg"
+                    style={styles.input}
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    keyboardType="url"
+                    editable={!editorBusy}
+                  /> : null}
+                  {validArtwork ? <CoverPreview uri={artwork} /> : null}
+                  {artwork && !validArtwork ? <Text style={styles.coverHint}>Sustituye o quita la carátula dañada.</Text> : null}
+                  <View style={styles.mediaActions}>
+                    <Pressable accessibilityRole="button" disabled={editorBusy} onPress={() => pickTrackArtwork(track.key)} style={styles.secondary}>
+                      <Ionicons name="image-outline" size={17} color="#1d4ed8" />
+                      <Text style={styles.secondaryText}>Añadir carátula desde el dispositivo</Text>
+                    </Pressable>
+                    {artwork ? <Pressable accessibilityRole="button" disabled={editorBusy} onPress={() => updateDraftTrack(track.key, 'artworkUrl', '')} style={styles.secondary}>
+                      <Text style={styles.removeMediaText}>Quitar carátula</Text>
+                    </Pressable> : null}
+                  </View>
                 </View>
-              </View>
-              <View style={styles.mediaSection}>
-                <Text style={styles.fieldLabel}>Letra original (.lrc)</Text>
-                {lyricsName ? <Text style={styles.mediaFileName} numberOfLines={1}>{lyricsName}</Text> : null}
-                <View style={styles.mediaActions}>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityState={{ expanded: Boolean(activeLyricsEditor) }}
-                    disabled={editorBusy}
-                    onPress={() => activeLyricsEditor ? setLyricsEditor(null) : openTrackLyrics(track)}
-                    style={styles.secondary}
-                  >
-                    <Ionicons name="create-outline" size={17} color="#1d4ed8" />
-                    <Text style={styles.secondaryText}>{activeLyricsEditor ? 'Ocultar editor' : 'Editar letra .lrc'}</Text>
-                  </Pressable>
-                  <Pressable accessibilityRole="button" disabled={editorBusy} onPress={() => pickTrackLyrics(track.key)} style={styles.secondary}>
-                    <Ionicons name="document-text-outline" size={17} color="#1d4ed8" />
-                    <Text style={styles.secondaryText}>{lyricsName ? 'Cambiar archivo .lrc' : 'Añadir archivo .lrc'}</Text>
-                  </Pressable>
-                  {lyricsName || activeLyricsEditor?.text ? <Pressable accessibilityRole="button" disabled={editorBusy} onPress={() => clearTrackLyrics(track.key)} style={styles.secondary}>
-                    <Text style={styles.removeMediaText}>Quitar letra</Text>
-                  </Pressable> : null}
+                <View style={styles.mediaSection}>
+                  <Text style={styles.fieldLabel}>Letra original (.lrc)</Text>
+                  {lyricsName ? <Text style={styles.mediaFileName} numberOfLines={1}>{lyricsName}</Text> : null}
+                  <View style={styles.mediaActions}>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityState={{ expanded: Boolean(activeLyricsEditor) }}
+                      disabled={editorBusy}
+                      onPress={() => activeLyricsEditor ? setLyricsEditor(null) : openTrackLyrics(track)}
+                      style={styles.secondary}
+                    >
+                      <Ionicons name="create-outline" size={17} color="#1d4ed8" />
+                      <Text style={styles.secondaryText}>{activeLyricsEditor ? 'Ocultar editor' : 'Editar letra .lrc'}</Text>
+                    </Pressable>
+                    <Pressable accessibilityRole="button" disabled={editorBusy} onPress={() => pickTrackLyrics(track.key)} style={styles.secondary}>
+                      <Ionicons name="document-text-outline" size={17} color="#1d4ed8" />
+                      <Text style={styles.secondaryText}>{lyricsName ? 'Cambiar archivo .lrc' : 'Añadir archivo .lrc'}</Text>
+                    </Pressable>
+                    {lyricsName || activeLyricsEditor?.text ? <Pressable accessibilityRole="button" disabled={editorBusy} onPress={() => clearTrackLyrics(track.key)} style={styles.secondary}>
+                      <Text style={styles.removeMediaText}>Quitar letra</Text>
+                    </Pressable> : null}
+                  </View>
+                  {activeLyricsEditor ? <TextInput
+                    placeholderTextColor={COLORS.textSoft}
+                    accessibilityLabel="Contenido del fichero LRC"
+                    value={activeLyricsEditor.text}
+                    onChangeText={value => changeLyricsText(activeLyricsEditor, value)}
+                    placeholder="[00:12.00] Escribe aquí el primer verso"
+                    multiline
+                    autoCorrect={false}
+                    autoCapitalize="none"
+                    editable={!editorBusy}
+                    style={[styles.input, styles.lyricsTextInput]}
+                  /> : null}
                 </View>
-                {activeLyricsEditor ? <TextInput
-                  placeholderTextColor={COLORS.textSoft}
-                  accessibilityLabel="Contenido del fichero LRC"
-                  value={activeLyricsEditor.text}
-                  onChangeText={value => changeLyricsText(activeLyricsEditor, value)}
-                  placeholder="[00:12.00] Escribe aquí el primer verso"
-                  multiline
-                  autoCorrect={false}
-                  autoCapitalize="none"
-                  editable={!editorBusy}
-                  style={[styles.input, styles.lyricsTextInput]}
-                /> : null}
-              </View>
-              <View style={styles.mediaSection}>
-                <Text style={styles.fieldLabel}>Traducción (.lrc) · opcional</Text>
-                {translation && <Text style={styles.mediaFileName} numberOfLines={1}>{translation.fileName}</Text>}
-                <View style={styles.mediaActions}>
-                  <Pressable disabled={editorBusy} accessibilityRole="button" style={styles.secondary}
-                    onPress={() => pickTrackLyrics(track.key, true)}>
-                    <Text style={styles.secondaryText}>{translation ? 'Cambiar traducción' : 'Añadir traducción .lrc'}</Text>
-                  </Pressable>
-                  <Pressable disabled={editorBusy} accessibilityRole="button" style={styles.secondary}
-                    onPress={() => updateDraftTrack(track.key, 'editingTranslation', !track.editingTranslation)}>
-                    <Text style={styles.secondaryText}>{track.editingTranslation ? 'Ocultar traducción' : 'Editar traducción'}</Text>
-                  </Pressable>
-                  {translation && <Pressable disabled={editorBusy} accessibilityRole="button" style={styles.secondary}
-                    onPress={() => updateDraftTrack(track.key, 'translation', null)}>
-                    <Text style={[styles.secondaryText, { color: '#b91c1c' }]}>Quitar traducción</Text>
-                  </Pressable>}
+                <View style={styles.mediaSection}>
+                  <Text style={styles.fieldLabel}>Traducción (.lrc) · opcional</Text>
+                  {translation && <Text style={styles.mediaFileName} numberOfLines={1}>{translation.fileName}</Text>}
+                  <View style={styles.mediaActions}>
+                    <Pressable disabled={editorBusy} accessibilityRole="button" style={styles.secondary}
+                      onPress={() => pickTrackLyrics(track.key, true)}>
+                      <Text style={styles.secondaryText}>{translation ? 'Cambiar traducción' : 'Añadir traducción .lrc'}</Text>
+                    </Pressable>
+                    <Pressable disabled={editorBusy} accessibilityRole="button" style={styles.secondary}
+                      onPress={() => updateDraftTrack(track.key, 'editingTranslation', !track.editingTranslation)}>
+                      <Text style={styles.secondaryText}>{track.editingTranslation ? 'Ocultar traducción' : 'Editar traducción'}</Text>
+                    </Pressable>
+                    {translation && <Pressable disabled={editorBusy} accessibilityRole="button" style={styles.secondary}
+                      onPress={() => updateDraftTrack(track.key, 'translation', null)}>
+                      <Text style={[styles.secondaryText, { color: '#b91c1c' }]}>Quitar traducción</Text>
+                    </Pressable>}
+                  </View>
+                  {track.editingTranslation && <TextInput multiline editable={!editorBusy} autoCorrect={false}
+                    autoCapitalize="none" accessibilityLabel="Traducción sincronizada" placeholder="[00:12.50]Texto traducido"
+                    value={translation?.text || ''} style={[styles.input, styles.lyricsTextInput]}
+                    onChangeText={text => updateDraftTrack(track.key, 'translation', { fileName: translation?.fileName || 'traduccion.lrc', text })} />}
                 </View>
-                {track.editingTranslation && <TextInput multiline editable={!editorBusy} autoCorrect={false}
-                  autoCapitalize="none" accessibilityLabel="Traducción sincronizada" placeholder="[00:12.50]Texto traducido"
-                  value={translation?.text || ''} style={[styles.input, styles.lyricsTextInput]}
-                  onChangeText={text => updateDraftTrack(track.key, 'translation', { fileName: translation?.fileName || 'traduccion.lrc', text })} />}
-              </View>
+              </TrackExtras>
             </View>;
           })}
               {group.id && group.tracks.length < 100 && tracksDraft.length < 1000 ? <Pressable disabled={editorBusy} onPress={() => addMovement(group.id)} style={styles.addTrackButton}><Ionicons name="add-circle-outline" size={20} color="#2563eb" /><Text style={styles.addTrackText}>Añadir movimiento</Text></Pressable> : null}
             </View>
           ))}
-          {draftGroups.length < elementLimit && tracksDraft.length < 1000 ? <Pressable accessibilityRole="button" onPress={() => setTracksDraft(current => [...current, makeDraft()])} disabled={editorBusy} style={styles.addTrackButton}><Ionicons name="add-circle-outline" size={20} color="#2563eb" /><Text style={styles.addTrackText}>Añadir elemento</Text></Pressable> : null}
+          {!isClassical && draftGroups.length < elementLimit && tracksDraft.length < 1000 ? <Pressable accessibilityRole="button" onPress={() => setTracksDraft(current => [...current, makeDraft()])} disabled={editorBusy} style={styles.addTrackButton}><Ionicons name="add-circle-outline" size={20} color="#2563eb" /><Text style={styles.addTrackText}>{isClassical ? 'Añadir obra' : 'Añadir elemento'}</Text></Pressable> : null}
         </ScrollView>
           </>
         )}
