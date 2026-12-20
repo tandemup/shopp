@@ -2,5 +2,5 @@ cd ~/Developer/shopp
 git switch develop
 git status
 git add .
-git commit -m "tarjetas 23"
+git commit -m "playlists"
 git push origin develop

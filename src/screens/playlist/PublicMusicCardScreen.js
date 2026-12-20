@@ -105,6 +105,22 @@ function youtubeUrl(track) {
   return "";
 }
 
+const PLAYER_KEY = "shopp.music.publicPlayer.v1";
+function readPlayer() {
+  try {
+    const value = window.localStorage.getItem(PLAYER_KEY);
+    return ["shopp", "youtube"].includes(value) ? value : "";
+  } catch { return ""; }
+}
+
+function savePlayer(value) {
+  try {
+    if (value) window.localStorage.setItem(PLAYER_KEY, value);
+    else window.localStorage.removeItem(PLAYER_KEY);
+    return true;
+  } catch { return false; }
+}
+
 function getCardQuery() {
   if (Platform.OS !== "web" || typeof window === "undefined") return null;
   return new URLSearchParams(window.location.search);
@@ -145,7 +161,21 @@ export default function PublicMusicCardScreen() {
   const [youtubeClockReceived, setYoutubeClockReceived] = useState(false);
   const lyricsDebug = getCardQuery()?.get("debugLrc") === "1";
   const viewMode = getCardQuery()?.get("view") === "app-two" ? "app-two" : "app-one";
-  const [showViewSettings, setShowViewSettings] = useState(() => getCardQuery()?.get("player") === "youtube");
+  const [initialPlayer] = useState(readPlayer);
+  const [remember, setRemember] = useState(!!initialPlayer);
+  const [showViewSettings, setShowViewSettings] = useState(
+    () => initialPlayer !== "shopp" || getCardQuery()?.get("choose") === "1"
+  );
+  const autoYoutube = useRef(initialPlayer === "youtube" && getCardQuery()?.get("choose") !== "1");
+  function choosePlayer(player) {
+    if (!savePlayer(remember ? player : "") && (remember || initialPlayer)) {
+      window.alert("No se pudo actualizar la preferencia en este navegador. Puedes seguir escuchando.");
+    }
+    if (player === "youtube") return openInYouTube();
+    setShowViewSettings(false);
+    pendingAutoPlayRef.current = true;
+    setRequestAutoPlay(true);
+  }
   function toggleSelector() {
     pendingAutoPlayRef.current = false;
     endedHandledRef.current = false;
@@ -158,7 +188,15 @@ export default function PublicMusicCardScreen() {
   function openInYouTube() {
     const url = youtubeUrl(currentTrack);
     if (!url) return;
-    if (Platform.OS === "web") window.open(url, "_blank", "noopener,noreferrer");
+    if (Platform.OS === "web") {
+      // Volver desde YouTube debe recuperar el selector sin otra redirección.
+      try {
+        const back = new URL(window.location.href);
+        back.searchParams.set("choose", "1");
+        window.history.replaceState(window.history.state, "", back.href);
+      } catch { /* El navegador puede restringir el historial. */ }
+      window.location.assign(url);
+    }
     else Linking.openURL(url).catch(() => setError("No se pudo abrir YouTube."));
   }
 
@@ -286,6 +324,12 @@ export default function PublicMusicCardScreen() {
   const twoColumnApp = viewMode === "app-two" && width >= 740;
   const showTracks = viewMode === "complete" || appView;
   const currentTrack = data?.tracks?.[index];
+
+  useEffect(() => {
+    if (status !== "ready" || !currentTrack || !autoYoutube.current) return;
+    autoYoutube.current = false;
+    openInYouTube();
+  }, [status, currentTrack]);
 
   const [failedCover, setFailedCover] = useState("");
   const compactVideo = !!currentTrack?.videoId;
@@ -499,9 +543,15 @@ export default function PublicMusicCardScreen() {
                       <Text style={[styles.selectionSub, appView && styles.appMuted]}>
                         {currentTrack?.title || data.title}
                       </Text>
-                      <Text style={[styles.selectionHelp, appView && styles.appMuted]}>Elige cómo abrir el vídeo de YouTube.</Text>
+                      <Text style={[styles.selectionHelp, appView && styles.appMuted]}>Puedes escuchar sin registrarte.</Text>
+                      <Pressable accessibilityRole="checkbox" accessibilityState={{checked: remember}}
+                        onPress={() => setRemember(value => !value)}
+                        style={{flexDirection:"row",alignItems:"center",minHeight:44,gap:8}}>
+                        <Ionicons name={remember ? "checkbox" : "square-outline"} size={22} color={appView ? "#93c5fd" : "#1d4ed8"} />
+                        <Text style={[{flexShrink:1}, appView && styles.appText]}>Recordar mi elección en este navegador</Text>
+                      </Pressable>
                       <View style={styles.playerOptions}>
-                        <Pressable onPress={() => { setShowViewSettings(false); pendingAutoPlayRef.current = true; setRequestAutoPlay(true); }} style={[styles.optionButton, styles.shoppOption]} accessibilityRole="button">
+                        <Pressable onPress={() => choosePlayer("shopp")} style={[styles.optionButton, styles.shoppOption]} accessibilityRole="button">
                           <Ionicons name="play-circle-outline" size={25} color="#ffffff" />
                           <View style={styles.optionTextContainer}>
                             <Text style={styles.optionTitleOnBlue}>Reproducir en Shopp</Text>
@@ -509,11 +559,11 @@ export default function PublicMusicCardScreen() {
                           </View>
                           <Ionicons name="chevron-forward" size={21} color="#ffffff" />
                         </Pressable>
-                        <Pressable onPress={openInYouTube} style={[styles.optionButton, styles.youtubeOption]} accessibilityRole="button">
+                        <Pressable onPress={() => choosePlayer("youtube")} style={[styles.optionButton, styles.youtubeOption]} accessibilityRole="button">
                           <Ionicons name="logo-youtube" size={25} color="#dc2626" />
                           <View style={styles.optionTextContainer}>
                             <Text style={styles.optionTitle}>Abrir en YouTube</Text>
-                            <Text style={styles.optionSubtitle}>App de YouTube o navegador</Text>
+                            <Text style={styles.optionSubtitle}>{data.tracks.length > 1 ? "Solo la pista actual" : "Aplicación o navegador"}</Text>
                           </View>
                           <Ionicons name="open-outline" size={19} color="#475569" />
                         </Pressable>
