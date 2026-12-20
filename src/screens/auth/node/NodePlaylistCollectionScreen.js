@@ -1,3 +1,4 @@
+import MusicScanner from '../../playlist/MusicScanner';
 import { COLORS } from "@/src/constants/colors";
 import { concertGroups, moveConcertGroup, groupExistingMovements, ungroupConcert } from "@/src/services/classicalConcerts";
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
@@ -312,6 +313,7 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
   const screenTitle = isClassical ? 'Música clásica' : 'Play List';
   const { width } = useWindowDimensions();
   const compactLayout = width < 600;
+  const [scanning,setScanning] = useState(false);
   const [toolbarMenuOpen, setToolbarMenuOpen] = useState(false);
   const backupType = isClassical ? 'shopp-youtube-classical-playlist' : 'shopp-youtube-playlist';
   const searchLabel = isClassical ? 'Buscar música clásica' : 'Buscar playlists';
@@ -1034,6 +1036,11 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
 
   const secondaryActions = (
     <>
+      {Platform.OS === 'web' && <Pressable accessibilityRole="button" style={styles.collectionButton}
+        onPress={() => {setToolbarMenuOpen(false); setScanning(true);}}>
+        <Ionicons name="qr-code-outline" size={18} color="#2563eb" />
+        <Text style={styles.secondaryText}>Escanear tarjeta musical</Text>
+      </Pressable>}
       <Pressable accessibilityRole="button" disabled={busy}
         onPress={() => { setToolbarMenuOpen(false); pickBackup(); }} style={styles.collectionButton}>
         <Ionicons name="download-outline" size={18} color="#2563eb" />
@@ -1101,6 +1108,9 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
         </ScrollView>
       </View>
     )}
+    {scanning && <Modal visible transparent onRequestClose={()=>setScanning(false)}>
+      <View style={styles.modalBackdrop}><MusicScanner close={()=>setScanning(false)} /></View>
+    </Modal>}
     {compactLayout && toolbarMenuOpen ? (
       <Modal visible transparent animationType="fade" onRequestClose={() => setToolbarMenuOpen(false)}>
         <View style={styles.modalBackdrop}>

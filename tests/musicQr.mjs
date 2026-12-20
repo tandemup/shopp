@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+import {musicRoute,queueIds} from '../src/services/musicQr.js';
+const origin='https://ramworks.netlify.app';
+const route=x=>musicRoute(x,origin);
+const base=origin+'/?shoppCard=1';
+const v='abcdefghijk';
+for(const url of ['https://youtu.be/'+v+'?si=123','https://www.youtube.com/watch?v='+v,origin+'/music-card.html?card=1&v='+v,base+'&v='+v]) assert.equal(route(url),base+'&v='+v);
+for(const suffix of ['&p=shopp-101937558d9579a1&song=2','&card=card-d49ffc16-19ce-417e-ac28-55f8c06166d9','&videos='+v+'.'+v,'&ytpl=PL1234567890']) assert.equal(route(base+suffix),base+suffix);
+for(const url of ['javascript:alert(1)','https://youtube.com.example.org/watch?v='+v,base+'&v=bad',base+'&videos=bad', '']) assert.equal(route(url),'');
+assert.equal(queueIds(Array(20).fill(v).join('.')).length,20);
+assert.equal(queueIds(Array(21).fill(v).join('.')).length,0);

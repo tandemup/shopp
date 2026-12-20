@@ -711,7 +711,7 @@ export default function PrintMusicCardScreen() {
   );
 }
 
-function youtubePrintUrl(tracks) {
+function localPrintUrl(tracks, destination) {
   const first = tracks[0];
   const playlistId = youtubePlaylistIdFromTrack(first);
   const linksToPlaylist =
@@ -722,7 +722,13 @@ function youtubePrintUrl(tracks) {
           (track) => youtubePlaylistIdFromTrack(track) === playlistId,
         )));
   const target = linksToPlaylist ? { playlistId } : first;
-  return buildSongCardUrl(DEFAULT_LANDING_URL, target, "", "", "youtube");
+  if (destination === "shopp" && tracks.length > 1) {
+    const ids = tracks.map(track => videoIdFromTrack(track));
+    if (ids.length <= 20 && ids.every(Boolean))
+      return DEFAULT_LANDING_URL + "/?shoppCard=1&videos=" + ids.join(".");
+    if (!linksToPlaylist) return "";
+  }
+  return buildSongCardUrl(DEFAULT_LANDING_URL, target, "", "", destination);
 }
 
 export function MusicCardPrintEditor({
@@ -733,7 +739,7 @@ export function MusicCardPrintEditor({
   publishSingleMutation,
   onBack,
 }) {
-  const youtubeOnly = !publishCollectionMutation;
+  const localPrint = !publishCollectionMutation;
   const { width: viewportWidth } = useWindowDimensions();
   const previewCardWidth = Math.min(340, Math.max(260, viewportWidth - 64));
   const previewCardHeight = (previewCardWidth * 56) / 90;
@@ -763,13 +769,13 @@ export function MusicCardPrintEditor({
         )
       : null;
   const [cardMode, setCardMode] = useState(() => {
-    if (youtubeOnly) return tracks.length > 1 ? "songs" : "single";
+    if (localPrint) return tracks.length > 1 ? "songs" : "single";
     return convexCard && tracks.length <= 1 ? "single" : "playlist";
   });
   const [selectedSongIndex, setSelectedSongIndex] = useState(0);
   const customPlaylistReverses = false; // Un único reverso: sin personalización de diez tarjetas.
   const [qrDestination, setQrDestination] = useState(
-    youtubeOnly ? "youtube" : "shopp",
+    "shopp",
   );
   const [publicBaseUrl, setPublicBaseUrl] = useState(() =>
     convexCard ? convexProductionOrigin : initialLandingUrl(),
@@ -1362,9 +1368,9 @@ export function MusicCardPrintEditor({
       o.selectedSongIndex < validTracks.length
     )
       setSelectedSongIndex(o.selectedSongIndex);
-    if (!youtubeOnly && typeof o.qrDestination === "string")
+    if (!localPrint && typeof o.qrDestination === "string")
       setQrDestination(o.qrDestination);
-    if (!youtubeOnly && typeof o.publicBaseUrl === "string")
+    if (!localPrint && typeof o.publicBaseUrl === "string")
       setPublicBaseUrl(o.publicBaseUrl);
     if (typeof o.title === "string") setTitle(o.title);
     if (typeof o.author === "string") setAuthor(o.author);
@@ -1440,12 +1446,12 @@ export function MusicCardPrintEditor({
     90;
   const previewCompactBack = backInsetEnabled && backInsetMm >= 7;
   const collectionCover =
-    (youtubeOnly &&
+    (localPrint &&
       (playlist.artworkUrl || playlist.coverImage || playlist.imageUrl)) ||
     getCollectionCover(playlist);
   const firstTrack = validTracks[0];
   const firstVideoId = videoIdFromTrack(firstTrack);
-  const initialCover = youtubeOnly
+  const initialCover = localPrint
     ? resolveCardCover({
         trackCover:
           firstTrack?.artworkUrl ||
@@ -1521,7 +1527,7 @@ export function MusicCardPrintEditor({
     const nextCover = resolveCardCover({
       trackCover:
         track.artworkUrl || track.cover || track.coverUrl || track.thumbnail,
-      collectionCover: youtubeOnly ? collectionCover : "",
+      collectionCover: localPrint ? collectionCover : "",
       youtubeCover: videoId
         ? `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`
         : "",
@@ -1550,8 +1556,8 @@ export function MusicCardPrintEditor({
     if (cardMode === "playlist") {
       const first = validTracks[0];
       if (!first) return [];
-      const url = youtubeOnly
-        ? youtubePrintUrl(validTracks)
+      const url = localPrint
+        ? localPrintUrl(validTracks, qrDestination)
         : convexCard
           ? convexPlayerUrl(
               convexProductionOrigin,
@@ -1649,7 +1655,7 @@ export function MusicCardPrintEditor({
             : "";
           const source = settings.image || "auto";
           const useOriginalCollectionCover =
-            youtubeOnly && source !== "general" && coverUri === initialCover;
+            localPrint && source !== "general" && coverUri === initialCover;
           const trackCover =
             cardMode === "single"
               ? coverUri
@@ -1709,8 +1715,8 @@ export function MusicCardPrintEditor({
           // Las selecciones multipista ya no deben producir el QR del manifiesto
           // JSON antiguo. Sin una publicación Convex, dejamos el enlace vacío y
           // la validación de impresión bloquea la tarjeta hasta publicarla.
-          const url = youtubeOnly
-            ? youtubePrintUrl(selectedIndices.map((i) => validTracks[i]))
+          const url = localPrint
+            ? localPrintUrl(selectedIndices.map((i) => validTracks[i]), qrDestination)
             : convexCard
               ? convexPlayerUrl(
                   convexProductionOrigin,
@@ -1745,7 +1751,7 @@ export function MusicCardPrintEditor({
             url,
             trackIndices: selectedIndices,
             selectionPublicId:
-              !youtubeOnly && multi && !selectionAlreadyPublished
+              !localPrint && multi && !selectionAlreadyPublished
                 ? groupId
                 : null,
             convexCollectionCardId: selectionAlreadyPublished
@@ -1763,7 +1769,7 @@ export function MusicCardPrintEditor({
     );
   }, [
     validTracks,
-    youtubeOnly,
+    localPrint,
     cardMode,
     qrDestination,
     publicBaseUrl,
@@ -2551,7 +2557,7 @@ export function MusicCardPrintEditor({
     const warnings = [];
     const active = cardEntries;
     const publicOrigin = normalizePublicBase(publicBaseUrl);
-    if (!youtubeOnly && (!publicOrigin || !/^https:\/\//i.test(publicOrigin)))
+    if (!localPrint && (!publicOrigin || !/^https:\/\//i.test(publicOrigin)))
       errors.push("La dirección pública de Shopp debe ser HTTPS.");
     if (!active.length) errors.push("No hay tarjetas válidas para imprimir.");
     if (active.some((c) => !String(c.title || "").trim()))
@@ -2572,7 +2578,7 @@ export function MusicCardPrintEditor({
           indices.some((index) => !validTracks[index])
         )
           errors.push(`Tarjeta ${n}: movimientos inexistentes o duplicados.`);
-        if (!youtubeOnly && !card.convexCollectionCardId)
+        if (!localPrint && !card.convexCollectionCardId)
           errors.push(
             `Tarjeta ${n}: publica la selección en Convex para generar su QR permanente.`,
           );
@@ -2611,7 +2617,7 @@ export function MusicCardPrintEditor({
   }, [
     cardEntries,
     publicBaseUrl,
-    youtubeOnly,
+    localPrint,
     validTracks,
     format,
     cardMode,
@@ -2672,7 +2678,7 @@ export function MusicCardPrintEditor({
         }
       }
       if (
-        !youtubeOnly &&
+        !localPrint &&
         cardMode === "playlist" &&
         qrDestination !== "youtube" &&
         !published
@@ -2691,8 +2697,8 @@ export function MusicCardPrintEditor({
         errors.length ? "Impresión bloqueada" : "Comprobación completada",
         errors.length
           ? `${errors.length} problema(s) que debes corregir antes de imprimir.`
-          : youtubeOnly
-            ? `Enlaces de YouTube preparados para impresión. ${warnings.length} aviso(s).`
+          : localPrint
+            ? `Enlaces preparados para impresión. ${warnings.length} aviso(s).`
             : `Sin errores bloqueantes. ${checked.size} manifiesto(s) de obra verificado(s), ${warnings.length} aviso(s).`,
         errors.length ? "warning" : "success",
       );
@@ -3104,11 +3110,11 @@ export function MusicCardPrintEditor({
                   ],
                   [
                     "playlist",
-                    youtubeOnly
+                    localPrint
                       ? "Una tarjeta para la playlist"
                       : "Playlist completa",
-                    youtubeOnly
-                      ? "Enlace a YouTube"
+                    localPrint
+                      ? "Enlace musical"
                       : "Un QR para toda la lista",
                     "list-outline",
                   ],
@@ -3210,7 +3216,7 @@ export function MusicCardPrintEditor({
                     </Pressable>
                   ))}
                 </View>
-                {youtubeOnly ? null : convexCard ? (
+                {localPrint ? null : convexCard ? (
                   <View
                     style={{
                       padding: 12,
@@ -3319,8 +3325,8 @@ export function MusicCardPrintEditor({
                   ? `${Math.min(cardEntries.length, 99)} canciones válidas; hasta 10 tarjetas por hoja A4.`
                   : cardMode === "single"
                     ? "Puedes elegir cuántas copias hacer desde el cuadro de impresión."
-                    : youtubeOnly
-                      ? "El QR abre la lista original de YouTube si está disponible o la primera pista de la colección local."
+                    : localPrint
+                      ? "Elige el reproductor en Destino del QR."
                       : "Publica la playlist en Convex para obtener un QR permanente de Shopp."}
               </Text>
             </View>
@@ -3336,9 +3342,23 @@ export function MusicCardPrintEditor({
                 </Text>
               </View>
             </View>
-            {youtubeOnly ? (
+            {localPrint ? (
               <View style={styles.infoBox}>
-                <Text style={styles.infoBoxTitle}>YouTube</Text>
+                <View style={styles.qrOptions}>
+                  {["shopp", "youtube"].map(value => {
+                    const selected = qrDestination === value;
+                    return (
+                      <Pressable key={value} accessibilityRole="radio"
+                        accessibilityState={{checked: selected}}
+                        onPress={() => setQrDestination(value)}
+                        style={[styles.qrOption, selected && styles.choiceTileActive]}>
+                        <Text style={{textAlign: "center", color: selected ? "#1d4ed8" : "#334155"}}>
+                          {selected ? "● " : "○ "}{value === "shopp" ? "Reproductor Shopp" : "YouTube"}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
                 <Text style={styles.infoBoxText}>
                   {targetUrl
                     ? `Enlace del QR: ${targetUrl}`
@@ -3475,7 +3495,7 @@ export function MusicCardPrintEditor({
                 ))}
               </View>
             )}
-            {!youtubeOnly &&
+            {!localPrint &&
               !convexCard &&
               !publishedPlaylistCard &&
               cardMode !== "playlist" && (
@@ -3501,7 +3521,7 @@ export function MusicCardPrintEditor({
                   </Text>
                 </View>
               )}
-            {!youtubeOnly && !convexCard && cardMode === "playlist" ? (
+            {!localPrint && !convexCard && cardMode === "playlist" ? (
               <View style={styles.infoBox}>
                 <Text style={styles.infoBoxTitle}>
                   Publicación permanente en Convex
@@ -4829,14 +4849,14 @@ export function MusicCardPrintEditor({
                     </View>
                   ) : null}
                   <Text style={styles.fieldLabel}>
-                    {youtubeOnly
+                    {localPrint
                       ? "Pistas incluidas en la tarjeta"
                       : "Pistas que reproducirá el QR"}{" "}
                     ({selectedTrackIndices.length})
                   </Text>
                   <Text style={styles.note}>
-                    {youtubeOnly
-                      ? "El QR abre la primera pista seleccionada o la lista original de YouTube si todas las pistas la comparten."
+                    {localPrint
+                      ? "Shopp admite hasta 20 vídeos o una lista de YouTube. YouTube abre la lista común o la primera pista."
                       : "Una pista: enlace original. Varias pistas: publica la selección en Convex para generar su QR permanente antes de imprimir."}
                   </Text>
                   {validTracks.map((track, trackIndex) => {
@@ -4903,7 +4923,7 @@ export function MusicCardPrintEditor({
                       </Text>
                     </Pressable>
                   ) : null}
-                  {!youtubeOnly && selectedTrackIndices.length > 1 ? (
+                  {!localPrint && selectedTrackIndices.length > 1 ? (
                     <View
                       style={{
                         gap: 7,
@@ -5574,6 +5594,18 @@ const styles = StyleSheet.create({
   subsectionTitle: { fontSize: 14, fontWeight: "700", color: "#334155" },
   sectionDivider: { height: 1, backgroundColor: "#e2e8f0", marginVertical: 3 },
   choicesGrid: { flexDirection: "row", flexWrap: "wrap", gap: 9 },
+  qrOptions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  qrOption: {
+    flexBasis: 154,
+    flexGrow: 1,
+    minHeight: 44,
+    justifyContent: "center",
+    padding: 10,
+    borderRadius: 0,
+    borderWidth: 2,
+    borderColor: "#dbe3ed",
+    backgroundColor: "#fff",
+  },
   choiceTile: {
     flexBasis: 190,
     flexGrow: 1,
