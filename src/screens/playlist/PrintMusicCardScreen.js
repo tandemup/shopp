@@ -1,6 +1,7 @@
+import { API_BASE_URL } from "../../api/config";
 import DialogHost from "@/src/components/ui/alert/DialogHost";
-import { safeConfirm } from "@/src/components/ui/alert/safeAlert";
-import { apiClient } from "../../api/httpClient";
+import { safeAlert, safeConfirm } from "@/src/components/ui/alert/safeAlert";
+import { QR_API, productionRequest, verifyPublicCards } from "../../services/qrProduction";
 import { publicCardId } from "../../services/musicQr";
 import { preparePublicCards } from "../../services/preparePublicCards";
 import { COLORS } from "@/src/constants/colors";
@@ -737,7 +738,7 @@ function localPrintUrl(tracks, destination, title, author) {
 }
 
 export function MusicCardPrintEditor({
-  publicationToken = null,
+  publicationToken: appToken = null,
   playlist = {},
   convexCard = null,
   isClassical = false,
@@ -1557,6 +1558,38 @@ export function MusicCardPrintEditor({
   const [savingCards,setSavingCards] = useState(false);
   const [myCards,setMyCards] = useState(null);
   const [publishError,setPublishError] = useState("");
+  const directProduction = API_BASE_URL.replace(/\/+$/, "") === QR_API;
+  const [qrSession,setQrSession] = useState(null);
+  const [qrEmail,setQrEmail] = useState("");
+  const [qrPassword,setQrPassword] = useState("");
+  const publicationToken = directProduction ? appToken : (appToken && qrSession?.token);
+  const trustedOrigin = typeof window !== "undefined" &&
+    (window.location.origin === DEFAULT_LANDING_URL ||
+      ["localhost","127.0.0.1"].includes(window.location.hostname));
+  useEffect(()=>{
+    setPublication(null);
+    setMyCards(null);
+    setQrPassword("");
+    setQrSession(null);
+  },[appToken]);
+  useEffect(()=>{
+    if (!qrSession) return;
+    return ()=>{ productionRequest("api/v1/auth/logout",{method:"POST",accessToken:qrSession.token}).catch(()=>{}); };
+  },[qrSession]);
+  async function loginProduction() {
+    if (savingCards || !trustedOrigin) return;
+    setSavingCards(true);
+    setPublishError("");
+    setQrPassword("");
+    try {
+      const result = await productionRequest("api/v1/auth/login",{
+        method:"POST",body:{email:qrEmail.trim(),password:qrPassword}
+      });
+      if (!result.token || !result.user?.email) throw new Error("Sesión de producción incorrecta.");
+      setQrSession({token:result.token,email:result.user.email});
+    } catch (error) { setPublishError(error.message); }
+    finally { setSavingCards(false); }
+  }
   const wantsPublication = localPrint && fullQr;
   const draftEntries = useMemo(() => {
     const origin = normalizePublicBase(publicBaseUrl);
@@ -1801,7 +1834,7 @@ export function MusicCardPrintEditor({
     includePublicLyrics,
   ]);
   const publicationReady = Boolean(publicationToken && publication &&
-    publication.entries === draftEntries && publication.withCover === withCover);
+    publication.token === publicationToken && publication.lyrics === includePublicLyrics && publication.entries === draftEntries && publication.withCover === withCover);
   const cardEntries = useMemo(() => {
     if (!wantsPublication) return draftEntries;
     return draftEntries.map((entry,i) => ({...entry,url:publicationReady
@@ -1823,23 +1856,41 @@ export function MusicCardPrintEditor({
         throw new Error("No hay letras disponibles. Guarda el LRC en la pista o desmarca la opción de letras.");
       const covers = cards.filter(c=>c.coverUrl).length;
       if (withCover && !covers) throw new Error("Selecciona una carátula local o desmarca la opción de carátula.");
+      const bytes = new TextEncoder().encode(JSON.stringify({cards})).length;
+      const sizeLabel = Math.ceil(bytes/1024) + " KiB";
+      if (bytes > 12*1024*1024)
+        throw new Error("La selección ocupa " + sizeLabel + " y supera los 12 MiB. Publica menos tarjetas a la vez.");
       const detail = [cards.length === 1 ? "1 ficha" : cards.length + " fichas",
         count === 1 ? "1 letra" : count + " letras",
         covers === 1 ? "1 carátula" : covers + " carátulas"].join(" · ");
       safeConfirm(
-        "¿Publicar o actualizar las fichas?",
-        detail + "\n\nSi ya publicaste esta selección, se sustituirán sus datos y se eliminarán las letras o carátulas que ahora omitas.\n\nCualquiera con el enlace podrá acceder.",
+        "¿Publicar o actualizar en Heroku?",
+        "Producción · " + (qrSession?.email || "Sesión de Shopp") + "\n" + detail + " · " + sizeLabel + "\n\nSi ya publicaste esta selección, se sustituirán sus datos y se eliminarán las letras o carátulas que ahora omitas.\n\nCualquiera con el enlace podrá acceder.",
         async () => {
           setSavingCards(true);
           try {
             const path = "api/v1/public-music-cards/" + (isClassical ? "classical" : "playlist");
-            const {ids} = await apiClient.request(path,{method:"POST",accessToken:publicationToken,body:{cards}});
+            setPublication(null);
+            const {ids} = await productionRequest(path,{method:"POST",accessToken:publicationToken,body:{cards}});
             if (!Array.isArray(ids) || ids.length!==cards.length || !ids.every(id=>publicCardId.test(id)))
               throw new Error("Respuesta de publicación incorrecta.");
             setMyCards(null);
-            setPublication({entries:draftEntries,withCover,ids,detail});
+            await verifyPublicCards(ids,cards);
+            setPublication({entries:draftEntries,withCover,ids,detail,lyrics:includePublicLyrics,token:publicationToken});
           } catch (error) {
-            setPublishError(error.message || "No se pudo publicar.");
+            if (error.status === 413 || error.status === 404) {
+              let reason = error.status === 404 ? "No se encontró la ruta de publicación." : "El servidor rechazó el tamaño del envío.";
+              try {
+                const limits = await productionRequest("api/v1/public-music-cards/status/limits");
+                if (limits?.maxBytes) reason += " La API de tarjetas anuncia un límite de " + limits.maxBytes/1024 + " KiB.";
+              } catch (probe) {
+                if (probe.status === 404) reason += " La API no tiene la comprobación nueva. Revisa la versión del servidor y EXPO_PUBLIC_API_URL.";
+              }
+              if (error.details?.limit) reason += " Límite aplicado: " + error.details.limit/1024 + " KiB.";
+              const message = reason + " Envío: " + sizeLabel + ". API: " + QR_API;
+              setPublishError(message);
+              safeAlert("No se pudo publicar el QR",message);
+            } else setPublishError(error.message || "No se pudo publicar.");
           } finally {
             setSavingCards(false);
           }
@@ -1855,18 +1906,18 @@ export function MusicCardPrintEditor({
     setSavingCards(true);
     setPublishError("");
     try {
-      const result = await apiClient.request("api/v1/public-music-cards/mine/"+(isClassical?"classical":"playlist"),{accessToken:publicationToken});
+      const result = await productionRequest("api/v1/public-music-cards/mine/"+(isClassical?"classical":"playlist"),{accessToken:publicationToken});
       setMyCards(result.cards);
     } catch (e) {setPublishError(e.message);}
     finally {setSavingCards(false);}
   }
   function withdrawCard(id) {
     if (!publicationToken || savingCards) return;
-    safeConfirm("¿Retirar esta ficha?", "El QR impreso dejará de funcionar.", async () => {
+    safeConfirm("¿Retirar esta ficha de producción?", "El QR impreso dejará de funcionar.", async () => {
       setSavingCards(true);
       try {
   
-        await apiClient.request("api/v1/public-music-cards/"+id,{method:"DELETE",accessToken:publicationToken});
+        await productionRequest("api/v1/public-music-cards/"+id,{method:"DELETE",accessToken:publicationToken});
         if (publication?.ids.includes(id)) setPublication(null);
         setMyCards(items=>items?.filter(item=>item.id!==id) || null);
         setPublishError("Ficha retirada. Volver a publicarla generará un enlace nuevo.");
@@ -2859,6 +2910,7 @@ export function MusicCardPrintEditor({
   };
 
   const print = async () => {
+    if (wantsPublication && !publicationReady) return;
     if (Platform.OS !== "web" || typeof window === "undefined" || !targetUrl)
       return;
     if (
@@ -3438,8 +3490,24 @@ export function MusicCardPrintEditor({
                   ))}
                 </View>
                 {!fullQr ? <Text style={styles.infoBoxText}>Enlace directo sin publicar letras ni carátula.</Text> :
-                  !publicationToken ? <Text style={styles.infoBoxText}>Inicia sesión con la cuenta propietaria para publicar.</Text> :
+                  !publicationToken ? (
+                    !appToken || directProduction ? <Text>Inicia sesión en Shopp con la cuenta propietaria para publicar.</Text> :
+                    !trustedOrigin ? <Text>Para publicar abre Shopp desde localhost en tu Mac o desde la web de producción.</Text> :
+                    <View style={{gap:10}}>
+                      <Text style={styles.infoBoxText}>Acceso a Heroku para QR públicos. Usa tu cuenta de producción. Tu sesión de Docker seguirá abierta.</Text>
+                      <TextInput style={styles.input} placeholder="Correo de producción" autoCapitalize="none" keyboardType="email-address" value={qrEmail} onChangeText={setQrEmail}/>
+                      <TextInput style={styles.input} placeholder="Contraseña de producción" secureTextEntry value={qrPassword} onChangeText={setQrPassword}/>
+                      <Pressable style={styles.button} disabled={savingCards || !qrEmail.trim() || !qrPassword} onPress={loginProduction}>
+                        <Text style={styles.buttonText}>{savingCards?"Conectando…":"Entrar en producción"}</Text>
+                      </Pressable>
+                      {!!publishError && <Text accessibilityRole="alert" style={{color:"#b91c1c"}}>{publishError}</Text>}
+                    </View>
+                  ) :
                   <>
+                    <Text style={styles.infoBoxText}>QR público · Heroku {qrSession?.email}</Text>
+                    {qrSession && <Pressable disabled={savingCards} onPress={()=>{setQrSession(null);setPublication(null);setMyCards(null);setPublishError("");}}>
+                      <Text style={{color:"#1d4ed8",paddingVertical:8}}>Cerrar sesión de publicación</Text>
+                    </Pressable>}
                     {cardMode==="songs" && <Pressable accessibilityRole="button" disabled={savingCards} onPress={()=>setPrepareCardsOpen(true)}>
                       <Text style={{color:"#1d4ed8",paddingVertical:8}}>Preparar selección antes de publicar</Text>
                     </Pressable>}
@@ -3456,14 +3524,14 @@ export function MusicCardPrintEditor({
                     <Pressable accessibilityRole="button" disabled={savingCards} onPress={publishCards} style={styles.button}>
                       <Text style={styles.buttonText}>{savingCards?"Guardando…":"Publicar o actualizar QR"}</Text>
                     </Pressable>
-                    <Text style={styles.infoBoxText}>{publicationReady ? "Publicado. "+publication.detail : "Publica la selección actual antes de imprimir."}</Text>
+                    <Text style={styles.infoBoxText}>{publicationReady ? "Verificado en Heroku. "+publication.detail : "Publica la selección actual antes de imprimir."}</Text>
                     <Pressable onPress={listCards} disabled={savingCards} accessibilityRole="button">
                       <Text style={{color:"#1d4ed8",paddingVertical:8}}>{myCards?"Ocultar fichas":"Mis fichas publicadas"}</Text>
                     </Pressable>
                     {publicationReady && targetUrl && typeof window !== "undefined" && window.location.origin !== DEFAULT_LANDING_URL &&
-                      <Pressable onPress={()=>window.open("/"+new URL(targetUrl).search,"_blank","noopener,noreferrer")} accessibilityRole="link">
-                        <Text style={{color:"#1d4ed8",paddingVertical:8}}>Probar ficha en este entorno</Text>
-                        <Text style={styles.infoBoxText}>El QR impreso abre ramworks.netlify.app. Comprueba que usa la misma API antes de imprimir.</Text>
+                      <Pressable onPress={()=>window.open(targetUrl,"_blank","noopener,noreferrer")} accessibilityRole="link">
+                        <Text style={{color:"#1d4ed8",paddingVertical:8}}>Abrir ficha pública en Netlify</Text>
+                        <Text style={styles.infoBoxText}>Comprueba el reproductor antes de imprimir.</Text>
                       </Pressable>}
                     {myCards?.length===0 && <Text>No hay fichas publicadas.</Text>}
                     {myCards?.map(item=>(
