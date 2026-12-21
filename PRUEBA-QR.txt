@@ -1,0 +1,8 @@
+Actualización sobre Shopp-QR-Heroku con Shopp-QR-gris. Copia src y shopp-node-postgres sobre las carpetas correspondientes del proyecto. No se requiere migración SQL.
+Despliega primero el servidor en Heroku. Después ejecuta npx expo start --web -c desde la raíz de Shopp.
+Incluso en localhost se publica en producción. Usa contenido de prueba.
+1. Prepara una ficha y pulsa Crear tarjeta nueva con otro QR. Anota el identificador y guarda el enlace.
+2. Añade letras y carátula, marca ambas opciones. Prepara una sola ficha.
+3. En Mis fichas publicadas pulsa Actualizar junto al identificador anterior. Revisa el destino antes de confirmar. Se reemplaza la ficha completa.
+4. Abre el enlace original y verifica el contenido y que el número de fichas no cambió.
+Automático conserva el comportamiento anterior por selección. No enlaza las copias creadas con otro QR. Para editar una copia, utiliza siempre Actualizar en su fila. Si cambias las canciones, la asociación automática original tampoco cambia.
