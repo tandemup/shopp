@@ -88,7 +88,8 @@ export function validatePlaylistBackupV2(payload, expectedType, { minimumTracks 
         videoId: parsedUrl.videoId || undefined,
         playlistId: parsedUrl.playlistId || undefined,
         title: String(track.title || '').trim() || `Elemento ${i+1}`,
-        ...(preserveArtwork && isPlaylistArtwork(track.artworkUrl) ? { artworkUrl: track.artworkUrl } : {}),
+        ...(preserveArtwork && [track.artworkUrl, track.coverImage, track.imageUrl].some(isPlaylistArtwork)
+          ? { artworkUrl: [track.artworkUrl, track.coverImage, track.imageUrl].find(isPlaylistArtwork) } : {}),
         ...(translated ? { translationLrc: { fileName: translated.fileName, text: translated.text } } : {}),
         lyricsBackup: backup || null,
         lyricsDisabled: !backup && track.lyricsDisabled === true,
@@ -105,7 +106,7 @@ export function validatePlaylistBackupV2(payload, expectedType, { minimumTracks 
       throw new Error(`Catálogo de obras inválido en «${playlist.title}».`);
     }
     return {
-      ...(preserveArtwork && expectedType.includes('classical') ? {
+      ...(preserveArtwork ? {
         artworkUrl: [playlist.artworkUrl, playlist.coverImage, playlist.imageUrl].find(isPlaylistArtwork) || '',
       } : {}),
       ...(expectedType.includes('classical') ? { works: works.map(work => ({

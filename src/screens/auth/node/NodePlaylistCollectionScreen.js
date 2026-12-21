@@ -18,6 +18,7 @@ import { getPlaylistArtworkSize, preparePickedPlaylistArtwork, preparePlaylistAr
 import { readPlaylistImportAsset } from '@/src/services/playlistArchiveImport';
 import { validatePlaylistImport } from '@/src/services/playlistImportV2';
 import { importPlaylistsLocally } from '@/src/services/playlistLocalImport';
+import { verifyArtworkBackup } from '@/src/services/verifyArtworkBackup';
 import { makePlaylistBackupV2 } from '@/src/services/playlistBackupV2';
 import * as localRepo from '@/src/storage/playlists/playlistRepository';
 import { getLocalLyrics, newLyricsStorageKey } from '@/src/storage/lyricsStorage';
@@ -665,12 +666,12 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
       : isClassical ? 'shopp-musica-clasica' : 'shopp-music-playlist';
     setExportNameFocused(false);
     setExportName(normalizePlaylistFilename(suggestedName));
-    setExportRequest({ item });
+    setExportRequest({ item, includeArtwork: false });
   };
 
   const confirmExport = async () => {
     if (busy || !exportRequest || !normalizePlaylistFilename(exportName)) return;
-    const { item } = exportRequest;
+    const { item, includeArtwork } = exportRequest;
     setExportRequest(null);
     setBusy(true);
     setError(''); setMessage('');
@@ -678,10 +679,31 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
       const current = item ? [item] : await localRepo.list(collection);
       if (!current.length) throw new Error('No hay playlists locales que exportar.');
       const backup = await makePlaylistBackupV2(
-        current.map(withoutPlaylistArtwork),
+        includeArtwork ? current.map(({ localOwnerId, ...playlist }) => playlist) : current.map(withoutPlaylistArtwork),
         item ? backupType : `${backupType}s`,
         { single: Boolean(item), allowRemoteLyrics: false },
       );
+      if (includeArtwork) {
+        const result = await verifyArtworkBackup(backup);
+        const restored = validatePlaylistImport(result.backup, backupType, { preserveArtwork: true });
+        const entries = item ? [result.backup] : result.backup.playlists;
+        entries.forEach((entry, i) => {
+          const check = (source, target) => {
+            const cover = source.artworkUrl || source.coverImage || source.imageUrl;
+            if (cover && target.artworkUrl !== cover)
+              throw new Error(`Carátula incompatible en «${entry.title}». Usa JPG, PNG o WebP de hasta 2 MB, o un enlace HTTPS.`);
+            if (source.lyricsBackup?.text !== target.lyricsBackup?.text ||
+                source.translationLrc?.text !== target.translationLrc?.text)
+              throw new Error(`No se pudo verificar la letra o la traducción en «${entry.title}».`);
+          };
+          check(entry, restored[i]);
+          entry.tracks.forEach((track, j) => check(track, restored[i].tracks[j]));
+        });
+        await savePlaylistJson(exportName, result.backup);
+        setMessage("JSON verificado. Imágenes incrustadas: " + result.count +
+          " · Únicas: " + result.unique + " · Enlaces externos: " + result.links + ". Comprueba la carpeta de descargas.");
+        return;
+      }
       const saved = await savePlaylistJson(exportName, backup);
       if (saved) {
         setMessage(item
@@ -1265,6 +1287,14 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
                   style={styles.exportInput}
                 />
               </View>
+              {Platform.OS === 'web' ? (
+                  <Pressable accessibilityRole="checkbox" accessibilityState={{checked: !!exportRequest.includeArtwork}}
+                    onPress={()=>setExportRequest(prev=>({...prev,includeArtwork: !prev.includeArtwork}))}
+                    style={{flexDirection:'row',alignItems:'center',gap:8,minHeight:44}}>
+                    <Ionicons name={exportRequest.includeArtwork?'checkbox':'square-outline'} color="#2563eb" size={22}/>
+                    <Text style={{flex:1,color:'#334155'}}>Incluir carátulas en el JSON</Text>
+                  </Pressable>
+                ) : null}
               {!normalizePlaylistFilename(exportName) ? (
                 <Text accessibilityLiveRegion="polite" style={styles.exportError}>
                   Escribe un nombre de archivo válido.
@@ -1274,7 +1304,7 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
                   Se guardará como: {normalizePlaylistFilename(exportName)}
                 </Text>
               ) : (
-                <Text style={styles.exportHint}>Archivo JSON · Sin carátulas</Text>
+                <Text style={styles.exportHint}>{exportRequest.includeArtwork ? "Las imágenes locales se incrustan. Las externas conservan su enlace HTTPS." : "Archivo JSON · Sin carátulas"}</Text>
               )}
             </View>
 
