@@ -13,11 +13,16 @@ async function coverForCard(uri) {
   image.src = uri;
   await image.decode();
   const canvas = document.createElement('canvas');
-  const scale = Math.min(1,512/Math.max(image.naturalWidth,image.naturalHeight));
-  canvas.width = Math.max(1,Math.round(scale*image.naturalWidth));
-  canvas.height = Math.max(1,Math.round(scale*image.naturalHeight));
-  canvas.getContext('2d').drawImage(image,0,0,canvas.width,canvas.height);
-  return canvas.toDataURL('image/jpeg',0.88);
+  // Mantener la resolución original siempre que quepa en el presupuesto por ficha.
+  for (const [side,quality] of [[512,0.88],[512,0.8],[448,0.78],[384,0.74],[320,0.7]]) {
+    const scale = Math.min(1,side/Math.max(image.naturalWidth,image.naturalHeight));
+    canvas.width = Math.max(1,Math.round(scale*image.naturalWidth));
+    canvas.height = Math.max(1,Math.round(scale*image.naturalHeight));
+    canvas.getContext('2d').drawImage(image,0,0,canvas.width,canvas.height);
+    const data = canvas.toDataURL('image/jpeg',quality);
+    if (data.startsWith('data:image/jpeg;base64,') && data.length <= 384*1024) return data;
+  }
+  throw new Error('No se pudo preparar la carátula. Prueba con otra imagen.');
 }
 
 export async function preparePublicCards({entries,tracks,playlistId,mode,includeLyrics,includeCover,
