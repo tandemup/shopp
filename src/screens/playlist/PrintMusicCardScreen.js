@@ -1841,7 +1841,13 @@ export function MusicCardPrintEditor({
       ? DEFAULT_LANDING_URL + "/?shoppCard=1&pg=" + publication.ids[i] : ""}));
   }, [wantsPublication,draftEntries,publicationReady,publication]);
 
-  async function publishCards() {
+  async function publishCards(target = null) {
+    const creating = target === "new";
+    const editing = target && !creating;
+    if (editing && draftEntries.length !== 1) {
+      setPublishError("Para actualizar un QR prepara una sola ficha. Puede contener varias canciones.");
+      return;
+    }
     if (!publicationToken || savingCards) return;
     setSavingCards(true);
     setPublishError("");
@@ -1864,19 +1870,21 @@ export function MusicCardPrintEditor({
         count === 1 ? "1 letra" : count + " letras",
         covers === 1 ? "1 carátula" : covers + " carátulas"].join(" · ");
       safeConfirm(
-        "¿Publicar o actualizar en Heroku?",
-        "Producción · " + (qrSession?.email || "Sesión de Shopp") + "\n" + detail + " · " + sizeLabel + "\n\nSi ya publicaste esta selección, se sustituirán sus datos y se eliminarán las letras o carátulas que ahora omitas.\n\nCualquiera con el enlace podrá acceder.",
+        editing ? "¿Reemplazar "+target.title+" · "+target.id.slice(0,8)+"?" : creating ? "¿Crear QR nuevos en Heroku?" : "¿Publicar o actualizar en Heroku?",
+        "Producción · " + (qrSession?.email || "Sesión de Shopp") + "\n" + detail + " · " + sizeLabel + "\n\n" + (editing ? "Se conservará el QR y se sustituirá todo su contenido por «"+cards[0].title+"». Se eliminarán las letras y carátulas omitidas." : creating ? "Cada ficha tendrá otro QR aunque ya exista una igual." : "Se usará la selección original. Si no existe se creará un QR. Se eliminarán las letras y carátulas omitidas.") + "\n\nCualquiera con el enlace podrá acceder.",
         async () => {
           setSavingCards(true);
           try {
-            const path = "api/v1/public-music-cards/" + (isClassical ? "classical" : "playlist");
+            const collection = isClassical ? "classical" : "playlist";
+            const path = "api/v1/public-music-cards/" + (target ? "manual/"+collection+"/"+(creating ? "new" : target.id) : collection);
             setPublication(null);
             const {ids} = await productionRequest(path,{method:"POST",accessToken:publicationToken,body:{cards}});
             if (!Array.isArray(ids) || ids.length!==cards.length || !ids.every(id=>publicCardId.test(id)))
               throw new Error("Respuesta de publicación incorrecta.");
+            if (editing && ids[0] !== target.id) throw new Error("No se pudo confirmar el mismo QR.");
             setMyCards(null);
             await verifyPublicCards(ids,cards);
-            setPublication({entries:draftEntries,withCover,ids,detail,lyrics:includePublicLyrics,token:publicationToken});
+            setPublication({entries:draftEntries,withCover,ids,detail:detail+" · "+ids.map(id=>id.slice(0,8)).join(", "),lyrics:includePublicLyrics,token:publicationToken});
           } catch (error) {
             if (error.status === 413 || error.status === 404) {
               let reason = error.status === 404 ? "No se encontró la ruta de publicación." : "El servidor rechazó el tamaño del envío.";
@@ -3495,8 +3503,8 @@ export function MusicCardPrintEditor({
                     !trustedOrigin ? <Text>Para publicar abre Shopp desde localhost en tu Mac o desde la web de producción.</Text> :
                     <View style={{gap:10}}>
                       <Text style={styles.infoBoxText}>Acceso a Heroku para QR públicos. Usa tu cuenta de producción. Tu sesión de Docker seguirá abierta.</Text>
-                      <TextInput style={styles.input} placeholder="Correo de producción" autoCapitalize="none" keyboardType="email-address" value={qrEmail} onChangeText={setQrEmail}/>
-                      <TextInput style={styles.input} placeholder="Contraseña de producción" secureTextEntry value={qrPassword} onChangeText={setQrPassword}/>
+                      <TextInput style={styles.input} placeholder="Correo de producción" placeholderTextColor="#9CA3AF" autoCapitalize="none" keyboardType="email-address" value={qrEmail} onChangeText={setQrEmail}/>
+                      <TextInput style={styles.input} placeholder="Contraseña de producción" placeholderTextColor="#9CA3AF" secureTextEntry value={qrPassword} onChangeText={setQrPassword}/>
                       <Pressable style={styles.button} disabled={savingCards || !qrEmail.trim() || !qrPassword} onPress={loginProduction}>
                         <Text style={styles.buttonText}>{savingCards?"Conectando…":"Entrar en producción"}</Text>
                       </Pressable>
@@ -3521,10 +3529,14 @@ export function MusicCardPrintEditor({
                         <Text style={{flexShrink:1}}>{label}</Text>
                       </Pressable>
                     ))}
-                    <Pressable accessibilityRole="button" disabled={savingCards} onPress={publishCards} style={styles.button}>
-                      <Text style={styles.buttonText}>{savingCards?"Guardando…":"Publicar o actualizar QR"}</Text>
+                    <Pressable accessibilityRole="button" disabled={savingCards} onPress={()=>publishCards()} style={styles.button}>
+                      <Text style={styles.buttonText}>{savingCards?"Guardando…":"Automático · publicar o actualizar por selección"}</Text>
                     </Pressable>
                     <Text style={styles.infoBoxText}>{publicationReady ? "Verificado en Heroku. "+publication.detail : "Publica la selección actual antes de imprimir."}</Text>
+                    <Pressable disabled={savingCards} accessibilityRole="button" onPress={()=>publishCards("new")}>
+                      <Text style={{color:"#1d4ed8",paddingVertical:12}}>Crear tarjeta nueva con otro QR</Text>
+                    </Pressable>
+                    <Text style={styles.infoBoxText}>Para conservar un QR concreto, abre Mis fichas y pulsa Actualizar junto a su identificador.</Text>
                     <Pressable onPress={listCards} disabled={savingCards} accessibilityRole="button">
                       <Text style={{color:"#1d4ed8",paddingVertical:8}}>{myCards?"Ocultar fichas":"Mis fichas publicadas"}</Text>
                     </Pressable>
@@ -3539,6 +3551,9 @@ export function MusicCardPrintEditor({
                         <Pressable style={{flex:1}} accessibilityRole="link"
                           onPress={()=>openCardQrDestination(DEFAULT_LANDING_URL+"/?shoppCard=1&pg="+item.id)}>
                           <Text style={{color:"#1d4ed8"}}>{item.title || "Tarjeta"} · {item.id.slice(0,8)}</Text>
+                        </Pressable>
+                        <Pressable onPress={()=>publishCards(item)} disabled={savingCards} accessibilityRole="button">
+                          <Text style={{color:"#1d4ed8",paddingVertical:12}}>Actualizar</Text>
                         </Pressable>
                         <Pressable onPress={()=>withdrawCard(item.id)} disabled={savingCards} accessibilityRole="button">
                           <Text style={{color:"#b91c1c",padding:10}}>Retirar</Text>
