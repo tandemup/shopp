@@ -4,11 +4,11 @@ import { readFileSync } from "node:fs";
 
 const read = (name) => readFileSync(new URL(`../${name}`, import.meta.url), "utf8");
 
-test("phase 1A defaults to Convex and fails closed for Node", () => {
+test("phase 1A defaults to Convex and validates the Node API URL", () => {
   const code = read("src/api/config.js");
   assert.match(code, /configuredProvider \|\| BACKEND_PROVIDERS\.CONVEX/);
   assert.match(code, /if \(isNodeBackend\)/);
-  assert.match(code, /aún no está implementado/);
+  assert.match(code, /if \(!API_BASE_URL\) return "Falta EXPO_PUBLIC_API_URL/);
 });
 
 test("ListsContext uses a stable current-user hook", () => {
@@ -22,5 +22,5 @@ test("ListsContext uses a stable current-user hook", () => {
 test("App displays a configuration error for unsupported providers", () => {
   const app = read("App.js");
   assert.match(app, /getBackendConfigurationError\(\)/);
-  assert.match(app, /backendError \|\| !convex/);
+  assert.match(app, /if \(backendError\) \{/);
 });

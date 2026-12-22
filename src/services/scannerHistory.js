@@ -2,6 +2,7 @@
 
 import { Platform } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { normalizeScannedProduct } from "@/src/utils/scannedProductModel";
 
 /* -------------------------------------------------
    Storage key
@@ -96,7 +97,7 @@ function normalizeHistoryItem(item) {
 
     scanCount: Number(safeItem.scanCount ?? 1),
 
-    ...safeItem,
+    ...normalizeScannedProduct(safeItem, barcode),
 
     /*
      * Reaplicamos los campos esenciales después del spread para

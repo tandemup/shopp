@@ -32,6 +32,7 @@ export async function preparePublicCards({entries,tracks,playlistId,mode,include
   const cards = [];
   for (const entry of entries) {
     const indices = entry.trackIndices || tracks.map((_,i)=>i);
+    if (!indices.length || indices.length > 200) throw new Error("Cada tarjeta admite de 1 a 200 pistas.");
     const selected = [];
     for (const i of indices) {
       const t = tracks[i];

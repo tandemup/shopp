@@ -3,8 +3,8 @@ export function publicCard(input) {
   const fail = message => { throw new Error(message); };
   if (!/^[a-f0-9]{64}$/.test(input?.key || '') || typeof input.key !== 'string')
     fail('Identificador de edición incorrecto.');
-  if (!Array.isArray(input.tracks) || !input.tracks.length || input.tracks.length > 20)
-    fail('Cada tarjeta admite de 1 a 20 pistas.');
+  if (!Array.isArray(input.tracks) || !input.tracks.length || input.tracks.length > 200)
+    fail('Cada tarjeta admite de 1 a 200 pistas.');
   const tracks = input.tracks.map(track => {
     const video = typeof track?.videoId === 'string' && /^[\w-]{11}$/.test(track.videoId);
     const list = typeof track?.playlistId === 'string' && /^[\w-]{10,120}$/.test(track.playlistId);

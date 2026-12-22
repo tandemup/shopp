@@ -230,7 +230,8 @@ export default function PublicMusicCardScreen() {
         if (card?.id !== id || !Array.isArray(card.tracks)) throw new Error("Ficha incorrecta.");
         const cover = typeof card.coverUrl === "string" && card.coverUrl.length <= 2800000 &&
           /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(card.coverUrl) ? card.coverUrl : "";
-        const tracks = card.tracks.slice(0,20).map(normalizeTrack).filter(Boolean)
+        if (card.tracks.length > 200) throw new Error("La tarjeta supera las 200 pistas.");
+        const tracks = card.tracks.map(normalizeTrack).filter(Boolean)
           .map(track => ({...track,coverUrl:cover || track.coverUrl}));
         if (!tracks.length) throw new Error("La tarjeta no contiene pistas válidas.");
         setData({title:clean(card.title || tracks[0].title),author:clean(card.author,100),tracks});

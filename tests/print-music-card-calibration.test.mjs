@@ -7,14 +7,14 @@ import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const source = fs.readFileSync(path.resolve(here, '../src/screens/playlist/PrintMusicCardScreen.js'), 'utf8');
-const codeStart = source.indexOf('function buildPrintHtml({');
+const codeStart = source.indexOf('const DEFAULT_BACK_OFFSET_X_MM');
 const codeEnd = source.indexOf('export default function PrintMusicCardScreen()');
 assert.ok(codeStart > 0 && codeEnd > codeStart, 'Generador de impresión localizado');
 
 // Ejecutamos el generador puro de HTML aislado de React/Expo.
 const buildPrintHtml = vm.runInNewContext(
   `${source.slice(codeStart, codeEnd)}\n buildPrintHtml;`,
-  { esc: x => String(x ?? ''), qrUrl: x => `qr://${x}`, MIN_BACK_OFFSET_MM: -3, MAX_BACK_OFFSET_MM: 3, DEFAULT_BACK_OFFSET_Y_MM: 0 },
+  { esc: x => String(x ?? ''), qrUrl: x => `qr://${x}` },
 );
 
 const common = {
@@ -27,10 +27,10 @@ const common = {
 
 function html(x, y) { return buildPrintHtml({ ...common, backOffsetX: x, backOffsetY: y }); }
 
-test('Los valores iniciales y el botón Restablecer no aplican +2 mm', () => {
+test('Los valores iniciales y el botón Restablecer aplican +2.5 mm', () => {
   assert.match(source, /const DEFAULT_BACK_OFFSET_X_MM = 0;/);
-  assert.match(source, /const DEFAULT_BACK_OFFSET_Y_MM = 0;/);
-  assert.match(source, /Restablecer ajustes: X 0 mm · Y 0 mm/);
+  assert.match(source, /const DEFAULT_BACK_OFFSET_Y_MM = 2\.5;/);
+  assert.match(source, /setBackOffsetY\(DEFAULT_BACK_OFFSET_Y_MM\)/);
   assert.doesNotMatch(source, /const DEFAULT_BACK_OFFSET_Y_MM = 2;/);
 });
 

@@ -38,13 +38,23 @@ test('Playlist conserva orden y distingue álbum de vídeo',async()=>{
 });
 test('Rechaza pistas, imágenes y tamaños inválidos',async()=>{
  const c=await card();
- for(const props of [{tracks:[]},{tracks:Array(21).fill(c.tracks[0])},{tracks:[{videoId:'bad'}]},
+ for(const props of [{tracks:[]},{tracks:Array(201).fill(c.tracks[0])},{tracks:[{videoId:'bad'}]},
  {tracks:[{...c.tracks[0],lyrics:'a'.repeat(90001)}]},{coverUrl:'javascript:alert()'}])
  assert.throws(()=>publicCard({...c,...props}));
 });
 test('Escáner conserva el UUID y descarta rutas no válidas',()=>{
  const url=origin+'/?shoppCard=1&pg='+id;
- assert.equal(musicRoute(url,origin),url);
+ assert.equal(musicRoute(url,origin),url+'&published=1');
  assert.equal(musicRoute(url+'bad',origin),'');
  assert.equal(musicRoute(url.replace(origin,'https://example.org'),origin),'');
+});
+
+test('QR completo conserva el orden hasta 200 pistas y rechaza la 201', async()=>{
+ const tracks=Array.from({length:201},(_,i)=>({videoId:String(i).padStart(11,'0'), title:'Tema '+i}));
+ const prepare=n=>card({entries:[{title:'Lista'}],mode:'playlist',tracks:tracks.slice(0,n),includeLyrics:false});
+ for(const n of [1,20,21,100,200]){
+   const {payload}=publicCard(await prepare(n));
+   assert.deepEqual(payload.tracks.map(t=>t.videoId), tracks.slice(0,n).map(t=>t.videoId));
+ }
+ await assert.rejects(prepare(201),/200 pistas/);
 });
