@@ -16,6 +16,7 @@ test("los diálogos web y nativos siguen rutas separadas", async () => {
     resolve(root, "src/components/ui/alert/safeAlert.js"),
     {
       replacements: [
+        [/^import .*from "@\/src\/i18n";/m, "const tr = value => value;"],
         [
           /import\s+\{\s*Alert,\s*Platform\s*\}\s+from\s+"react-native";\s*/,
           "const { Alert, Platform } = __dialogDeps;",

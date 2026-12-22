@@ -81,7 +81,7 @@ test('Contrato estático: consulta reactiva Convex de playlists desactivada en m
   const screen=await readFile(new URL('screens/playlist/PlayListScreen.js', root),'utf8');
   const source=await readFile(new URL('services/playlistSource.js', root),'utf8');
   const exportSrc=await readFile(new URL('services/exportUtilityJson.js', root),'utf8');
-  assert.match(screen,/const localMode = !isTutorialStyle && Platform\.OS === "web"/);
+  assert.match(screen,/const localMode = !isTutorialStyle && \(Platform\.OS === "web" \|\| guestMode\)/);
   assert.match(screen,/clientId && !localMode/);
   assert.match(screen,/await localRepo\.saveWithLyrics\(editingId, localItem, pendingLyrics\)/);
   assert.match(source,/Platform\.OS === 'web' \? 'local' : 'convex'/);

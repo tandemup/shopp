@@ -84,7 +84,7 @@ test("flujo completo: escanear, guardar, editar, cancelar, sincronizar, recupera
   });
 
   assert.equal(scanned.barcode, "8412345678901");
-  assert.equal(scanned.productType, "Supermercado");
+  assert.equal(scanned.productType, "Alimentos");
   assert.equal(scanned.category, "Bebidas");
   assert.equal(scanned.subcategory, "Agua");
   assert.equal(scanned.imageUrl, "https://example.test/initial.jpg");

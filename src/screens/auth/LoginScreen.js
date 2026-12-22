@@ -12,7 +12,7 @@ import {
 } from "react-native";
 import { I18nText as Text, I18nTextInput as TextInput } from "@/src/i18n";
 
-import { useAuthActions } from "@convex-dev/auth/react";
+import { useShoppAuthActions } from "@/src/hooks/useShoppAuth";
 import { Ionicons } from "@expo/vector-icons";
 
 function getLoginErrorMessage(error) {
@@ -46,7 +46,7 @@ function getLoginErrorMessage(error) {
 }
 
 export default function LoginScreen({ navigation, route }) {
-  const { signIn } = useAuthActions();
+  const { signIn } = useShoppAuthActions();
   const developmentMode = route?.params?.developmentMode === true;
 
   const { width, height } = useWindowDimensions();

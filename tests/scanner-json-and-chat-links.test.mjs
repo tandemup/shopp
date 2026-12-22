@@ -14,9 +14,13 @@ test("el JSON del escáner conserva las fichas y los ceros iniciales al restaura
     },
   };
   const path = new URL("../src/services/scannerHistory.js", import.meta.url);
+  const {normalizeBarcode} = await loadSourceModule(new URL("../src/utils/barcodeNormalization.js", import.meta.url), {exports:["normalizeBarcode"]});
+  const {normalizeScannedProduct} = await loadSourceModule(new URL("../src/utils/scannedProductModel.js", import.meta.url), {
+    replacements: [[/^import .*;$/gm, ""]], globals:{normalizeBarcode}, exports:["normalizeScannedProduct"]
+  });
   const history = await loadSourceModule(path, {
     replacements: [[/^import .*;$/gm, ""]],
-    globals: { window, Platform: { OS: "web" } },
+    globals: { normalizeScannedProduct, window, Platform: { OS: "web" } },
     exports: ["getScannedHistory", "getScannedEntryByBarcode", "importScannedHistory"],
   });
   const utility = await readFile(new URL("../src/screens/auth/node/NodeUtilityScreens.js", import.meta.url), "utf8");

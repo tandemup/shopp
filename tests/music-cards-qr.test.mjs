@@ -10,24 +10,10 @@ const vid1='ABCDEFGHIJK',vid2='12345678901';
 // buildPrintHtml is tested in isolation from React Native. Supply the module's
 // real dimensional constants; grid drawing is unrelated to these QR tests.
 function printHtmlFactory(source, qrUrl, esc) {
-  const start = source.indexOf('function buildPrintHtml(');
+  const start = source.indexOf('const DEFAULT_BACK_OFFSET_X_MM');
   const end = source.indexOf('export default function PrintMusicCardScreen()');
-  assert.ok(start >= 0 && end > start, 'buildPrintHtml must exist');
-  const names = [
-    'DEFAULT_COVER_OVERSCAN', 'MIN_BACK_INSET_MM', 'MAX_BACK_INSET_MM',
-    'MIN_BACK_OFFSET_MM', 'MAX_BACK_OFFSET_MM', 'DEFAULT_BACK_OFFSET_Y_MM',
-  ];
-  const declarations = names.map((name) => {
-    const match = source.match(new RegExp(`^const ${name}\\s*=\\s*([^;]+);`, 'm'));
-    assert.ok(match, `Missing print constant ${name}`);
-    return `const ${name} = ${match[1]};`;
-  }).join('\n');
-  const helpers = `
-    const DEFAULT_GRID_STYLES = { front: {}, back: {}, overlay: {} };
-    const safeGridLineStyle = (value, fallback) => value || fallback;
-    const makeCutGridSvg = () => '';
-  `;
-  return new Function('qrUrl', 'esc', `${declarations}\n${helpers}\n${source.slice(start, end)}\nreturn buildPrintHtml;`)(qrUrl, esc);
+  assert.ok(start >= 0 && end > start);
+  return new Function('qrUrl','esc',source.slice(start,end)+';return buildPrintHtml;')(qrUrl,esc);
 }
 
 

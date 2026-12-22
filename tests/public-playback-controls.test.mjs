@@ -8,8 +8,8 @@ test('repeat one, next y play/pause por pista', () => {
   assert.match(source, /if \(repeatRef\.current\) \{/);
   assert.match(source, /send\("seekTo", \[0, true\]\)/);
   assert.match(source, /else if \(advanceRef\.current/);
-  assert.match(source, /accessibilityLabel="Repeat 1: repetir pista actual"/);
-  assert.match(source, /accessibilityLabel="Autoplay next: continuar con la siguiente canción"/);
+  assert.match(source, /accessibilityLabel="Repetir pista actual"/);
+  assert.match(source, /accessibilityLabel="Reproducir siguiente automáticamente"/);
   assert.match(source, /currentPlaying \? "pauseVideo" : "playVideo"/);
-  assert.match(source, /item\.lyricsUrl \?/);
+  assert.match(source, /item\.lyricsUrl \|\| item\.lyricsText \?/);
 });
