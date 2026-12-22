@@ -424,8 +424,14 @@ function getFrontTone(toneId) {
 
 // Marco de correo aéreo: geometría común para vista previa e impresión.
 // Todas las coordenadas están en mm, sin modificar el tamaño de la tarjeta.
+const BORDER_MM = 2.5;
+function reverseInset(enabled, mm, borderId) {
+  const margin = enabled ? Math.max(MIN_BACK_INSET_MM, Math.min(MAX_BACK_INSET_MM, Number(mm) || 0)) : 0;
+  return Math.max(margin, borderId === "none" ? 0 : BORDER_MM);
+}
+
 function makeAirmailBorderPaths(styleId = "classic") {
-  const width = 90, height = 56, border = 2.5;
+  const width = 90, height = 56, border = BORDER_MM;
   const white = `M0 0H${width}V${height}H0Z M${border} ${border}H${width - border}V${height - border}H${border}Z`;
   const rectangles = [
     [0, 0, width, border],
@@ -516,6 +522,7 @@ function buildPrintHtml({
   backInsetMm,
   frontBackground,
   frontBorderId = DEFAULT_FRONT_BORDER_ID,
+  backBorderId = "none",
   backPanelBg,
   backFrameBg,
   qrBackground,
@@ -546,12 +553,7 @@ function buildPrintHtml({
   const safeCoverScale = Number.isFinite(coverOverscan)
     ? Math.max(1, Math.min(1.2, coverOverscan))
     : DEFAULT_COVER_OVERSCAN;
-  const backInset = backInsetEnabled
-    ? Math.max(
-        MIN_BACK_INSET_MM,
-        Math.min(MAX_BACK_INSET_MM, Number(backInsetMm) || 0),
-      )
-    : 0;
+  const backInset = reverseInset(backInsetEnabled, backInsetMm, backBorderId);
   // Cada tarjeta mide 90 × 56 mm: reservando un cuadrado junto a un panel de 34 mm.
   // El margen se resta a los 4 lados y no cambia el tamaño exterior de la tarjeta.
   const coverSizeMm = 56 - 2 * backInset;
@@ -628,6 +630,7 @@ function buildPrintHtml({
     const cardSubtitle = esc(entry.subtitle ?? subtitle);
     const cardCover = esc(entry.cover || coverUri);
     return `<div class="card-wrap"><div class="card back" style="padding:${backInset}mm;background:${frameBg};">
+    ${makeAirmailBorderSvg(backBorderId)}
     <div class="back-inner">
       <div class="cover-panel" style="width:${coverSizeMm}mm;flex:0 0 ${coverSizeMm}mm;background:${frameBg};">${cardCover ? `<img class="cover" src="${cardCover}" alt="Carátula" style="transform:scale(${safeCoverScale});"/>` : `<div class="cover placeholder">Shopp Music</div>`}</div>
       <div class="back-info${compactBack ? " compact" : ""}" style="background:${panelBg};">
@@ -689,7 +692,7 @@ function buildPrintHtml({
     .contact{display:flex;align-items:baseline;gap:2mm;margin-top:1.2mm;min-width:0}.contact span{font-size:6.5pt;text-transform:uppercase;color:#64748b;font-weight:700;min-width:9mm}.contact strong{font-size:7.5pt;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
     /* Cuadrado físico con recorte centrado: misma geometría en pantalla e impresión.
        Los originales cuadrados conservan toda la imagen. No se fuerza la proporción. */
-    .back{display:block;background:${frameBg}}.back-inner{width:100%;height:100%;display:flex;overflow:hidden}.cover-panel{min-width:0;height:100%;aspect-ratio:1;display:flex;align-items:center;justify-content:center;overflow:hidden;background:${frameBg}}.cover{width:100%;height:100%;display:block;object-fit:contain;object-position:center}.placeholder{display:flex;align-items:center;justify-content:center;background:#e2e8f0;color:#64748b;font-size:13pt;font-weight:700;text-align:center}.back-info{flex:1;min-width:0;height:100%;padding:1.5mm;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:.4mm;overflow:hidden}
+    .back{position:relative;display:block;background:${frameBg}}.back-inner{width:100%;height:100%;display:flex;overflow:hidden}.cover-panel{min-width:0;height:100%;aspect-ratio:1;display:flex;align-items:center;justify-content:center;overflow:hidden;background:${frameBg}}.cover{width:100%;height:100%;display:block;object-fit:contain;object-position:center}.placeholder{display:flex;align-items:center;justify-content:center;background:#e2e8f0;color:#64748b;font-size:13pt;font-weight:700;text-align:center}.back-info{flex:1;min-width:0;height:100%;padding:1.5mm;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:.4mm;overflow:hidden}
     .music-meta{width:100%;min-height:0;flex:1 1 auto;display:flex;flex-direction:column;gap:.45mm;text-align:center;min-width:0;overflow:hidden}.music-meta strong{font-size:9pt;line-height:1.15;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}.music-meta span{font-size:6.5pt;line-height:1.15;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}.music-meta .author{font-size:7pt;font-weight:700}.music-meta .subtitle{font-size:6pt}
     /* Con un marco ancho reducimos solo la tipografía musical y el QR, manteniendo
        visibles el QR completo y sus dos líneas inferiores. */
@@ -1125,6 +1128,7 @@ export function MusicCardPrintEditor({
     DEFAULT_BACK_FRAME_TONE,
   );
   const [frontToneId, setFrontToneId] = useState(DEFAULT_FRONT_TONE);
+  const [backBorderId, setBackBorderId] = useState("none");
   const [frontBorderId, setFrontBorderId] = useState(DEFAULT_FRONT_BORDER_ID);
   const [qrBackgroundId, setQrBackgroundId] = useState("white");
   const templateTrackSignature = () =>
@@ -1183,6 +1187,7 @@ export function MusicCardPrintEditor({
         backFrameToneId,
         frontToneId,
         frontBorderId,
+        backBorderId,
         qrBackgroundId,
         contactEmail,
         landingUrl,
@@ -1410,6 +1415,7 @@ export function MusicCardPrintEditor({
         ? o.frontBorderId
         : "classic",
     );
+    setBackBorderId(FRONT_BORDER_OPTIONS.some(option => option.id === o.backBorderId) ? o.backBorderId : "none");
     setTemplateName(template.name);
     setVerifiedSelections({});
     showNotice(
@@ -1430,9 +1436,8 @@ export function MusicCardPrintEditor({
       );
     }
   };
-  const previewInsetPx = backInsetEnabled
-    ? (backInsetMm * previewCardWidth) / 90
-    : 0;
+  const previewInsetMm = reverseInset(backInsetEnabled, backInsetMm, backBorderId);
+  const previewInsetPx = (previewInsetMm * previewCardWidth) / 90;
   // Un cuadrado de 56 - 2*margen mm en una tarjeta de 90 x 56 mm.
   // Base fija en el eje horizontal: flex: 0 (sin base) colapsaba la carátula en web.
   const previewCoverSizePx = Math.max(
@@ -1442,11 +1447,11 @@ export function MusicCardPrintEditor({
   const previewQrSizePx =
     (Math.max(
       17.5,
-      20.5 - Math.max(0, (backInsetEnabled ? backInsetMm : 0) - 4) * 0.5,
+      20.5 - Math.max(0, previewInsetMm - 4) * 0.5,
     ) *
       previewCardWidth) /
     90;
-  const previewCompactBack = backInsetEnabled && backInsetMm >= 7;
+  const previewCompactBack = previewInsetMm >= 7;
   const collectionCover =
     (localPrint &&
       (playlist.artworkUrl || playlist.coverImage || playlist.imageUrl)) ||
@@ -3019,6 +3024,7 @@ export function MusicCardPrintEditor({
       backInsetMm,
       frontBackground: frontTone.printBackground || frontTone.bg,
       frontBorderId,
+      backBorderId,
       backPanelBg: backPanelTone.printBackground || backPanelTone.bg,
       backFrameBg: backFrameTone.printBackground || backFrameTone.bg,
       qrBackground:
@@ -3856,6 +3862,34 @@ export function MusicCardPrintEditor({
               ))}
             </View>
             <View style={styles.sectionDivider} />
+            <Text style={styles.subsectionTitle}>Borde del reverso</Text>
+            <View style={styles.toneGrid}>
+              {FRONT_BORDER_OPTIONS.map((option) => (
+                <Pressable
+                  key={option.id}
+                  onPress={() => setBackBorderId(option.id)}
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected: backBorderId === option.id }}
+                  style={[
+                    styles.toneChip,
+                    backBorderId === option.id && styles.toneChipActive,
+                  ]}
+                >
+                  <View style={[styles.toneSwatch, { flexDirection: "row", overflow: "hidden" }]}>
+                    {option.id === "none" ? (
+                      <Ionicons name="close-outline" size={14} color="#64748b" />
+                    ) : option.colors.map((color) => (
+                      <View key={color} style={{ flex: 1, backgroundColor: color }} />
+                    ))}
+                  </View>
+                  <Text style={styles.toneLabel}>{option.label}</Text>
+                </Pressable>
+              ))}
+            </View>
+            <View style={styles.sectionDivider} />
+            {backBorderId !== "none" && (
+              <Text style={styles.fieldHelp}>Se reservan al menos 2,5 mm para el borde del reverso.</Text>
+            )}
             <Text style={styles.subsectionTitle}>
               Marco y bandas laterales del reverso
             </Text>
@@ -4157,6 +4191,15 @@ export function MusicCardPrintEditor({
                     style={styles.frontGradientPreview}
                     resizeMode="stretch"
                     pointerEvents="none"
+                  />
+                ) : null}
+                {backBorderId !== "none" ? (
+                  <Image
+                    source={FRONT_BORDER_PREVIEWS[backBorderId] || FRONT_BORDER_PREVIEWS.classic}
+                    style={styles.frontGradientPreview}
+                    resizeMode="stretch"
+                    pointerEvents="none"
+                    accessible={false}
                   />
                 ) : null}
                 <View style={styles.backInnerPreview}>

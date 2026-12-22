@@ -1,4 +1,5 @@
-import AccountStatus from "./AccountStatus";
+import { useWindowDimensions } from "react-native";
+import AccountStatus, { VersionStatus } from "./AccountStatus";
 import { COLORS } from "@/src/constants/colors";
 import React, { useEffect, useState } from "react";
 import { FlatList, Linking, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
@@ -764,6 +765,10 @@ export function NodeScannerUtility({ accessToken, onCamera, onLookup, hint, isAd
 }
 
 export function NodeSettingsUtility({ user, onProfile, onDashboard, onStoreCatalog, onSignOut, children }) {
+  const displayName = [user.name, user.alias].find(value =>
+    value?.trim() && value.trim().toLowerCase() !== user.email?.trim().toLowerCase()
+  );
+  const compactHeader = useWindowDimensions().width < 620;
   const { language, setLanguage } = useI18n();
   const confirmSignOut = () => {
     safeAlert("¿Cerrar sesión?", "", [
@@ -773,9 +778,20 @@ export function NodeSettingsUtility({ user, onProfile, onDashboard, onStoreCatal
   };
   return (
     <ScrollView style={styles.settings} contentContainerStyle={styles.settingsContent}>
-      <UtilityHeader title="Ajustes" subtitle="Cuenta y configuración de Shopp" />
-      <View style={styles.card}><View style={styles.icon}><Ionicons name="person-outline" size={24} color="#2563eb" /></View><View style={styles.copy}><Text style={styles.label}>{user.name || user.alias || user.email}</Text><Text style={styles.description}>{user.email}</Text></View></View>
-      <AccountStatus key={user.id} />
+      <View style={[styles.header, compactHeader && { flexDirection: "column", alignItems: "stretch", gap: 5, paddingBottom: 10 }]}>
+        <View style={!compactHeader && { flex: 1, minWidth: 200 }}>
+          <Text style={styles.title}>Ajustes</Text>
+          <Text style={styles.description}>Cuenta y configuración de Shopp</Text>
+        </View>
+        <VersionStatus key={user.id} compact={compactHeader} />
+      </View>
+      <AccountStatus key={user.id} compact={compactHeader} cardStyle={styles.card}>
+        <View style={styles.icon}><Ionicons name="person-outline" size={24} color="#2563eb" /></View>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text style={styles.label} selectable>{displayName || user.email}</Text>
+          {!!displayName && !!user.email && <Text style={styles.description} selectable>{user.email}</Text>}
+        </View>
+      </AccountStatus>
       <UtilityCard icon="person-circle-outline" title="Mi perfil" subtitle="Editar tus datos y opciones de la cuenta" onPress={onProfile} />
       {user.role === "admin" && <UtilityCard icon="speedometer-outline" title="Panel del servidor" subtitle="Gestión de usuarios y revisión de productos" onPress={onDashboard} />}
       {user.role === "admin" && (

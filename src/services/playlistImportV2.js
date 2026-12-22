@@ -43,6 +43,8 @@ export function validatePlaylistBackupV2(payload, expectedType, { minimumTracks 
   const entries = isList ? payload.playlists : [payload];
   if (!Array.isArray(entries) || (!isList && !entries[0])) throw new Error('No hay playlists válidas en el respaldo.');
   const parsed = entries.map((playlist, p) => {
+    if (Array.isArray(playlist?.tracks) && playlist.tracks.length > maximumTracks)
+      throw new Error(`Playlist ${p + 1}: se admiten hasta ${maximumTracks} pistas.`);
     if (!playlist || typeof playlist.title !== 'string' || !playlist.title.trim() || !Array.isArray(playlist.tracks) ||
         playlist.tracks.length < minimumTracks || playlist.tracks.length > maximumTracks)
       throw new Error(`Playlist ${p + 1}: título o número de elementos no válido.`);
@@ -97,16 +99,17 @@ export function validatePlaylistBackupV2(payload, expectedType, { minimumTracks 
     });
     // Aceptar respaldos anteriores sin obras; rechazar catálogos malformados.
     const works = playlist.works == null ? [] : playlist.works;
-    if (!Array.isArray(works) || works.length > 100 || works.some(work =>
+    if (!Array.isArray(works) || works.length > 1000 || works.some(work =>
       !work || typeof work.id !== "string" || work.id.length > 100 ||
       typeof work.title !== "string" || work.title.length > 300 ||
         !Array.isArray(work.trackKeys) || work.trackKeys.length < 1 ||
-      work.trackKeys.length > 100 || work.trackKeys.some(key =>
+      work.trackKeys.length > 1000 || work.trackKeys.some(key =>
         typeof key !== "string" || key.length > 160))) {
       throw new Error(`Catálogo de obras inválido en «${playlist.title}».`);
     }
     return {
       ...(preserveArtwork ? {
+      ...(['first','none','mosaic','custom'].includes(playlist.coverMode) ? {coverMode:playlist.coverMode} : {}),
         artworkUrl: [playlist.artworkUrl, playlist.coverImage, playlist.imageUrl].find(isPlaylistArtwork) || '',
       } : {}),
       ...(expectedType.includes('classical') ? { works: works.map(work => ({

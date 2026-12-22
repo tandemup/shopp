@@ -19,6 +19,7 @@ export function musicRoute(input, origin) {
       if (q.has('pg')) {
         if (!publicCardId.test(q.get('pg'))) return '';
         p.set('pg',q.get('pg'));
+        if (u.origin === 'https://ramworks.netlify.app') p.set('published','1');
       } else if (/^card-[a-z0-9-]{12,70}$/.test(q.get('card') || '')) p.set('card', q.get('card'));
       else if (/^[a-z0-9][a-z0-9-]{5,63}$/.test(q.get('p') || '')) {
         p.set('p', q.get('p'));

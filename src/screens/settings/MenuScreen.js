@@ -1,3 +1,4 @@
+import MusicScanner from "../playlist/MusicScanner";
 import { getUserScopedStorageKey } from "@/src/storage/storageKeys";
 import { parseTransfer, readShoppingBackup } from "@/src/services/jsonTransfer";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
@@ -841,6 +842,8 @@ export function SettingsContent({
   const { language, setLanguage } = useI18n();
   const { height: screenHeight } = useWindowDimensions();
   const availableExports = JSON_EXPORT_UTILITIES.filter(({ id }) => !node || !["tutoriales", "noticias"].includes(id));
+  const [musicScannerVisible, setMusicScannerVisible] = useState(false);
+  const closeMusicScanner = () => setMusicScannerVisible(false);
   const [utilityExportVisible, setUtilityExportVisible] = useState(false);
   const [utilityExportBusy, setUtilityExportBusy] = useState(null);
   const [nativeCameraPermission, requestNativeCameraPermission] =
@@ -1833,7 +1836,25 @@ export function SettingsContent({
                 handleRestoreCompleteBackup,
               )}
             />
+
+            {Platform.OS === "web" && (
+              <SettingsCard
+                icon="qr-code-outline"
+                title="Escanear tarjeta musical"
+                subtitle="Escanea el código QR o pega un enlace de Shopp o YouTube."
+                badge="QR"
+                onPress={() => setMusicScannerVisible(true)}
+              />
+            )}
           </View>
+
+          {musicScannerVisible && (
+            <Modal visible transparent animationType="fade" onRequestClose={closeMusicScanner}>
+              <View style={[styles.utilityExportOverlay, { alignItems: "center" }]}>
+                <MusicScanner close={closeMusicScanner} />
+              </View>
+            </Modal>
+          )}
 
           {node && isAdmin ? (
             <View style={styles.section}>

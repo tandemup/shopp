@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Image, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 
 const ROW_HEIGHT = 48;
@@ -26,7 +26,11 @@ function DragHandle({ label, start, move, finish, onStep }) {
     onPanResponderTerminate: () => finish(false),
     onPanResponderTerminationRequest: () => false,
   });
-  const icon = <Ionicons name="reorder-three-outline" size={25} color="#1d4ed8" />;
+  const icon = <View pointerEvents="none" style={{gap:3}}>
+    {[0,1,2].map(n => <View key={n} style={{flexDirection:"row", gap:3}}>
+      <View style={styles.dot} /><View style={styles.dot} />
+    </View>)}
+  </View>;
 
   if (Platform.OS === "web") {
     const endPointer = (event, commit) => {
@@ -80,19 +84,20 @@ function DragHandle({ label, start, move, finish, onStep }) {
   );
 }
 
-export function ClassicalTrackOrderButton({ onPress, disabled }) {
+export function ClassicalTrackOrderButton({ onPress, disabled, label = "Reordenar elementos" }) {
   return (
     <Pressable accessibilityRole="button" onPress={onPress} disabled={disabled}
       style={[styles.button, disabled && styles.disabled]}>
       <Ionicons name="reorder-three-outline" size={22} color="#1d4ed8" />
-      <Text style={styles.buttonText}>Reordenar elementos</Text>
+      <Text style={styles.buttonText}>{label}</Text>
     </Pressable>
   );
 }
 
-export default function ClassicalTrackOrder({ tracks, onMove, onDone }) {
+export default function ClassicalTrackOrder({ tracks, onMove, onDone, onCancel }) {
   const scroll = useRef(null);
   const offset = useRef(0);
+  const [startRow,setStartRow] = useState(0);
   const height = useRef(0);
   const gesture = useRef(null);
   const [drag, setDrag] = useState(null);
@@ -141,6 +146,7 @@ export default function ClassicalTrackOrder({ tracks, onMove, onDone }) {
       const next = clamp(offset.current + step, 0, Math.max(0, tracks.length * ROW_HEIGHT - height.current));
       if (next === offset.current) return;
       offset.current = next;
+      setStartRow(Math.floor(next / ROW_HEIGHT));
       scroll.current?.scrollTo({ y: next, animated: false });
       updateDrag(current);
     }, 24);
@@ -149,28 +155,33 @@ export default function ClassicalTrackOrder({ tracks, onMove, onDone }) {
 
   return (
     <View style={styles.panel}>
-      <Text style={styles.hint}>Arrastra el asa de un elemento y suéltalo en la posición deseada.</Text>
+      <Text style={styles.hint}>Arrastra los seis puntos de la izquierda y suelta la fila en su nueva posición.</Text>
       <ScrollView
         ref={scroll}
         style={[styles.list, { height: Math.min(tracks.length, MAX_VISIBLE_ROWS) * ROW_HEIGHT }]}
         bounces={false}
         scrollEnabled={!dragging}
         onLayout={(event) => { height.current = event.nativeEvent.layout.height; }}
-        onScroll={(event) => { if (!gesture.current) offset.current = event.nativeEvent.contentOffset.y; }}
+        onScroll={(event) => { if (!gesture.current) { offset.current = event.nativeEvent.contentOffset.y; setStartRow(Math.floor(offset.current / ROW_HEIGHT)); } }}
         scrollEventThrottle={16}
         removeClippedSubviews={false}
       >
+        <View style={{height:tracks.length*ROW_HEIGHT}}>
         {tracks.map((track, index) => {
           const label = track.title?.trim() || `Elemento ${index + 1}`;
+          const cover = track.tracks?.[0]?.artworkUrl || track.artworkUrl;
+          const shift = !drag ? 0
+            : index > drag.from && index <= drag.to ? -1
+            : index < drag.from && index >= drag.to ? 1 : 0;
           const active = drag?.from === index;
+          if (!active && (index < startRow-8 || index > startRow+16)) return null;
           return (
             <View key={track.key || index} style={[
               styles.row,
-              drag?.to === index && !active && styles.target,
+              {position:"absolute",top:index*ROW_HEIGHT,left:0,right:0},
+              shift !== 0 && { transform: [{ translateY: shift * ROW_HEIGHT }] },
               active && [styles.active, { transform: [{ translateY: drag.translateY }] }],
             ]}>
-              <Text style={styles.number}>{index + 1}</Text>
-              <Text style={styles.title} numberOfLines={1}>{label}</Text>
               <DragHandle
                 label={`Reordenar ${label}`}
                 start={() => start(index)}
@@ -181,13 +192,24 @@ export default function ClassicalTrackOrder({ tracks, onMove, onDone }) {
                   if (!gesture.current && target >= 0 && target < tracks.length) onMove(index, target);
                 }}
               />
+              <Text style={styles.number}>{(active ? drag.to : index + shift) + 1}</Text>
+              {cover ? <Image source={{uri:cover}} style={{width:40,height:40}} resizeMode="contain" />
+                : <Ionicons name="musical-notes-outline" size={23} color="#64748b" style={{width:40,textAlign:"center"}} />}
+              <Text style={styles.title} numberOfLines={1}>{label}</Text>
             </View>
           );
         })}
+        </View>
       </ScrollView>
-      <Pressable accessibilityRole="button" onPress={onDone} style={styles.button}>
-        <Text style={styles.buttonText}>Volver al editor</Text>
-      </Pressable>
+      <View style={{flexDirection:"row",flexWrap:"wrap",justifyContent:"flex-end",gap:8}}>
+        {onCancel && <Pressable accessibilityRole="button" onPress={onCancel} style={styles.button}>
+          <Text style={styles.buttonText}>Cancelar</Text>
+        </Pressable>}
+        <Pressable accessibilityRole="button" disabled={dragging} onPress={onDone}
+          style={[styles.button,onCancel && {backgroundColor:"#1d4ed8"},dragging && styles.disabled]}>
+          <Text style={[styles.buttonText,onCancel && {color:"#fff"}]}>{onCancel ? "Aplicar orden" : "Volver al editor"}</Text>
+        </Pressable>
+      </View>
     </View>
   );
 }
@@ -197,12 +219,12 @@ const styles = StyleSheet.create({
   list: { flexGrow: 0, flexShrink: 1, minHeight: 0 },
   row: {
     height: ROW_HEIGHT, flexDirection: "row", alignItems: "center", gap: 8,
-    paddingLeft: 10, paddingRight: 4, borderBottomWidth: 1, borderColor: "#e2e8f0",
+    paddingLeft: 0, paddingRight: 10, borderBottomWidth: 1, borderColor: "#e2e8f0",
     backgroundColor: "#f8fafc",
   },
-  target: { backgroundColor: "#dbeafe" },
+  dot: { width: 3, height: 3, borderRadius: 1.5, backgroundColor: "#8491a3" },
   active: { backgroundColor: "#e0e7ff", zIndex: 1 },
-  number: { width: 24, fontWeight: "700", color: "#475569" },
+  number: { width: 32, fontWeight: "700", color: "#475569" },
   title: { flex: 1, color: "#0f172a" },
   hint: { color: "#475569", fontSize: 13 },
   handle: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
