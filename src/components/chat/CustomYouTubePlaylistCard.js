@@ -1,3 +1,4 @@
+import PlaylistCover from './PlaylistCover';
 import { concertGroups } from "@/src/services/classicalConcerts";
 import React, { useEffect, useState } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -12,8 +13,6 @@ const CARD_HEIGHT = 90;
 const VIDEO_THUMBNAIL_WIDTH = 160;
 const YOUTUBE_VIDEO_THUMBNAIL = /^https:\/\/(?:(?:[\w-]+\.)?ytimg\.com|img\.youtube\.com)\/vi(?:_webp)?\//i;
 
-const DEFAULT_COVER_FIT = "square";
-
 const COVER_FIT_MODES = [
   { id: "original", label: "Imagen completa" },
   { id: "fill", label: "Rellenar recuadro" },
@@ -21,7 +20,7 @@ const COVER_FIT_MODES = [
 ];
 
 function normalizeCoverFit(value) {
-  return COVER_FIT_MODES.some((mode) => mode.id === value) ? value : DEFAULT_COVER_FIT;
+  return COVER_FIT_MODES.some((mode) => mode.id === value) ? value : "original";
 }
 
 function coverFitPreferenceKey(playlist) {
@@ -50,16 +49,16 @@ function splitAuthorAndSingle(value) {
     : { author: "", single: text };
 }
 
-export default function CustomYouTubePlaylistCard({ playlist, userName, dateLabel, canDelete, canEdit, deleting, onDelete, onEdit, onExport, onCreateCard, shareable = false, onToggleShareable, onShareLocked, showShareControl = false, shareDescription, isTutorial = false, isNews = false, isClassical = false, onOpenCatalog, worksCount = 0, squareArtwork = false, showItemCount = false, exportLabel = "Exportar JSON", referenceLayout = false, compactCollection = false, style }) {
+export default function CustomYouTubePlaylistCard({ playlist, userName, dateLabel, canDelete, canEdit, deleting, onDelete, onEdit, onExport, onCreateCard, shareable = false, onToggleShareable, showShareControl = false, shareDescription, isTutorial = false, isNews = false, isClassical = false, onOpenCatalog, worksCount = 0, squareArtwork = false, showItemCount = false, exportLabel = "Exportar JSON", referenceLayout = false, compactCollection = false, style }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [coverFitMenuOpen, setCoverFitMenuOpen] = useState(false);
   const fitKey = referenceLayout && !isTutorial && !isNews
     ? coverFitPreferenceKey(playlist)
     : null;
-  const [coverFitPreference, setCoverFitPreference] = useState({ key: null, mode: DEFAULT_COVER_FIT, touched: false });
+  const [coverFitPreference, setCoverFitPreference] = useState({ key: null, mode: "original", touched: false });
   const coverFit = fitKey && coverFitPreference.key === fitKey
     ? normalizeCoverFit(coverFitPreference.mode)
-    : fitKey ? DEFAULT_COVER_FIT : "original";
+    : "original";
   useEffect(() => {
     let current = true;
     if (fitKey) {
@@ -91,8 +90,7 @@ export default function CustomYouTubePlaylistCard({ playlist, userName, dateLabe
   const playback = usePlayback();
   const displayName = String(playlist?.title || "").trim() || userName || "Mi playlist";
   const showShareCheckbox = showShareControl || Boolean(onToggleShareable);
-  const locked = !onToggleShareable;
-  const shareDisabled = Boolean(deleting || (locked && !onShareLocked));
+  const shareDisabled = deleting || !onToggleShareable;
   const tracks = Array.isArray(playlist?.tracks) ? playlist.tracks : [];
   const itemCount = isClassical ? concertGroups(tracks).length : tracks.length;
   const activeTrack = tracks[0];
@@ -153,7 +151,9 @@ export default function CustomYouTubePlaylistCard({ playlist, userName, dateLabe
   return (
     <View style={[styles.card, isNews && styles.newsCard, isClassical && styles.classicalCard, style]}>
       <Pressable onPress={() => playback.open(playlist, { isTutorial })} style={[styles.summary, compactCard && styles.summaryPhone, isClassical && styles.classicalSummary, referenceLayout && { height: referenceHeight }, compactCollection && styles.collectionSummary]}>
-        {coverUri ? (
+        {referenceLayout && playlist.coverMode ? (
+          <PlaylistCover item={playlist} size={compactCollection ? 80 : referenceHeight}/>
+        ) : coverUri ? (
           <Image
             source={{ uri: coverUri }}
             style={[styles.cover, coverLayout, fitSettings.layout]}
@@ -169,7 +169,7 @@ export default function CustomYouTubePlaylistCard({ playlist, userName, dateLabe
             <Text style={styles.user} numberOfLines={1} ellipsizeMode="tail">
               {isClassical ? (composer || "Compositor no especificado") : displayName}
             </Text>
-            {(canEdit || canDelete || onExport || onCreateCard || onOpenCatalog || (fitKey && coverUri)) ? (
+            {(canEdit || canDelete || onExport || onCreateCard || onOpenCatalog || (!(referenceLayout && playlist.coverMode) && fitKey && coverUri)) ? (
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={`Opciones de ${playlist.title}`}
@@ -198,17 +198,16 @@ export default function CustomYouTubePlaylistCard({ playlist, userName, dateLabe
             <View style={[styles.shareRow, compactCollection && styles.collectionShareRow]}>
               <Text style={styles.itemCount}>{itemCount} {isClassical ? (itemCount === 1 ? "elemento" : "elementos") : (itemCount === 1 ? "item" : "items")}</Text>
               <Pressable
-                accessibilityRole={locked ? "button" : "checkbox"}
-                accessibilityLabel={locked ? `Por qué no puedo compartir ${displayName}` : `Compartir ${displayName}`}
+                accessibilityRole="checkbox"
+                accessibilityLabel={`Compartir ${displayName}`}
                 accessibilityHint={shareDescription}
-                accessibilityState={{ checked: locked ? undefined : shareable, disabled: shareDisabled }}
+                accessibilityState={{ checked: shareable, disabled: shareDisabled }}
                 disabled={shareDisabled}
                 onPress={(event) => {
                   event.stopPropagation();
-                  if (locked) return onShareLocked?.();
-                  onToggleShareable(!shareable);
+                  onToggleShareable?.(!shareable);
                 }}
-                style={[styles.shareControl, compactCollection && styles.collectionShareControl, (locked || shareDisabled) && styles.shareControlDisabled]}
+                style={[styles.shareControl, compactCollection && styles.collectionShareControl, shareDisabled && styles.shareControlDisabled]}
                 hitSlop={6}
               >
                 <Ionicons
@@ -256,7 +255,7 @@ export default function CustomYouTubePlaylistCard({ playlist, userName, dateLabe
               <Text style={styles.menuText}>Crear tarjeta</Text>
             </Pressable>
           ) : null}
-          {fitKey && coverUri ? (
+          {!(referenceLayout && playlist.coverMode) && fitKey && coverUri ? (
             <Pressable
               accessibilityRole="button"
               accessibilityState={{ expanded: coverFitMenuOpen }}
@@ -268,7 +267,7 @@ export default function CustomYouTubePlaylistCard({ playlist, userName, dateLabe
               <Ionicons name={coverFitMenuOpen ? "chevron-up" : "chevron-down"} size={15} color="#1d4ed8" />
             </Pressable>
           ) : null}
-          {fitKey && coverUri && coverFitMenuOpen ? (
+          {!(referenceLayout && playlist.coverMode) && fitKey && coverUri && coverFitMenuOpen ? (
             <View style={styles.fitOptions}>
               {COVER_FIT_MODES.map((option) => (
                 <Pressable

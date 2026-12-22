@@ -20,14 +20,9 @@ function Action({ title, onPress, danger, disabled }) {
     <Text style={{color:danger?'#b91c1c':'#1d4ed8',fontWeight:'700'}}>{title}</Text>
   </Pressable>;
 }
-export default function AccountStatus() {
-  const {runWithSession} = useNodeAuth();
+export function VersionStatus({ compact }) {
   const [latest,setLatest] = useState(null);
   const [checking,setChecking] = useState(false);
-  const [open,setOpen] = useState(false);
-  const [rows,setRows] = useState(null);
-  const [busy,setBusy] = useState(false);
-  const [error,setError] = useState('');
   const controller = useRef(null);
   const changed = !!latest && latest !== CURRENT_BUILD;
   async function check() {
@@ -46,6 +41,35 @@ export default function AccountStatus() {
       if (controller.current === request) setChecking(false);
     }
   }
+  useEffect(()=>{
+    if (deployed) check();
+    return ()=>{ controller.current?.abort(); controller.current=null; };
+  },[]);
+  const label = !web ? 'Aplicación nativa · la comprobación de Netlify solo se aplica a la web.'
+    : !deployed ? 'Desarrollo local · sin comparación con Netlify'
+    : checking ? 'Comprobando versión…' : !latest ? 'No se pudo comprobar la versión publicada.'
+    : changed ? 'Actualización disponible · '+describe(latest) : 'Versión al día';
+  return (
+    <View style={{ flexShrink:1, minWidth:0, gap:3, alignItems:compact ? 'flex-start' : 'flex-end' }}>
+      <Text style={[s.title,{fontSize:15}]}>Shopp · v{Constants.expoConfig?.version || require('../../../../app.json').expo.version}</Text>
+      {deployed && <Text selectable style={[s.detail,{fontSize:13}]}>Compilación en uso · {describe(CURRENT_BUILD)}</Text>}
+      <Text style={[s.detail, {fontSize:13, textAlign:compact?'left':'right', color:checking || !latest?'#475569':changed?'#92400e':'#166534'}]}>{label}</Text>
+      {deployed && <View style={[s.actions,{justifyContent:compact?'flex-start':'flex-end'}]}>
+        <Action title="Comprobar versión" disabled={checking} onPress={check}/>
+        {changed && <Action title="Actualizar ahora" disabled={checking} onPress={() =>
+          safeConfirm('¿Actualizar Shopp?', 'Se recargará la página. Guarda antes cualquier edición pendiente.',
+            ()=>reloadForUpdate(),{confirmText:'Actualizar'})}/>}
+      </View>}
+    </View>
+  );
+}
+
+export default function AccountStatus({ children, compact, cardStyle }) {
+  const {runWithSession} = useNodeAuth();
+  const [open,setOpen] = useState(false);
+  const [rows,setRows] = useState(null);
+  const [busy,setBusy] = useState(false);
+  const [error,setError] = useState('');
   async function sessions(target) {
     setBusy(true);
     setError('');
@@ -58,35 +82,23 @@ export default function AccountStatus() {
     finally { setBusy(false); }
   }
   useEffect(()=>{
-    if (deployed) check();
     sessions();
-    return ()=>{ controller.current?.abort(); controller.current=null; };
   },[]);
   const revoke = target => safeConfirm(target === 'others' ? '¿Cerrar las demás sesiones?' : '¿Cerrar esta sesión remota?',
     'Se revocará el acceso al servidor. Las listas locales de los dispositivos se conservarán.',
     ()=>sessions(target), {confirmText:'Cerrar sesión',destructive:true});
-  const label = !web ? 'Aplicación nativa · la comprobación de Netlify solo se aplica a la web.'
-    : !deployed ? 'Desarrollo local · sin comparación con Netlify'
-    : checking ? 'Comprobando versión…' : !latest ? 'No se pudo comprobar la versión publicada.'
-    : changed ? 'Actualización disponible · '+describe(latest) : 'Versión al día';
-  return <>
-    <View style={s.card}>
-      <Text style={s.title}>Shopp · v{Constants.expoConfig?.version || require('../../../../app.json').expo.version}</Text>
-      {deployed && <Text selectable style={s.detail}>Compilación en uso · {describe(CURRENT_BUILD)}</Text>}
-      <Text style={[s.detail, {color:checking || !latest?'#475569':changed?'#92400e':'#166534'}]}>{label}</Text>
-      {deployed && <View style={s.actions}>
-        <Action title="Comprobar versión" disabled={checking} onPress={check}/>
-        {changed && <Action title="Actualizar ahora" disabled={checking} onPress={() =>
-          safeConfirm('¿Actualizar Shopp?', 'Se recargará la página. Guarda antes cualquier edición pendiente.',
-            ()=>reloadForUpdate(),{confirmText:'Actualizar'})}/>}
-      </View>}
-    </View>
-    <View style={s.card}>
-      <Pressable accessibilityRole="button" accessibilityState={{expanded:open}} onPress={()=>setOpen(!open)}
-        style={{flexDirection:'row',alignItems:'center',minHeight:44}}>
-        <Text style={[s.title,{flex:1}]}>Sesiones activas{rows ? ' · '+rows.length : ''}</Text>
-        <Ionicons name={open?'chevron-up':'chevron-down'} size={20} color="#2563eb"/>
-      </Pressable>
+  return (
+    <View style={[cardStyle, {flexDirection:'column',alignItems:'stretch',gap:open ? 10 : 0}]}>
+      <View style={{flexDirection:compact?'column':'row',alignItems:compact?'stretch':'center',gap:compact?0:12}}>
+        <View style={{flexDirection:'row',alignItems:'center',gap:12,minWidth:0,flex:compact?undefined:1}}>
+          {children}
+        </View>
+        <Pressable accessibilityRole="button" accessibilityState={{expanded:open}} onPress={()=>setOpen(!open)}
+          style={{flexDirection:'row',alignItems:'center',minHeight:44,gap:10,justifyContent:'space-between'}}>
+          <Text style={{fontWeight:'700',fontSize:15,color:'#1d4ed8'}}>Sesiones activas{rows ? ' · '+rows.length : ''}</Text>
+          <Ionicons name={open?'chevron-up':'chevron-down'} size={20} color="#2563eb"/>
+        </Pressable>
+      </View>
       {open && <>
         <Text style={s.detail}>Sesiones vigentes de tu cuenta. La última actividad indica cuándo se contactó con el servidor, con precisión aproximada de un minuto.</Text>
         {!!error && <Text accessibilityRole="alert" style={{color:'#b91c1c'}}>{error}</Text>}
@@ -104,10 +116,9 @@ export default function AccountStatus() {
         </View>
       </>}
     </View>
-  </>;
+  );
 }
 const s = StyleSheet.create({
-  card:{padding:16,backgroundColor:'#fff',borderWidth:1,borderColor:'#dbe3ee',gap:7},
   title:{fontSize:17,fontWeight:'700',color:'#172033'},
   detail:{fontSize:14,lineHeight:20,color:'#475569'},
   actions:{flexDirection:'row',flexWrap:'wrap',gap:8},

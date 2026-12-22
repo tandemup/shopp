@@ -1,10 +1,15 @@
+import PlaylistCover, { coverMode, picture, modes } from '@/src/components/chat/PlaylistCover';
+import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
+import { playlistArtworkFromImage } from '@/src/services/playlistArtwork';
+import TrackBrowser, { useTrackBrowser } from '@/src/components/playback/TrackBrowser';
 import { useNodeAuth } from '@/src/context/NodeAuthContext';
-import MusicScanner from '../../playlist/MusicScanner';
+import { privateArtwork, artworkApiReady, localArtworkApi } from '@/src/services/privateArtwork';
+import { verifyArtworkBackup } from '@/src/services/verifyArtworkBackup';
 import { COLORS } from "@/src/constants/colors";
-import { concertGroups, moveConcertGroup, groupExistingMovements, ungroupConcert } from "@/src/services/classicalConcerts";
+import { concertGroups, groupExistingMovements, ungroupConcert } from "@/src/services/classicalConcerts";
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import ClassicalTrackOrder, { ClassicalTrackOrderButton } from "@/src/screens/playlist/ClassicalTrackOrder";
-import { ActivityIndicator, BackHandler, FlatList, Image, Modal, Platform, Pressable, SafeAreaView, ScrollView, Share, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import ClassicalTrackOrder, { moveClassicalTrack, ClassicalTrackOrderButton } from "@/src/screens/playlist/ClassicalTrackOrder";
+import { ActivityIndicator, AppState, BackHandler, FlatList, Image, Modal, Platform, Pressable, SafeAreaView, ScrollView, Share, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
 import { Ionicons } from '@expo/vector-icons';
@@ -18,7 +23,6 @@ import { getPlaylistArtworkSize, preparePickedPlaylistArtwork, preparePlaylistAr
 import { readPlaylistImportAsset } from '@/src/services/playlistArchiveImport';
 import { validatePlaylistImport } from '@/src/services/playlistImportV2';
 import { importPlaylistsLocally } from '@/src/services/playlistLocalImport';
-import { verifyArtworkBackup } from '@/src/services/verifyArtworkBackup';
 import { makePlaylistBackupV2 } from '@/src/services/playlistBackupV2';
 import * as localRepo from '@/src/storage/playlists/playlistRepository';
 import { getLocalLyrics, newLyricsStorageKey } from '@/src/storage/lyricsStorage';
@@ -66,11 +70,25 @@ async function savePlaylistJson(name, data) {
   return result.action !== Share.dismissedAction;
 }
 
-function withoutPlaylistArtwork({ artworkUrl, coverImage, imageUrl, localOwnerId, tracks, ...playlist }) {
-  return {
-    ...playlist,
-    tracks: tracks.map(({ artworkUrl, coverImage, imageUrl, ...track }) => track),
-  };
+async function prepareExportPlaylist({ tracks, ...playlist }, mode, cloud) {
+  async function portable({ artworkUrl, coverImage, imageUrl, localOwnerId, ...data }) {
+    if (mode === 'none') return data;
+    const source = [artworkUrl, coverImage, imageUrl].find(isPlaylistArtwork);
+    if (!source) {
+      if (artworkUrl || coverImage || imageUrl) throw new Error('Carátula no válida en «' + data.title + '». Sustitúyela o exporta sin carátulas.');
+      return data;
+    }
+    if (mode === 'url' && await cloud.link(source)) return {...data,artworkUrl:source};
+    const image = /^https:/i.test(source)
+      ? await preparePlaylistArtwork(source, { picked: true }) : source;
+    if (!/^data:image/i.test(image) || !isPlaylistArtwork(image)) throw new Error('No se pudo incluir la carátula de «' + data.title + '».');
+    return { ...data, artworkUrl: image };
+  }
+  const entry = await portable(playlist);
+  entry.coverMode = mode === 'none' ? 'none' : coverMode(playlist);
+  entry.tracks = [];
+  for (const track of tracks) entry.tracks.push(await portable(track));
+  return entry;
 }
 
 const trackKey = track => String(track.kind === 'album' ? track.playlistId || '' : track.videoId || '').trim();
@@ -179,6 +197,67 @@ function lyricsFileSize(fileName, text) {
   return size;
 }
 
+function LrcPanel({ label, file, editing, text, disabled, pick, edit, remove, change }) {
+  const language = text?.match(/^\[la:([^\]]+)\]/im)?.[1];
+  return <View style={styles.mediaSection}>
+    <Text style={styles.fieldLabel}>{label} (.lrc)</Text>
+    <Text numberOfLines={1} style={styles.mediaFileName}>{file || 'Sin archivo'}</Text>
+    <View style={styles.mediaActions}>
+      {[[file ? 'Cambiar' : 'Importar', pick], [editing ? 'Cerrar editor' : 'Editar', edit],
+        ...(file ? [['Eliminar', remove]] : [])].map(([title, action]) =>
+        <Pressable key={title} accessibilityRole="button" disabled={disabled} onPress={action} style={styles.secondary}>
+          <Text style={title === 'Eliminar' ? styles.removeMediaText : styles.secondaryText}>{title}</Text>
+        </Pressable>)}
+    </View>
+    {editing && <>
+      <Text style={styles.hint}>Idioma: {language || 'sin indicar'} · Puedes añadir [la:es] o [la:en] al inicio.</Text>
+      <TextInput multiline editable={!disabled} autoCorrect={false} autoCapitalize="none"
+        accessibilityLabel={label} placeholderTextColor={COLORS.textSoft}
+        placeholder="[00:12.00] Escribe aquí el primer verso" value={text || ''}
+        style={[styles.input, styles.lyricsTextInput]} onChangeText={change} />
+    </>}
+  </View>;
+}
+
+function ArtworkGallery({ cloud, choose, disabled }) {
+  const [page,setPage] = useState(null);
+  const [data,setData] = useState(null);
+  useEffect(() => {
+    if (page === null) return;
+    let active = true;
+    setData(null);
+    cloud.gallery(page).then(value => { if (active) setData(value); })
+      .catch(error => { if (active) setData({error:explain(error)}); });
+    return () => { active=false; };
+  },[page,cloud]);
+  const button = (label,action) => (
+    <Pressable accessibilityRole="button" disabled={disabled} onPress={action} style={styles.secondary}>
+      <Text style={styles.secondaryText}>{label}</Text>
+    </Pressable>
+  );
+  return <View style={{gap:8}}>
+    {button(page === null ? 'Mis carátulas' : 'Cerrar galería',() => setPage(page === null ? 0 : null))}
+    {page !== null && (!data ? <ActivityIndicator /> : data.error
+      ? <Text accessibilityRole="alert" style={styles.error}>{data.error}</Text>
+      : <>
+        {!data.items.length && <Text style={styles.hint}>No hay carátulas en esta página.</Text>}
+        <View style={styles.mediaActions}>
+          {data.items.map((row,index) => <Pressable key={row.id} disabled={disabled} accessibilityRole="button"
+            accessibilityLabel={`Usar carátula ${page*6+index+1}, ${row.width} por ${row.height}`}
+            onPress={() => { choose(row.image); setPage(null); }}
+            style={{padding:4,borderColor:'#bfdbfe',borderWidth:1}}>
+            <Image source={{uri:row.image}} style={{width:84,height:84}} resizeMode="contain" />
+            <Text style={[styles.hint,{textAlign:'center'}]}>{row.width} × {row.height}</Text>
+          </Pressable>)}
+        </View>
+        <View style={styles.mediaActions}>
+          {page > 0 && button('Anterior',() => setPage(page-1))}
+          {data.more && button('Siguiente',() => setPage(page+1))}
+        </View>
+      </>)}
+  </View>;
+}
+
 let draftSequence = 0;
 function makeDraft(track = null, kind = track?.kind || 'single') {
   return {
@@ -213,7 +292,7 @@ function parseDraft(title, drafts, collection, classicalDetails) {
   if (!cleanTitle) throw new Error('Escribe el título de la playlist.');
   const elements = drafts.filter(draft => draft.concertId || draft.url.trim() || draft.title.trim() || draft.artworkUrl.trim() || draft.lyrics || draft.translation);
   const logical = concertGroups(elements);
-  const limit = collection === 'classical' ? 100 : 20;
+  const limit = 1000;
   if (logical.length < 1 || logical.length > limit || elements.length > 1000) throw new Error(`Añade entre 1 y ${limit} ${collection === 'classical' ? 'obras, playlists o conciertos' : 'elementos'} (máximo 1000 vídeos).`);
   for (const group of logical) {
     if (group.id && (!group.title?.trim() || group.tracks.length > 100)) throw new Error('Escribe el título del concierto y añade hasta 100 movimientos.');
@@ -288,36 +367,44 @@ function parseDraft(title, drafts, collection, classicalDetails) {
   return { playlist, lyricsChanges };
 }
 
-function TrackExtras({ collapsible, number, disabled, children }) {
-  const [expanded, setExpanded] = useState(false);
-  if (!collapsible) return <>{children}</>;
-  return (
-    <View style={{ marginTop: 6 }}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`Carátula, letra y traducción de la pista ${number}`}
-        accessibilityState={{ expanded, disabled }}
-        disabled={disabled}
-        onPress={() => setExpanded(current => !current)}
-        style={[styles.secondary, { borderRadius: 0, backgroundColor: expanded ? '#eff6ff' : '#fff' }]}
-      >
-        <Ionicons name="folder-open-outline" size={18} color="#1d4ed8" />
-        <Text style={[styles.secondaryText, { flex: 1 }]}>Carátula, letra y traducción</Text>
-        <Ionicons name={expanded ? 'chevron-up' : 'chevron-down'} size={18} color="#1d4ed8" />
-      </Pressable>
-      {expanded && children}
-    </View>
-  );
+const attachments = ['Carátula', 'Letra', 'Traducción'];
+
+function trackFiles(track) {
+  const original = originalTrackFor(track);
+  return [
+    isPlaylistArtwork(track.artworkUrl.trim()),
+    Boolean(track.lyrics === undefined ? !original?.lyricsDisabled && original?.lyricsFileName : track.lyrics?.text?.trim()),
+    Boolean((track.translation === undefined ? original?.translationLrc : track.translation)?.text?.trim()),
+  ];
 }
 
 export default function NodePlaylistCollectionScreen({ onBack, collection, playlistOwnerId }) {
-  const {accessToken, user} = useNodeAuth();
+  const { user, runWithSession, accessToken } = useNodeAuth();
+  const artworkOwner = user?.id && user.id === playlistOwnerId ? user.id : null;
+  const cloud = useMemo(() => privateArtwork(artworkOwner,runWithSession),[artworkOwner,runWithSession]);
+  const [syncRevision,setSyncRevision] = useState(0);
+  const [links,setLinks] = useState(new Map());
+  const syncCovers = useCallback(async () => {
+    if (!artworkOwner || !artworkApiReady) return;
+    try {
+      const count = await cloud.resume();
+      if (count) setMessage('Carátulas sincronizadas con tu cuenta.');
+    } catch {
+      setError('Quedan carátulas pendientes. Se reintentará al recuperar la conexión o al abrir Música.');
+    } finally { setSyncRevision(n => n+1); }
+  },[cloud,artworkOwner]);
+  useEffect(() => {
+    syncCovers();
+    const sub = AppState.addEventListener('change',state => { if (state === 'active') syncCovers(); });
+    globalThis.window?.addEventListener?.('online',syncCovers);
+    return () => { sub.remove(); globalThis.window?.removeEventListener?.('online',syncCovers); };
+  },[syncCovers]);
+
   const isClassical = collection === 'classical';
   const screenTitle = isClassical ? 'Música clásica' : 'Play List';
   const { width } = useWindowDimensions();
   const compactLayout = width < 600;
-  const [scanning,setScanning] = useState(false);
-  const [toolbarMenuOpen, setToolbarMenuOpen] = useState(false);
+
   const backupType = isClassical ? 'shopp-youtube-classical-playlist' : 'shopp-youtube-playlist';
   const searchLabel = isClassical ? 'Buscar música clásica' : 'Buscar playlists';
   const [local, setLocal] = useState([]);
@@ -331,15 +418,86 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [editorVisible, setEditorVisible] = useState(false);
-  const [orderingTracks, setOrderingTracks] = useState(false);
+  const [orderingTracks, setOrderingTracks] = useState(null);
+  const cancelOrder = () => setOrderingTracks(null);
+  const beginOrder = group => setOrderingTracks({
+    rows: group ? group.tracks : draftGroups,
+    start: group?.start ?? null,
+  });
+  const applyOrder = () => {
+    const { rows, start } = orderingTracks;
+    setTracksDraft(current => start === null ? rows.flatMap(group => group.tracks)
+      : [...current.slice(0, start), ...rows, ...current.slice(start + rows.length)]);
+    cancelOrder();
+  };
   useEffect(() => {
-    if (!editorVisible) setOrderingTracks(false);
+    if (!editorVisible) setOrderingTracks(null);
   }, [editorVisible]);
   const [editingId, setEditingId] = useState(null);
   const [title, setTitle] = useState('');
+  const [modeDraft, setModeDraft] = useState('first');
+  const [coverDraft, setCoverDraft] = useState('');
   const [tracksDraft, setTracksDraft] = useState(() => [makeDraft()]);
   const draftGroups = useMemo(() => concertGroups(tracksDraft), [tracksDraft]);
-  const elementLimit = isClassical ? 100 : 20;
+  const editorList = React.useRef(null);
+  const draftHeaders = useMemo(() => {
+    const works = local.find(row => String(row.id || row._id) === editingId)?.works || [];
+    const ranges = new Map(), result = {};
+    for (const work of works) if (/^CD\s*\d+$/i.test(work.title || '')) {
+      for (const key of work.trackKeys || []) ranges.set(key,work);
+    }
+    let previous;
+    tracksDraft.forEach((t,index) => {
+      const current = ranges.get(trackKey(t.original || {}));
+      if (current !== previous) result[index] = current || null;
+      previous = current;
+    });
+    return result;
+  },[tracksDraft,local,editingId]);
+  const browser = useTrackBrowser(draftGroups,draftHeaders,editorVisible);
+  const addedRow = React.useRef(false);
+  const addAndReveal = action => {
+    browser.reset();
+    addedRow.current = true;
+    action();
+  };
+  const [panel, setPanel] = useState(null);
+  const editingOwner = editingId && local.find(row => String(row.id || row._id) === editingId)?.localOwnerId;
+  const syncEnabled = Boolean(artworkOwner && artworkApiReady && (!editingOwner || editingOwner === artworkOwner));
+  const sources = useMemo(() => [...new Set(tracksDraft.map(t => t.artworkUrl.trim()).filter(isPlaylistArtwork))],[tracksDraft]);
+  useEffect(() => {
+    if (!editorVisible || !syncEnabled) return;
+    let active=true;
+    const timer = setTimeout(() => (async () => {
+      const pairs = [];
+      for (const source of sources) {
+        if (!active) break;
+        pairs.push([source,await cloud.link(source)]);
+      }
+      return pairs;
+    })()
+      .then(pairs => { if (active) setLinks(new Map(pairs)); })
+      .catch(() => { if (active) setLinks(new Map()); }),120);
+    return () => { active=false; clearTimeout(timer); };
+  },[editorVisible,syncEnabled,cloud,sources,syncRevision]);
+  const [urlKey, setUrlKey] = useState(null);
+  const lastDraft = React.useRef(0);
+  React.useEffect(() => {
+    const newest = tracksDraft.reduce((n,t) => Math.max(n,t.key), 0);
+    if (!editorVisible) {
+      lastDraft.current = 0;
+      setPanel(null);
+      setUrlKey(null);
+      return;
+    }
+    if (newest > lastDraft.current) {
+      const blank = tracksDraft.find(t => t.key > lastDraft.current && !t.original && !t.url);
+      if (blank) setPanel({ key: blank.key, tab: -1 });
+      lastDraft.current = newest;
+    }
+  }, [editorVisible, tracksDraft]);
+  const files = useMemo(() => tracksDraft.map(trackFiles), [tracksDraft]);
+  const elementLimit = 1000;
   const [editorError, setEditorError] = useState('');
   const [picking, setPicking] = useState(false);
   const [lyricsEditor, setLyricsEditor] = useState(null);
@@ -464,6 +622,7 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
   // A cover truncated by an older server should use the regular video thumbnail.
   const playablePlaylists = useMemo(() => new Map(local.map(item => [item, {
     ...item,
+    coverMode: coverMode(item),
     ...(isClassical ? { artworkUrl: [item.artworkUrl, item.coverImage, item.imageUrl].find(isPlaylistArtwork) || '', coverImage: '', imageUrl: '' } : {}),
     tracks: (item.tracks || []).map(track => track.artworkUrl && !isPlaylistArtwork(track.artworkUrl)
       ? { ...track, artworkUrl: '' } : track),
@@ -490,6 +649,8 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
   }, [printPlaylist]);
 
   const openCreate = () => {
+    setModeDraft('first');
+    setCoverDraft('');
     setEditingId(null);
     setTitle('');
     setTracksDraft([makeDraft()]);
@@ -502,6 +663,8 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
   };
   const openEdit = playlist => {
     setEditingId(String(playlist.id || playlist._id));
+    setModeDraft(coverMode(playlist));
+    setCoverDraft(picture(playlist));
     setTitle(playlist.title || '');
     setTracksDraft(playlist.tracks?.length ? playlist.tracks.map(track => makeDraft(track)) : [makeDraft()]);
     setClassicalDetails(isClassical
@@ -579,29 +742,41 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
         mediaTypes: ['images'], exif: false,
       });
       if (result.canceled || !result.assets?.[0]) return;
+      if (key === null) {
+        const asset = result.assets[0];
+        const blob = Platform.OS === 'web' && asset.file ? URL.createObjectURL(asset.file) : null;
+        try {
+          const uri = blob || asset.uri;
+          const {width,height} = await getPlaylistArtworkSize(uri);
+          const side = Math.min(width,height);
+          const actions = [{crop:{originX:Math.floor((width-side)/2),originY:Math.floor((height-side)/2),width:side,height:side}}];
+          if (side > 512) actions.push({resize:{width:512,height:512}});
+          const image = await manipulateAsync(uri,actions,{format:SaveFormat.PNG,base64:true});
+          if (image.width !== image.height || image.width > 512) throw new Error('No se pudo recortar la imagen.');
+          setCoverDraft(playlistArtworkFromImage(image));
+          setModeDraft('custom');
+        } finally { if (blob) URL.revokeObjectURL(blob); }
+        return;
+      }
       const artworkUrl = await preparePickedPlaylistArtwork(result.assets[0]);
       updateDraftTrack(key, 'artworkUrl', artworkUrl);
     } catch (cause) { setEditorError(explain(cause)); }
     finally { setPicking(false); }
   };
-  const moveDraftTrack = (index, direction) => setTracksDraft(current => {
-    const target = index + direction;
-    if (target < 0 || target >= current.length) return current;
-    const next = [...current];
-    [next[index], next[target]] = [next[target], next[index]];
-    return next;
-  });
+
   const removeDraftTrack = index => setTracksDraft(current => current.length <= 1 ? current : current.filter((_, i) => i !== index));
   const savePlaylist = async () => {
     if (editorBusy) return;
     setBusy(true); setError(''); setEditorError('');
     try {
       const { playlist, lyricsChanges } = parseDraft(title, tracksDraft, collection, classicalDetails);
+      if (modeDraft === 'custom' && !coverDraft) throw new Error('Elige una imagen para la playlist.');
+      Object.assign(playlist,{coverMode:modeDraft,artworkUrl:modeDraft === 'custom' ? coverDraft : '',coverImage:'',imageUrl:''});
       const originalCovers = new Set(tracksDraft.map(track => track.original?.artworkUrl));
       for (const [index, track] of playlist.tracks.entries()) {
-        // Keep saved links editable while offline. New links and embedded
-        // covers are checked before they enter local storage.
-        if (track.artworkUrl.startsWith('https://') && originalCovers.has(track.artworkUrl)) continue;
+        // Download external images in the sync queue, so offline edits can still be saved.
+        if (!track.artworkUrl || originalCovers.has(track.artworkUrl) ||
+            (/^https:/i.test(track.artworkUrl) && syncEnabled)) continue;
         try {
           track.artworkUrl = await preparePlaylistArtwork(track.artworkUrl);
         } catch (cause) {
@@ -614,6 +789,23 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
       }, lyricsChanges);
       setEditorVisible(false);
       await refresh();
+      if (syncEnabled) {
+        const covers = [...new Set([playlist,...playlist.tracks].map(t=>t.artworkUrl).filter(isPlaylistArtwork))];
+        if (covers.length) {
+          setMessage('Playlist guardada en el dispositivo. Sincronizando carátulas…');
+          try {
+            const fallback = [];
+            for (const image of covers) if (!await cloud.remember(image)) fallback.push(image);
+            void (async () => {
+              for (const image of fallback) await cloud.upload(image);
+              setMessage('Playlist guardada en el dispositivo.');
+              await syncCovers();
+            })().catch(() => setError('Playlist guardada localmente. Vuelve a guardar con conexión para subir las imágenes.'));
+          } catch {
+            setMessage('Playlist guardada localmente. Vuelve a guardar para sincronizar las carátulas.');
+          }
+        }
+      }
     } catch (cause) { setEditorError(explain(cause)); }
     finally { setBusy(false); }
   };
@@ -630,6 +822,7 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
       const asset = picked.assets?.[0];
       if (picked.canceled || !asset) return;
       const payload = await readPlaylistImportAsset(asset);
+      await privateArtwork(artworkOwner,runWithSession).restore(payload);
       const playlists = validatePlaylistImport(payload, backupType, { preserveArtwork: true });
       if (!playlists.length) throw new Error('El archivo no contiene listas.');
       setImportConfirmation(false);
@@ -659,56 +852,50 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
     finally { setBusy(false); }
   };
 
-  const requestExport = (item = null) => {
-    if (busy) return;
-    const suggestedName = item
-      ? `shopp-${item.title || screenTitle}`
-      : isClassical ? 'shopp-musica-clasica' : 'shopp-music-playlist';
+  const requestExport = item => {
+    if (busy || !item) return;
+    const suggestedName = `shopp-${item.title || screenTitle}`;
     setExportNameFocused(false);
     setExportName(normalizePlaylistFilename(suggestedName));
-    setExportRequest({ item, includeArtwork: false });
+    const canUpload = Boolean(artworkOwner && artworkApiReady && (!item.localOwnerId || item.localOwnerId === artworkOwner));
+    setExportRequest({ item, canUpload, mode: canUpload ? 'url' : 'base64' });
   };
 
   const confirmExport = async () => {
     if (busy || !exportRequest || !normalizePlaylistFilename(exportName)) return;
-    const { item, includeArtwork } = exportRequest;
+    const { item, mode } = exportRequest;
     setExportRequest(null);
     setBusy(true);
     setError(''); setMessage('');
     try {
-      const current = item ? [item] : await localRepo.list(collection);
-      if (!current.length) throw new Error('No hay playlists locales que exportar.');
+
+      const prepared = await prepareExportPlaylist(item, mode, cloud);
       const backup = await makePlaylistBackupV2(
-        includeArtwork ? current.map(({ localOwnerId, ...playlist }) => playlist) : current.map(withoutPlaylistArtwork),
-        item ? backupType : `${backupType}s`,
-        { single: Boolean(item), allowRemoteLyrics: false },
+        [prepared],
+        backupType,
+        { single: true, allowRemoteLyrics: false },
       );
-      if (includeArtwork) {
-        const result = await verifyArtworkBackup(backup);
-        const restored = validatePlaylistImport(result.backup, backupType, { preserveArtwork: true });
-        const entries = item ? [result.backup] : result.backup.playlists;
-        entries.forEach((entry, i) => {
-          const check = (source, target) => {
-            const cover = source.artworkUrl || source.coverImage || source.imageUrl;
-            if (cover && target.artworkUrl !== cover)
-              throw new Error(`Carátula incompatible en «${entry.title}». Usa JPG, PNG o WebP de hasta 2 MB, o un enlace HTTPS.`);
-            if (source.lyricsBackup?.text !== target.lyricsBackup?.text ||
-                source.translationLrc?.text !== target.translationLrc?.text)
-              throw new Error(`No se pudo verificar la letra o la traducción en «${entry.title}».`);
-          };
-          check(entry, restored[i]);
-          entry.tracks.forEach((track, j) => check(track, restored[i].tracks[j]));
-        });
-        await savePlaylistJson(exportName, result.backup);
-        setMessage("JSON verificado. Imágenes incrustadas: " + result.count +
-          " · Únicas: " + result.unique + " · Enlaces externos: " + result.links + ". Comprueba la carpeta de descargas.");
-        return;
+      if (mode === 'url') {
+        const covers = [backup,...backup.tracks].filter(entry => entry.artworkUrl);
+        for (const [index,entry] of covers.entries()) {
+          try {
+            entry.artworkUrl = await cloud.upload(entry.artworkUrl);
+          } catch (error) {
+            if (error.code !== 'network_error' || Platform.OS !== 'web') throw error;
+            for (const remaining of covers.slice(index)) {
+              if (!await cloud.remember(remaining.artworkUrl)) throw error;
+            }
+            throw new Error('Sin conexión al servidor. Las imágenes quedan pendientes de sincronización. Vuelve a exportar al recuperar la conexión o elige Base64.');
+          }
+        }
+        if (covers.length) backup.artworkStorage = 'shopp-private-v1';
+      }
+      if (mode === 'base64' && Platform.OS === 'web') {
+        await verifyArtworkBackup(backup);
       }
       const saved = await savePlaylistJson(exportName, backup);
       if (saved) {
-        setMessage(item
-          ? `Copia JSON v2 exportada de «${item.title || screenTitle}».`
-          : `Copia JSON v2 exportada (${current.length} ${isClassical ? 'colecciones' : 'playlists'}).`);
+        setMessage(`Copia JSON v2 exportada de «${item.title || screenTitle}».`);
       }
     } catch (cause) { setError(explain(cause)); }
     finally { setBusy(false); }
@@ -802,7 +989,7 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
   const saveWork = () => {
     if (!catalog || !workDraft?.title.trim() || !workDraft.trackKeys.length) return;
     const works = catalog.works || [];
-    if (!workDraft.id && works.length >= 100) return;
+    if (!workDraft.id && works.length >= 1000) return;
     const saved = {
       ...workDraft, title: workDraft.title.trim(),
       id: workDraft.id || `work-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
@@ -990,15 +1177,6 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
           {isClassical ? (visiblePlaylists.length === 1 ? 'colección' : 'colecciones') : (visiblePlaylists.length === 1 ? 'playlist' : 'playlists')}
         </Text>
       )}
-      {!loading && sortable && !reordering ? (
-        <Pressable accessibilityRole="button"
-          onPress={startCollectionReorder}
-          disabled={local.length < 2}
-          style={[styles.collectionButton, styles.reorderButton, local.length < 2 && styles.disabled]}>
-          <Ionicons name="reorder-three-outline" size={19} color="#2563eb" />
-          <Text style={styles.secondaryText}>{isClassical ? 'Reordenar colecciones' : 'Reordenar playlists'}</Text>
-        </Pressable>
-      ) : null}
       {reordering ? (
         <View style={styles.reorderActions}>
           <Pressable accessibilityRole="button" onPress={cancelCollectionReorder} style={styles.collectionButton}>
@@ -1019,75 +1197,26 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
   if (printPlaylist) {
     return <MusicCardPrintEditor
       playlist={printPlaylist}
-      publicationToken={playlistOwnerId && user?.id === playlistOwnerId &&
-        (!printPlaylist.localOwnerId || printPlaylist.localOwnerId === playlistOwnerId) ? accessToken : null}
+      publicationToken={accessToken}
       isClassical={isClassical}
       onBack={() => setPrintPlaylist(null)}
     />;
   }
 
-  const changeHistory = async redo => {
-    setToolbarMenuOpen(false);
-    const action = redo ? 'Rehacer' : 'Deshacer';
-    const title = action + ' importación';
-    const changed = 'La colección ha cambiado. Para proteger tus datos, se ha cancelado la operación.';
-    let info;
-    try {
-      info = await localRepo.previewImportHistory(collection, redo);
-    } catch (cause) { setError(explain(cause)); return; }
-    if (info === 'changed') return safeAlert(title, changed);
-    if (info === 'empty') return safeAlert(title, redo
-      ? 'No hay importaciones deshechas que puedas rehacer.'
-      : 'No hay importaciones guardadas que puedas deshacer.');
-    const warning = [
-      `Listas actuales en esta sección: ${info.before}. Después: ${info.after}.`,
-      `Se retirarán ${info.removed} y se recuperarán ${info.added}, con sus pistas, carátulas y letras disponibles.`,
-      'El cambio afecta a todas las cuentas de esta sección en el dispositivo.',
-      `Se guardará el estado actual. Podrás volver con «${redo ? 'Deshacer' : 'Rehacer'}» mientras no edites las listas ni hagas otra importación.`,
-    ].join('\n\n');
-    safeConfirm('¿' + action + ' la importación?', warning, async () => {
-      setBusy(true);
-      setError('');
-      setMessage('');
-      try {
-        const apply = redo ? localRepo.redoImport : localRepo.undoImport;
-        const status = await apply(collection, info.token);
-        if (status !== 'ok') return safeAlert(title, changed);
-        await refresh();
-        setMessage(redo ? 'Importación rehecha.' : 'Importación deshecha. Puedes pulsar Rehacer para volver.');
-      } catch (cause) { setError(explain(cause)); }
-      finally { setBusy(false); }
-    }, { confirmText: action, destructive: info.removed > 0 });
-  };
-
-  const secondaryActions = (
-    <>
-      {Platform.OS === 'web' && <Pressable accessibilityRole="button" style={styles.collectionButton}
-        onPress={() => {setToolbarMenuOpen(false); setScanning(true);}}>
-        <Ionicons name="qr-code-outline" size={18} color="#2563eb" />
-        <Text style={styles.secondaryText}>Escanear tarjeta musical</Text>
-      </Pressable>}
-      <Pressable accessibilityRole="button" disabled={busy}
-        onPress={() => { setToolbarMenuOpen(false); pickBackup(); }} style={styles.collectionButton}>
-        <Ionicons name="download-outline" size={18} color="#2563eb" />
-        <Text style={styles.secondaryText}>Importar</Text>
-      </Pressable>
-      <Pressable accessibilityRole="button" disabled={busy || loading}
-        onPress={() => changeHistory(false)} style={styles.collectionButton}>
-        <Ionicons name="arrow-undo-outline" size={18} color="#2563eb" />
-        <Text style={styles.secondaryText}>Deshacer</Text>
-      </Pressable>
-      <Pressable accessibilityRole="button" disabled={busy || loading}
-        onPress={() => changeHistory(true)} style={styles.collectionButton}>
-        <Ionicons name="arrow-redo-outline" size={18} color="#2563eb" />
-        <Text style={styles.secondaryText}>Rehacer</Text>
-      </Pressable>
-      <Pressable accessibilityRole="button" disabled={busy}
-        onPress={() => { setToolbarMenuOpen(false); requestExport(); }} style={styles.collectionButton}>
-        <Ionicons name="share-outline" size={18} color="#2563eb" />
-        <Text style={styles.secondaryText}>Exportar todo</Text>
-      </Pressable>
-    </>
+  const reorderLabel = isClassical ? 'Reordenar colecciones' : 'Reordenar playlists';
+  const reorderAction = !loading && sortable && !reordering ? (
+    <Pressable accessibilityRole="button" accessibilityLabel={reorderLabel}
+      onPress={startCollectionReorder} disabled={local.length < 2}
+      style={[styles.collectionButton, local.length < 2 && styles.disabled]}>
+      <Ionicons name="reorder-three-outline" size={19} color="#2563eb" />
+      {!compactLayout && <Text style={styles.secondaryText}>{reorderLabel}</Text>}
+    </Pressable>
+  ) : null;
+  const importAction = (
+    <Pressable accessibilityRole="button" disabled={busy} onPress={() => pickBackup()} style={styles.collectionButton}>
+      <Ionicons name="download-outline" size={18} color="#2563eb" />
+      <Text style={styles.secondaryText}>Importar</Text>
+    </Pressable>
   );
   const createAction = (
     <Pressable accessibilityRole="button" disabled={busy} onPress={openCreate}
@@ -1107,12 +1236,9 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
     </View>
     {compactLayout ? (
       <View style={styles.mobileToolbar}>
+        {reorderAction}
+        {importAction}
         {createAction}
-        <Pressable accessibilityRole="button" accessibilityState={{ expanded: toolbarMenuOpen }}
-          onPress={() => setToolbarMenuOpen(true)} style={styles.collectionButton}>
-          <Ionicons name="ellipsis-horizontal" size={19} color="#2563eb" />
-          <Text style={styles.secondaryText}>Más opciones</Text>
-        </Pressable>
       </View>
     ) : (
       <View style={styles.collectionToolbar}>
@@ -1129,28 +1255,13 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
           style={styles.collectionActionsScroll}
           contentContainerStyle={styles.collectionActions}
         >
-          {secondaryActions}
+          {reorderAction}
+          {importAction}
           {createAction}
         </ScrollView>
       </View>
     )}
-    {scanning && <Modal visible transparent onRequestClose={()=>setScanning(false)}>
-      <View style={styles.modalBackdrop}><MusicScanner close={()=>setScanning(false)} /></View>
-    </Modal>}
-    {compactLayout && toolbarMenuOpen ? (
-      <Modal visible transparent animationType="fade" onRequestClose={() => setToolbarMenuOpen(false)}>
-        <View style={styles.modalBackdrop}>
-          <View style={[styles.modal, styles.mobileToolbarMenu]} accessibilityViewIsModal>
-            <Text accessibilityRole="header" style={styles.modalTitle}>Más opciones</Text>
-            {secondaryActions}
-            <Pressable accessibilityRole="button" style={styles.collectionButton}
-              onPress={() => setToolbarMenuOpen(false)}>
-              <Text style={styles.secondaryText}>Cerrar</Text>
-            </Pressable>
-          </View>
-        </View>
-      </Modal>
-    ) : null}
+
     <View style={styles.collectionStatus}>
       <Ionicons name="information-circle-outline" size={17} color="#92400e" />
       <Text style={styles.collectionStatusText}>
@@ -1187,7 +1298,7 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
             <Text style={styles.modalSubtitle}>{catalog.title}</Text>
             {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
             <ScrollView style={styles.cardPicker} keyboardShouldPersistTaps="handled">
-              {[...(catalog.works || []), ...((catalog.works?.length || 0) < 100 ? [emptyWork] : [])].map(work => {
+              {[...(catalog.works || []), ...((catalog.works?.length || 0) < 1000 ? [emptyWork] : [])].map(work => {
                 const expanded = !!workDraft && workDraft.id === work.id;
                 const keys = expanded ? workDraft.trackKeys : work.trackKeys;
                 const count = keys.length;
@@ -1258,15 +1369,15 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
               </View>
               <View style={styles.exportHeading}>
                 <Text accessibilityRole="header" style={styles.exportTitle}>
-                  {exportRequest.item ? 'Exportar JSON' : 'Exportar todo'}
+                  Exportar JSON
                 </Text>
                 <Text numberOfLines={2} style={styles.exportSubtitle}>
-                  {exportRequest.item?.title || (isClassical ? 'Mis playlists clásicas' : 'Mis playlists')}
+                  {exportRequest.item.title || screenTitle}
                 </Text>
               </View>
             </View>
 
-            <View style={styles.exportBody}>
+            <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.exportBody}>
               <Text style={styles.exportLabel}>Nombre del archivo</Text>
               <View style={[styles.exportInputFrame, exportNameFocused && styles.exportInputFocused]}>
                 <Ionicons name="document-outline" size={18} color="#64748b" />
@@ -1287,14 +1398,22 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
                   style={styles.exportInput}
                 />
               </View>
-              {Platform.OS === 'web' ? (
-                  <Pressable accessibilityRole="checkbox" accessibilityState={{checked: !!exportRequest.includeArtwork}}
-                    onPress={()=>setExportRequest(prev=>({...prev,includeArtwork: !prev.includeArtwork}))}
-                    style={{flexDirection:'row',alignItems:'center',gap:8,minHeight:44}}>
-                    <Ionicons name={exportRequest.includeArtwork?'checkbox':'square-outline'} color="#2563eb" size={22}/>
-                    <Text style={{flex:1,color:'#334155'}}>Incluir carátulas en el JSON</Text>
-                  </Pressable>
-                ) : null}
+              <Text style={styles.exportLabel}>Carátulas</Text>
+              {[['url','URL privada'],['base64','Incluir en Base64'],['none','Sin carátulas']].map(([mode,label]) => {
+                const disabled = mode === 'url' && !exportRequest.canUpload;
+                const selected = exportRequest.mode === mode;
+                return <Pressable key={mode} accessibilityRole="radio" disabled={disabled}
+                  accessibilityState={{checked:selected,disabled}}
+                  onPress={() => setExportRequest(prev => prev && ({...prev,mode}))}
+                  style={{flexDirection:'row',alignItems:'center',gap:8,minHeight:44,opacity:disabled ? 0.5 : 1}}>
+                  <Ionicons name={selected ? 'radio-button-on' : 'radio-button-off'} size={21} color="#2563eb" />
+                  <Text style={styles.exportLabel}>{label}</Text>
+                </Pressable>;
+              })}
+              <Text style={styles.exportHint}>{exportRequest.mode === 'url'
+                ? 'Se usarán las imágenes de tu cuenta y se subirán las pendientes. Para importarlas necesitas la misma cuenta y servidor.' +
+                  (localArtworkApi ? ' Estás usando localhost. Para otro dispositivo elige Base64.' : '')
+                : exportRequest.mode === 'base64' ? 'Copia con imágenes para compartir o usar sin conexión.' : 'El JSON conservará las letras y traducciones disponibles.'}</Text>
               {!normalizePlaylistFilename(exportName) ? (
                 <Text accessibilityLiveRegion="polite" style={styles.exportError}>
                   Escribe un nombre de archivo válido.
@@ -1303,10 +1422,8 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
                 <Text accessibilityLiveRegion="polite" style={styles.exportHint}>
                   Se guardará como: {normalizePlaylistFilename(exportName)}
                 </Text>
-              ) : (
-                <Text style={styles.exportHint}>{exportRequest.includeArtwork ? "Las imágenes locales se incrustan. Las externas conservan su enlace HTTPS." : "Archivo JSON · Sin carátulas"}</Text>
-              )}
-            </View>
+              ) : null}
+            </ScrollView>
 
             <View style={styles.exportActions}>
               <Pressable
@@ -1357,13 +1474,13 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
                   </Text>
                   <Text style={styles.hint}>{replace
                     ? 'Sustituye todas las listas locales de esta sección, incluidas las vinculadas a otras cuentas.'
-                    : 'Conserva las listas actuales y omite duplicados. Si se añaden listas, se borrará el historial de Rehacer.'}</Text>
+                    : 'Conserva las listas actuales y omite duplicados.'}</Text>
                 </View>
               </Pressable>
             ))}
             {importConfirmation && <Text accessibilityRole="alert" style={styles.importReplaceTitle}>
               {local.length > pendingImport.playlists.length ? '¡Atención! Se reducirá la colección. ' : ''}
-              Se retirarán {local.length} listas y se importarán hasta {pendingImport.playlists.length}. Se guardará una copia local y se borrará el historial de Rehacer.
+              Se retirarán {local.length} listas y se importarán hasta {pendingImport.playlists.length}. Este cambio es irreversible. Exporta tus listas antes de continuar si quieres conservarlas.
             </Text>}
             </ScrollView>
             <View style={styles.modalActions}>
@@ -1383,40 +1500,59 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
         </View>
       </Modal>
     ) : null}
-    <Modal visible={editorVisible} transparent animationType="fade" onRequestClose={() => !editorBusy && (orderingTracks ? setOrderingTracks(false) : setEditorVisible(false))}>
+    <Modal visible={editorVisible} transparent animationType="fade" onRequestClose={() => !editorBusy && (orderingTracks ? cancelOrder() : setEditorVisible(false))}>
       <View style={styles.modalBackdrop}><View style={[styles.modal, styles.collectionEditor]}>
         <View style={styles.modalHeader}>
           <View style={styles.modalHeading}>
-            <Text style={styles.modalTitle}>{isClassical
+            <Text style={styles.modalTitle}>{orderingTracks ? (orderingTracks.start !== null ? "Reordenar movimientos" : isClassical ? "Reordenar obras" : "Reordenar canciones") : isClassical
               ? (editingId ? 'Editar colección clásica' : 'Nueva colección clásica')
               : (editingId ? 'Editar playlist' : 'Nueva playlist')}</Text>
-            <Text style={styles.modalSubtitle}>{isClassical ? 'Añade obras, playlists o conciertos mediante sus enlaces de YouTube.' : 'Añade singles o álbumes mediante sus enlaces de YouTube.'}</Text>
+            {!orderingTracks && <Text style={styles.modalSubtitle}>{isClassical ? 'Añade obras, playlists o conciertos mediante sus enlaces de YouTube.' : 'Añade singles o álbumes mediante sus enlaces de YouTube.'}</Text>}
           </View>
-          <Pressable accessibilityRole="button" accessibilityLabel="Cerrar editor" disabled={editorBusy} onPress={() => setEditorVisible(false)} style={styles.closeButton}><Ionicons name="close" size={22} color="#475569" /></Pressable>
+          {!orderingTracks && (width < 620 ? (
+            <Pressable accessibilityRole="button"
+              accessibilityLabel={isClassical ? "Reordenar obras" : "Reordenar canciones"}
+              disabled={editorBusy || draftGroups.length < 2}
+              style={[styles.closeButton, (editorBusy || draftGroups.length < 2) && styles.disabled]}
+              onPress={() => beginOrder(null)}>
+              <Ionicons name="reorder-three-outline" size={24} color="#1d4ed8" />
+            </Pressable>
+          ) : (
+            <ClassicalTrackOrderButton label={isClassical ? "Reordenar obras" : "Reordenar canciones"}
+              disabled={editorBusy || draftGroups.length < 2}
+              onPress={() => beginOrder(null)} />
+          ))}
+          <Pressable accessibilityRole="button" accessibilityLabel={orderingTracks ? "Cancelar orden" : "Cerrar editor"} disabled={editorBusy} onPress={orderingTracks ? cancelOrder : () => setEditorVisible(false)} style={styles.closeButton}><Ionicons name="close" size={22} color="#475569" /></Pressable>
         </View>
         {editorError ? <Text accessibilityRole="alert" style={styles.error}>{editorError}</Text> : null}
-        {isClassical && orderingTracks ? (
-          <ClassicalTrackOrder tracks={draftGroups}
-            onMove={(from, to) => setTracksDraft(current => moveConcertGroup(current, from, to))}
-            onDone={() => setOrderingTracks(false)}
-          />
+        {orderingTracks ? (
+          <ClassicalTrackOrder tracks={orderingTracks.rows}
+            onMove={(from,to) => setOrderingTracks(prev => prev && ({
+              ...prev, rows: moveClassicalTrack(prev.rows,from,to),
+            }))}
+            onCancel={cancelOrder} onDone={applyOrder} />
         ) : (
           <>
-            {isClassical ? <ClassicalTrackOrderButton
-              disabled={editorBusy || draftGroups.length < 2}
-              onPress={() => setOrderingTracks(true)}
-            /> : null}
-        <ScrollView style={styles.editorScroll} contentContainerStyle={styles.editorContent} keyboardShouldPersistTaps="handled">
+        <FlatList ref={editorList} style={styles.editorScroll} contentContainerStyle={styles.editorContent}
+          keyboardShouldPersistTaps="handled" initialNumToRender={6} maxToRenderPerBatch={6} windowSize={5}
+          data={browser.matches} keyExtractor={({group})=>String(group.id || group.key)}
+          onContentSizeChange={() => {
+            if (addedRow.current) {
+              addedRow.current = false;
+              editorList.current?.scrollToEnd({animated:false});
+            }
+          }}
+          ListHeaderComponent={<View>
             <View style={styles.kindRow}>
               {trackKinds.map(([kind, label, hint]) => (
                 <Pressable key={kind} accessibilityRole="button" accessibilityLabel={`Añadir ${label}`}
-                  onPress={() => addTrack(kind)} disabled={editorBusy} style={styles.kindCard}>
+                  onPress={() => addAndReveal(() => addTrack(kind))} disabled={editorBusy || tracksDraft.length >= elementLimit} style={styles.kindCard}>
                   <Ionicons name={kind === 'single' ? 'musical-note-outline' : 'albums-outline'} size={22} color="#2563eb" />
                   <View style={styles.modalHeading}><Text style={styles.secondaryText}>{label}</Text><Text style={styles.hint}>{hint}</Text></View>
                 </Pressable>
               ))}
             </View>
-            {isClassical && <Pressable accessibilityRole="button" onPress={addConcert} disabled={editorBusy} style={[styles.kindCard, { marginBottom: 10, flexBasis: "auto", flexGrow: 0 }]}>
+            {isClassical && <Pressable accessibilityRole="button" onPress={() => addAndReveal(addConcert)} disabled={editorBusy || tracksDraft.length > 997} style={[styles.kindCard, { marginBottom: 10, flexBasis: "auto", flexGrow: 0 }]}>
               <Ionicons name="albums-outline" size={22} color="#2563eb" />
               <View style={styles.modalHeading}><Text style={styles.secondaryText}>Concierto · varios vídeos</Text><Text style={styles.hint}>Tres movimientos iniciales. Puedes añadir o quitar movimientos.</Text></View>
             </Pressable>}
@@ -1433,6 +1569,25 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
           <View style={[styles.playlistTitleSection, isClassical && !collectionDetailsOpen && { display: 'none' }]}>
             <Text style={styles.fieldLabel}>{isClassical ? 'Nombre de la colección' : 'Nombre de la playlist'}</Text>
             <TextInput placeholderTextColor={COLORS.textSoft} value={title} onChangeText={setTitle} placeholder={isClassical ? 'Ej.: Conciertos para piano' : 'Ej.: Mis canciones favoritas'} style={styles.input} maxLength={120} editable={!editorBusy} />
+            <Text style={styles.fieldLabel}>Carátula de la playlist</Text>
+            <View style={{flexDirection:'row',flexWrap:'wrap',gap:6}}>
+              {Object.entries(modes).map(([key,label])=>(
+                <Pressable key={key} accessibilityRole="radio" accessibilityState={{checked:key===modeDraft}}
+                  disabled={editorBusy} onPress={()=>setModeDraft(key)}
+                  style={{padding:10,backgroundColor:key===modeDraft?'#1d4ed8':'#edf3fa'}}>
+                  <Text style={{color:key===modeDraft?'white':'#294462'}}>{label}</Text>
+                </Pressable>
+              ))}
+            </View>
+            {modeDraft !== 'none' && <View style={{flexDirection:'row',gap:12,alignItems:'center',marginVertical:8}}>
+              <PlaylistCover item={{coverMode:modeDraft,artworkUrl:coverDraft,tracks:tracksDraft}}/>
+              <View style={{flex:1}}>
+                {modeDraft==='custom' && <Pressable disabled={editorBusy} onPress={()=>pickTrackArtwork(null)} style={{paddingVertical:10}}>
+                  <Text style={{color:'#1d4ed8',fontWeight:'600'}}>{coverDraft?'Cambiar imagen':'Elegir imagen'}</Text>
+                </Pressable>}
+                <Text style={styles.hint}>{modeDraft==='custom'?'Recorte central cuadrado de hasta 512 × 512 px.':modeDraft==='first'?'Se usa la primera pista.':'Se usan las cuatro primeras pistas en orden.'}</Text>
+              </View>
+            </View>}
             {isClassical ? (
               <View style={styles.classicalDetails}>
                 {CLASSICAL_FIELDS.map(([key, label]) => (
@@ -1453,13 +1608,22 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
               </View>
             ) : null}
           </View>
-          <View style={styles.trackSectionHeader}><View><Text style={styles.fieldLabel}>{isClassical ? 'Obras, playlists y conciertos' : 'Canciones y álbumes'}</Text><Text style={styles.hint}>{isClassical ? 'Cada concierto cuenta como una sola obra.' : 'Añade un vídeo o una playlist de YouTube por elemento.'}</Text></View><Text style={styles.trackCount}>{draftGroups.length} / {elementLimit}</Text></View>
-          {draftGroups.map((group, groupIndex) => (
+          <View style={styles.trackSectionHeader}><View style={{flex:1}}><Text style={styles.fieldLabel}>{isClassical ? 'Obras, playlists y conciertos' : 'Canciones y álbumes'}</Text><Text style={styles.hint}>{isClassical ? 'Cada concierto cuenta como una sola obra.' : 'Añade un vídeo o una playlist de YouTube por elemento.'}</Text></View><Text style={styles.trackCount}>{draftGroups.length} / {elementLimit}</Text></View>
+          <View style={[styles.mediaActions, { marginBottom: 12 }]}>
+            {['Carátulas','Letras','Traducciones'].map((name,i) =>
+              <Text key={name} style={{ color:'#475569', fontWeight:'600' }}>{name} {files.filter(row => row[i]).length}/{files.length}</Text>)}
+          </View>
+          {(draftGroups.length > 10 || browser.query || browser.disc || browser.discs.length > 0) &&
+            <TrackBrowser browser={browser} />}
+          </View>}
+          ListEmptyComponent={<Text style={styles.hint}>No hay pistas que coincidan.</Text>}
+          renderItem={({item:{group,groupIndex}}) => (
             <View key={group.id || group.key} style={group.id ? styles.concertEditor : undefined}>
               {group.id ? <View style={{ gap: 8, marginBottom: 10 }}>
                 <Text style={styles.fieldLabel}>CONCIERTO {groupIndex + 1} · {group.tracks.length} movimientos</Text>
                 <TextInput value={group.title || ''} onChangeText={value => renameConcert(group.id, value)} placeholder="Título del concierto" style={styles.input} maxLength={120} editable={!editorBusy} />
                 <View style={styles.mediaActions}>
+                  {group.tracks.length > 1 && <ClassicalTrackOrderButton label="Reordenar movimientos" disabled={editorBusy} onPress={() => beginOrder(group)} />}
                   <Pressable disabled={editorBusy} style={styles.secondary} onPress={() => setTracksDraft(current => ungroupConcert(current, group.id))}><Text style={styles.secondaryText}>Desagrupar</Text></Pressable>
                   <Pressable disabled={editorBusy} style={styles.secondary} onPress={() => removeConcert(group.id)}><Text style={styles.removeMediaText}>Quitar concierto</Text></Pressable>
                 </View>
@@ -1468,9 +1632,7 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
               {group.tracks.map((track, movementIndex) => {
             const index = group.start + movementIndex;
             const itemName = group.id ? 'Movimiento' : !isClassical ? 'Elemento' : track.kind === 'album' ? 'Playlist' : 'Obra';
-            const canUp = group.id ? movementIndex > 0 : groupIndex > 0;
-            const canDown = group.id ? movementIndex < group.tracks.length - 1 : groupIndex < draftGroups.length - 1;
-            const move = direction => group.id ? moveDraftTrack(index, direction) : setTracksDraft(current => moveConcertGroup(current, groupIndex, groupIndex + direction));
+
             const pendingLyrics = track.lyrics;
             const translation = track.translation === undefined ? originalTrackFor(track)?.translationLrc : track.translation;
             const original = originalTrackFor(track);
@@ -1479,14 +1641,44 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
             const activeLyricsEditor = lyricsEditor?.key === track.key ? lyricsEditor : null;
             const artwork = track.artworkUrl.trim();
             const validArtwork = isPlaylistArtwork(artwork);
+            const synced = syncEnabled && links.get(artwork);
+            const coverColor = !validArtwork || !syncEnabled ? '#64748b' : synced ? '#15803d' : '#b45309';
+            const coverLabel = !validArtwork ? 'Sin carátula' : !syncEnabled ? 'Solo en este dispositivo'
+              : synced ? 'Sincronizada' : 'Pendiente de sincronización';
             const localArtwork = artwork.startsWith('data:');
-            return <View key={track.key} style={styles.trackEditorCard}>
-              <View style={styles.trackEditorTop}><Text style={styles.trackEditorLabel}>{`${itemName.toUpperCase()} ${(group.id ? movementIndex : groupIndex) + 1}`}</Text><View style={styles.trackOrderActions}>
-                <Pressable accessibilityRole="button" accessibilityLabel={`Subir ${itemName.toLowerCase()}`} onPress={() => move(-1)} disabled={editorBusy || !canUp} style={styles.orderButton}><Ionicons name="chevron-up" size={19} color={!canUp ? '#cbd5e1' : '#2563eb'} /></Pressable>
-                <Pressable accessibilityRole="button" accessibilityLabel={`Bajar ${itemName.toLowerCase()}`} onPress={() => move(1)} disabled={editorBusy || !canDown} style={styles.orderButton}><Ionicons name="chevron-down" size={19} color={!canDown ? '#cbd5e1' : '#2563eb'} /></Pressable>
+            const tab = panel?.key === track.key ? panel.tab : null;
+            const toggle = n => setPanel(tab === n ? null : { key: track.key, tab: n });
+            return <View key={track.key} style={[styles.trackEditorCard, {borderRadius:0, backgroundColor:'#fff', borderColor:tab == null ? '#dbe3ee' : '#93c5fd'}]}>
+              <View style={[styles.trackEditorTop, compactLayout && {flexDirection:"column", alignItems:"stretch"}]}>
+                <Pressable accessibilityRole="button" accessibilityState={{expanded:tab === -1}}
+                  disabled={editorBusy} onPress={() => toggle(-1)} style={[styles.trackHeading, compactLayout && {flex:0}]}>
+                  {validArtwork ? <Image source={{uri:artwork}} style={{width:48,height:48}} resizeMode="contain" />
+                    : <Ionicons name="musical-notes-outline" size={30} color="#64748b" />}
+                  <View style={{flex:1}}>
+                    <Text style={styles.hint}>{itemName} {(group.id ? movementIndex : groupIndex)+1}</Text>
+                    <Text numberOfLines={2} style={styles.fieldLabel}>{track.title || track.url || 'Añadir título y enlace'}</Text>
+                  </View>
+                  <Ionicons name={tab === -1 ? 'chevron-up' : 'chevron-down'} size={18} color="#2563eb" />
+                </Pressable>
+                <View style={[styles.trackOrderActions, compactLayout && {justifyContent:"flex-end"}]}>
+
                 {tracksDraft.length > 1 ? <Pressable accessibilityRole="button" accessibilityLabel={`Quitar ${itemName.toLowerCase()}`} onPress={() => removeDraftTrack(index)} disabled={editorBusy} style={styles.removeButton}><Ionicons name="trash-outline" size={18} color="#dc2626" /></Pressable> : null}
               </View></View>
+              <View style={{flexDirection:'row', gap:4, marginBottom:6}}>
+                {attachments.map((name,i) => {
+                  const present = files[index][i];
+                  return <Pressable key={name} accessibilityRole="button" disabled={editorBusy}
+                    accessibilityLabel={i === 0 ? coverLabel : name + (present ? ', disponible' : ', añadir')}
+                    accessibilityState={{expanded: tab === i}} onPress={() => toggle(i)}
+                    style={[styles.fileButton, tab === i && {backgroundColor:'#eff6ff', borderColor:'#2563eb'}]}>
+                    <Ionicons name={i === 0 && present && !synced ? 'time-outline' : present ? 'checkmark-circle' : 'add-circle-outline'} size={18} color={i === 0 ? coverColor : present ? '#15803d' : '#64748b'} />
+                    <Text style={{fontWeight:'600', color:'#1d4ed8', fontSize:12, textAlign:'center'}}>{name}</Text>
+                  </Pressable>;
+                })}
+              </View>
+              {tab === -1 && <>
               {!group.id ? <View style={styles.kindRow}>
+
                 {trackKinds.map(([kind, label]) => (
                   <Pressable key={kind} accessibilityRole="button" accessibilityState={{ selected: track.kind === kind }}
                     disabled={editorBusy} onPress={() => updateDraftTrack(track.key, 'kind', kind)}
@@ -1499,13 +1691,20 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
               {isClassical && !group.id && tracksDraft.slice(index, index + 3).length === 3 && tracksDraft.slice(index, index + 3).every(t => t.kind === 'single' && !t.concertId) ? <Pressable disabled={editorBusy} onPress={() => groupThree(index)} style={[styles.secondary, { marginBottom: 8 }]}><Text style={styles.secondaryText}>Agrupar con los dos movimientos siguientes</Text></Pressable> : null}
               <TextInput placeholderTextColor={COLORS.textSoft} value={track.title} onChangeText={value => updateDraftTrack(track.key, 'title', value)} placeholder={group.id ? "Título del movimiento" : isClassical ? "Título de la obra o playlist" : "Título de la canción o álbum"} style={styles.input} maxLength={120} editable={!editorBusy} />
               <TextInput placeholderTextColor={COLORS.textSoft} value={track.url} onChangeText={value => updateDraftTrack(track.key, 'url', value)} placeholder={track.kind === 'album' ? 'https://www.youtube.com/playlist?list=…' : 'https://www.youtube.com/watch?v=…'} style={[styles.input, styles.urlInput]} autoCapitalize="none" autoCorrect={false} keyboardType="url" editable={!editorBusy} />
-              <TrackExtras key={track.key} collapsible={isClassical} number={index + 1} disabled={editorBusy}>
+              </>}
+              {tab === 0 && <>
                 <View style={styles.mediaSection}>
-                  <Text style={styles.fieldLabel}>Carátula (opcional)</Text>
-                  {!localArtwork ? <TextInput
+                  <Text style={[styles.fieldLabel,{color:coverColor}]}>{coverLabel}</Text>
+                  {syncEnabled && <ArtworkGallery cloud={cloud} disabled={editorBusy}
+                    choose={image => { setUrlKey(null); updateDraftTrack(track.key,'artworkUrl',image); setSyncRevision(n=>n+1); }} />}
+                  <Pressable disabled={editorBusy} accessibilityRole="button" style={styles.secondary}
+                    onPress={() => setUrlKey(urlKey === track.key ? null : track.key)}>
+                    <Text style={styles.secondaryText}>{urlKey === track.key ? 'Ocultar URL' : 'Introducir URL'}</Text>
+                  </Pressable>
+                  {urlKey === track.key ? <TextInput
                     placeholderTextColor={COLORS.textSoft}
                     accessibilityLabel="URL HTTPS de la carátula"
-                    value={track.artworkUrl}
+                    value={localArtwork ? '' : track.artworkUrl}
                     onChangeText={value => updateDraftTrack(track.key, 'artworkUrl', value)}
                     placeholder="https://…/caratula.jpg"
                     style={styles.input}
@@ -1519,81 +1718,36 @@ export default function NodePlaylistCollectionScreen({ onBack, collection, playl
                   <View style={styles.mediaActions}>
                     <Pressable accessibilityRole="button" disabled={editorBusy} onPress={() => pickTrackArtwork(track.key)} style={styles.secondary}>
                       <Ionicons name="image-outline" size={17} color="#1d4ed8" />
-                      <Text style={styles.secondaryText}>Añadir carátula desde el dispositivo</Text>
+                      <Text style={styles.secondaryText}>Seleccionar imagen</Text>
                     </Pressable>
                     {artwork ? <Pressable accessibilityRole="button" disabled={editorBusy} onPress={() => updateDraftTrack(track.key, 'artworkUrl', '')} style={styles.secondary}>
-                      <Text style={styles.removeMediaText}>Quitar carátula</Text>
+                      <Text style={styles.removeMediaText}>Eliminar</Text>
                     </Pressable> : null}
                   </View>
                 </View>
-                <View style={styles.mediaSection}>
-                  <Text style={styles.fieldLabel}>Letra original (.lrc)</Text>
-                  {lyricsName ? <Text style={styles.mediaFileName} numberOfLines={1}>{lyricsName}</Text> : null}
-                  <View style={styles.mediaActions}>
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityState={{ expanded: Boolean(activeLyricsEditor) }}
-                      disabled={editorBusy}
-                      onPress={() => activeLyricsEditor ? setLyricsEditor(null) : openTrackLyrics(track)}
-                      style={styles.secondary}
-                    >
-                      <Ionicons name="create-outline" size={17} color="#1d4ed8" />
-                      <Text style={styles.secondaryText}>{activeLyricsEditor ? 'Ocultar editor' : 'Editar letra .lrc'}</Text>
-                    </Pressable>
-                    <Pressable accessibilityRole="button" disabled={editorBusy} onPress={() => pickTrackLyrics(track.key)} style={styles.secondary}>
-                      <Ionicons name="document-text-outline" size={17} color="#1d4ed8" />
-                      <Text style={styles.secondaryText}>{lyricsName ? 'Cambiar archivo .lrc' : 'Añadir archivo .lrc'}</Text>
-                    </Pressable>
-                    {lyricsName || activeLyricsEditor?.text ? <Pressable accessibilityRole="button" disabled={editorBusy} onPress={() => clearTrackLyrics(track.key)} style={styles.secondary}>
-                      <Text style={styles.removeMediaText}>Quitar letra</Text>
-                    </Pressable> : null}
-                  </View>
-                  {activeLyricsEditor ? <TextInput
-                    placeholderTextColor={COLORS.textSoft}
-                    accessibilityLabel="Contenido del fichero LRC"
-                    value={activeLyricsEditor.text}
-                    onChangeText={value => changeLyricsText(activeLyricsEditor, value)}
-                    placeholder="[00:12.00] Escribe aquí el primer verso"
-                    multiline
-                    autoCorrect={false}
-                    autoCapitalize="none"
-                    editable={!editorBusy}
-                    style={[styles.input, styles.lyricsTextInput]}
-                  /> : null}
-                </View>
-                <View style={styles.mediaSection}>
-                  <Text style={styles.fieldLabel}>Traducción (.lrc) · opcional</Text>
-                  {translation && <Text style={styles.mediaFileName} numberOfLines={1}>{translation.fileName}</Text>}
-                  <View style={styles.mediaActions}>
-                    <Pressable disabled={editorBusy} accessibilityRole="button" style={styles.secondary}
-                      onPress={() => pickTrackLyrics(track.key, true)}>
-                      <Text style={styles.secondaryText}>{translation ? 'Cambiar traducción' : 'Añadir traducción .lrc'}</Text>
-                    </Pressable>
-                    <Pressable disabled={editorBusy} accessibilityRole="button" style={styles.secondary}
-                      onPress={() => updateDraftTrack(track.key, 'editingTranslation', !track.editingTranslation)}>
-                      <Text style={styles.secondaryText}>{track.editingTranslation ? 'Ocultar traducción' : 'Editar traducción'}</Text>
-                    </Pressable>
-                    {translation && <Pressable disabled={editorBusy} accessibilityRole="button" style={styles.secondary}
-                      onPress={() => updateDraftTrack(track.key, 'translation', null)}>
-                      <Text style={[styles.secondaryText, { color: '#b91c1c' }]}>Quitar traducción</Text>
-                    </Pressable>}
-                  </View>
-                  {track.editingTranslation && <TextInput multiline editable={!editorBusy} autoCorrect={false}
-                    autoCapitalize="none" accessibilityLabel="Traducción sincronizada" placeholder="[00:12.50]Texto traducido"
-                    value={translation?.text || ''} style={[styles.input, styles.lyricsTextInput]}
-                    onChangeText={text => updateDraftTrack(track.key, 'translation', { fileName: translation?.fileName || 'traduccion.lrc', text })} />}
-                </View>
-              </TrackExtras>
+              </>}
+              {tab === 1 && <LrcPanel label="Letra original" file={lyricsName} disabled={editorBusy}
+                editing={!!activeLyricsEditor} text={activeLyricsEditor?.text}
+                pick={() => pickTrackLyrics(track.key)} remove={() => clearTrackLyrics(track.key)}
+                edit={() => activeLyricsEditor ? setLyricsEditor(null) : openTrackLyrics(track)}
+                change={value => changeLyricsText(activeLyricsEditor, value)} />}
+              {tab === 2 && <LrcPanel label="Traducción" file={translation?.fileName} disabled={editorBusy}
+                editing={track.editingTranslation} text={translation?.text}
+                pick={() => pickTrackLyrics(track.key,true)}
+                remove={() => { updateDraftTrack(track.key,'translation',null); updateDraftTrack(track.key,'editingTranslation',false); }}
+                edit={() => updateDraftTrack(track.key,'editingTranslation',!track.editingTranslation)}
+                change={text => updateDraftTrack(track.key,'translation',{fileName:translation?.fileName || 'traduccion.lrc',text})} />}
             </View>;
           })}
               {group.id && group.tracks.length < 100 && tracksDraft.length < 1000 ? <Pressable disabled={editorBusy} onPress={() => addMovement(group.id)} style={styles.addTrackButton}><Ionicons name="add-circle-outline" size={20} color="#2563eb" /><Text style={styles.addTrackText}>Añadir movimiento</Text></Pressable> : null}
             </View>
-          ))}
-          {!isClassical && draftGroups.length < elementLimit && tracksDraft.length < 1000 ? <Pressable accessibilityRole="button" onPress={() => setTracksDraft(current => [...current, makeDraft()])} disabled={editorBusy} style={styles.addTrackButton}><Ionicons name="add-circle-outline" size={20} color="#2563eb" /><Text style={styles.addTrackText}>{isClassical ? 'Añadir obra' : 'Añadir elemento'}</Text></Pressable> : null}
-        </ScrollView>
+          )}
+          ListFooterComponent={!isClassical && draftGroups.length < elementLimit && tracksDraft.length < 1000 ? <Pressable accessibilityRole="button" onPress={() => addAndReveal(() => setTracksDraft(current => [...current, makeDraft()]))} disabled={editorBusy} style={styles.addTrackButton}><Ionicons name="add-circle-outline" size={20} color="#2563eb" /><Text style={styles.addTrackText}>{isClassical ? 'Añadir obra' : 'Añadir elemento'}</Text></Pressable> : null}
+        />
           </>
         )}
-        <View style={styles.modalActions}><Pressable disabled={editorBusy} onPress={() => setEditorVisible(false)} style={styles.secondary}><Text style={styles.secondaryText}>Cancelar</Text></Pressable><Pressable disabled={editorBusy} onPress={savePlaylist} style={[styles.primary, styles.collectionCreate, editorBusy && styles.disabled]}><Ionicons name="checkmark" size={18} color="#fff" /><Text style={styles.primaryText}>{busy ? 'Guardando…' : 'Guardar cambios'}</Text></Pressable></View>
+        {!orderingTracks && syncEnabled && sources.length > 0 && <Text style={styles.hint}>Al guardar, las carátulas se sincronizan con tu cuenta privada.</Text>}
+        {!orderingTracks && <View style={styles.modalActions}><Pressable disabled={editorBusy} onPress={() => setEditorVisible(false)} style={styles.secondary}><Text style={styles.secondaryText}>Cancelar</Text></Pressable><Pressable disabled={editorBusy} onPress={savePlaylist} style={[styles.primary, styles.collectionCreate, editorBusy && styles.disabled]}><Ionicons name="checkmark" size={18} color="#fff" /><Text style={styles.primaryText}>{busy ? 'Guardando…' : 'Guardar cambios'}</Text></Pressable></View>}
       </View></View>
     </Modal>
     <DialogHost />
@@ -1678,7 +1832,6 @@ const styles = StyleSheet.create({
   },
   searchIcon: { width: 44, minHeight: 46, alignItems: 'center', justifyContent: 'center' },
   reorderActions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 8, marginTop: 6 },
-  reorderButton: { alignSelf: 'center', marginTop: 6 },
   searchCount: { marginTop: 6, color: '#475569', fontSize: 12, fontWeight: '700', textAlign: 'center' },
   list: { width: '100%', maxWidth: 464, alignSelf: 'center', paddingHorizontal: 12, paddingVertical: 15, gap: 12 },
   classicalList: { maxWidth: 584 },
@@ -1691,7 +1844,7 @@ const styles = StyleSheet.create({
   collectionTitle: { color: '#172033', fontSize: 22, fontWeight: '800' },
   collectionDescription: { color: '#64748b', fontSize: 12, marginTop: 3, maxWidth: 310 },
   mobileToolbar: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: 12, paddingVertical: 8, backgroundColor: '#fff' },
-  mobileToolbarMenu: { maxWidth: 360, gap: 8 },
+
   mobileOrderRow: { flexDirection: 'row', alignItems: 'stretch' },
   mobileOrderButtons: { justifyContent: 'center', backgroundColor: '#f8fafc' },
   mobileOrderButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
@@ -1710,7 +1863,9 @@ const styles = StyleSheet.create({
   mediaActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   mediaFileName: { color: '#475569', marginBottom: 8 },
   coverPreviewRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 8 },
-  coverPreview: { width: 88, height: 88 },
+  trackHeading: { flexDirection:'row', alignItems:'center', flex:1, gap:8, minHeight:48 },
+  fileButton: { flex:1, alignItems:'center', justifyContent:'center', minHeight:48, gap:3, borderWidth:1, borderColor:'#e2e8f0' },
+  coverPreview: { width:128, height:128 },
   coverDimensions: { color: '#475569', fontSize: 13 },
   coverHint: { color: '#475569', marginBottom: 8, fontSize: 12 },
   lyricsTextInput: {

@@ -1,3 +1,4 @@
+import TrackBrowser, { useTrackBrowser } from './TrackBrowser';
 import LyricsDisplay from "./LyricsDisplay";
 import React, {
   createContext,
@@ -47,17 +48,17 @@ const EMPTY_STATUS = {
 function buildDiscHeaders(works, tracks) {
   const ranges = new Map();
   for (const work of works || []) {
-    if (!/^CD\s+\d+$/i.test(work.title || "")) continue;
+    if (!/^CD\s*\d+$/i.test(work.title || "")) continue;
     for (const key of work.trackKeys || []) ranges.set(key, work);
   }
   const headers = {};
-  const displayed = new Set();
+  let previousDisc;
   tracks.forEach((track, index) => {
     const work = ranges.get(
       track.kind === "album" ? track.playlistId : track.videoId,
     );
-    if (!work || displayed.has(work)) return;
-    displayed.add(work);
+    if (work === previousDisc) return;
+    previousDisc = work; if (!work) { headers[index] = null; return; }
     headers[index] = {
       title: work.title,
       subtitle:
@@ -580,6 +581,11 @@ export default function PlaybackProvider({ children }) {
     () => concertGroups(session?.tracks || []),
     [session?.tracks],
   );
+  const browser = useTrackBrowser(logicalQueue,session?.discHeaders,session?.tracks,session?.index);
+  const queueScroll = useRef(null);
+  useEffect(() => {
+    queueScroll.current?.scrollTo?.({ y: 0, animated: false });
+  }, [browser.current,browser.query,browser.disc]);
   const [openGroups, setOpenGroups] = useState({});
   const activeStart = logicalQueue.find(
     (g) =>
@@ -1387,7 +1393,8 @@ export default function PlaybackProvider({ children }) {
                     ) : status.notice ? (
                       <Text style={styles.notice}>{status.notice}</Text>
                     ) : null}
-                    {session.tracks.map((item, index) => {
+                    {[session.tracks[session.index]].map((item) => {
+                      const index = session.index;
                       const active = index === session.index;
                       if (!active) return null;
                       const itemPlaying = active && playing;
@@ -1689,7 +1696,10 @@ export default function PlaybackProvider({ children }) {
                         fixedVideoColumn && styles.queueSectionTabletOneColumn,
                       ]}
                     >
+                      {(logicalQueue.length > 10 || browser.discs.length > 0) &&
+                        <TrackBrowser browser={browser} dark paginate />}
                       <QueueRowsComponent
+                        ref={queueScroll}
                         onLayout={logLayout("queueRowsScroll")}
                         style={[
                           styles.queueRowsScroll,
@@ -1715,12 +1725,7 @@ export default function PlaybackProvider({ children }) {
                               keyboardShouldPersistTaps: "handled",
                             })}
                       >
-                        {session.tracks.map((item, index) => {
-                          const groupIndex = logicalQueue.findIndex(
-                            (g) =>
-                              index >= g.start &&
-                              index < g.start + g.tracks.length,
-                          );
+                        {browser.rows.map(({item,index,groupIndex}) => {
                           const group = logicalQueue[groupIndex];
                           const groupActive =
                             session.index >= group.start &&

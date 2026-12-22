@@ -89,7 +89,7 @@ export function makePlaylistArchive(backup) {
       const manifest = buildPublicManifest(playlist, id, isClassical);
       // La parte pública del ZIP es opcional de desplegar: los LRC son texto
       // potencialmente protegido por derechos. Publícalos solo con autorización.
-      const playableTracks = (playlist.tracks || []).filter(t => videoIdFromTrack(t) || youtubePlaylistIdFromTrack(t)).slice(0, 100);
+      const playableTracks = (playlist.tracks || []).filter(t => videoIdFromTrack(t) || youtubePlaylistIdFromTrack(t)).slice(0, 1000);
       playableTracks.forEach((track, index) => {
         if (typeof track?.lyricsBackup?.text !== "string" || !track.lyricsBackup.text.trim()) return;
         const filename = `${String(index + 1).padStart(3, "0")}.lrc`;
@@ -166,7 +166,7 @@ export function makePublicMusicCardZip(playlist, publicId, isClassical = false, 
   const manifest = buildPublicManifest(playlist, publicId, isClassical);
   const entries = [];
   const tracks = (Array.isArray(playlist?.tracks) ? playlist.tracks : [])
-    .filter(t => videoIdFromTrack(t) || youtubePlaylistIdFromTrack(t)).slice(0, 100);
+    .filter(t => videoIdFromTrack(t) || youtubePlaylistIdFromTrack(t)).slice(0, 1000);
   let lyricsCount = 0;
   if (includeLyrics) {
     tracks.forEach((track, index) => {
@@ -257,7 +257,7 @@ export function makePublicWorksArchive(works) {
     if (!publicId || ids.has(publicId)) throw new Error("Identificador público duplicado o vacío.");
     ids.add(publicId);
     const tracks = (Array.isArray(playlist?.tracks) ? playlist.tracks : [])
-      .filter(t => videoIdFromTrack(t) || youtubePlaylistIdFromTrack(t)).slice(0, 100);
+      .filter(t => videoIdFromTrack(t) || youtubePlaylistIdFromTrack(t)).slice(0, 1000);
     if (!tracks.length) throw new Error(`La obra «${playlist?.title || publicId}» no contiene pistas reproducibles.`);
     const manifest = buildPublicManifest({ ...playlist, tracks }, publicId, isClassical);
     addPublicCovers(entries, manifest, tracks, publicId);

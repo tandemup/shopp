@@ -1,3 +1,4 @@
+import {productionRequest} from '../../services/qrProduction';
 import {apiClient} from '../../api/httpClient';
 import {publicCardId} from '../../services/musicQr';
 import {queueIds} from '../../services/musicQr';
@@ -221,7 +222,10 @@ export default function PublicMusicCardScreen() {
         setStatus("error");
         return;
       }
-      apiClient.request("api/v1/public-music-cards/" + id).then(card => {
+      const path = "api/v1/public-music-cards/" + id;
+      const published = query.get("published") === "1" || window.location.origin === "https://ramworks.netlify.app";
+      const request = published ? productionRequest(path) : apiClient.request(path);
+      request.then(card => {
         if (!active) return;
         if (card?.id !== id || !Array.isArray(card.tracks)) throw new Error("Ficha incorrecta.");
         const cover = typeof card.coverUrl === "string" && card.coverUrl.length <= 2800000 &&
@@ -243,19 +247,30 @@ export default function PublicMusicCardScreen() {
         setStatus("error");
         return undefined;
       }
+      // Expo does not serve Netlify Functions. Keep the legacy ID intact.
+      const legacyOrigin = "https://ramworks.netlify.app";
+      if (window.location.origin !== legacyOrigin) {
+        const target = new URL("/", legacyOrigin);
+        target.searchParams.set("shoppCard", "1");
+        target.searchParams.set("card", convexCardId);
+        target.searchParams.set("player", "shopp");
+        window.location.replace(target.href);
+        return;
+      }
       fetch(`/.netlify/functions/publicMusicCard?id=${encodeURIComponent(convexCardId)}`, { cache: "no-store" })
         .then(async response => {
-          const card = await response.json().catch(() => ({}));
+          const card = await response.json().catch(() => null);
+          if (!card) throw new Error("El servicio de tarjetas antiguas no devolvió una ficha JSON (HTTP " + response.status + ").");
           if (!response.ok) throw new Error(card?.error || `No se pudo cargar la ficha (HTTP ${response.status}).`);
           return card;
         })
         .then(card => {
-          if (card?.id !== convexCardId || !VIDEO_RE.test(card.videoId || "")) {
-            throw new Error("La ficha Convex no contiene una canción válida.");
+          if (card?.id !== convexCardId) {
+            throw new Error("La ficha recibida no corresponde a esta tarjeta.");
           }
           const sourceTracks = Array.isArray(card.tracks) && card.tracks.length
             ? card.tracks
-            : [{ title: card.title, author: card.author, videoId: card.videoId, coverUrl: card.coverUrl, lyrics: card.lyrics }];
+            : [card];
           const tracks = sourceTracks.slice(0, 100).map(normalizeTrack).filter(Boolean);
           if (!tracks.length) throw new Error("La ficha no contiene pistas reproducibles.");
           if (active) {

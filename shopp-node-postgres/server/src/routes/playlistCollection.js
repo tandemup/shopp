@@ -53,11 +53,11 @@ function validateClassicalDetails(value) {
   }
   if (!isValidArtwork(value.artworkUrl)) return 'La carátula de la colección no es válida.';
   if (value.works == null) return null;
-  if (!Array.isArray(value.works) || value.works.length > 100 || value.works.some(work =>
+  if (!Array.isArray(value.works) || value.works.length > 1000 || value.works.some(work =>
     !isObject(work) || typeof work.id !== 'string' || !work.id.trim() || work.id.length > 100 ||
     typeof work.title !== 'string' || !work.title.trim() || work.title.length > 300 ||
     WORK_FIELDS.some(key => work[key] != null && (typeof work[key] !== 'string' || work[key].length > 300)) ||
-    !Array.isArray(work.trackKeys) || work.trackKeys.length < 1 || work.trackKeys.length > 100 ||
+    !Array.isArray(work.trackKeys) || work.trackKeys.length < 1 || work.trackKeys.length > 1000 ||
     work.trackKeys.some(key => typeof key !== 'string' || !key.trim() || key.length > 160))) {
     return 'El catálogo de obras contiene datos no válidos.';
   }
@@ -69,14 +69,28 @@ function validatePlaylist(value, collectionType) {
   if (value.collectionType != null && value.collectionType !== collectionType) return 'La playlist pertenece a otra colección.';
   if (typeof value.id !== 'string' || !idPattern.test(value.id)) return 'El identificador de playlist no es válido.';
   if (typeof value.title !== 'string' || !value.title.trim() || value.title.trim().length > 120) return 'El título debe tener entre 1 y 120 caracteres.';
-  if (!Array.isArray(value.tracks) || value.tracks.length < 1 || value.tracks.length > 20) return 'La playlist debe contener entre 1 y 20 elementos.';
+  if (!Array.isArray(value.tracks) || value.tracks.length < 1 || value.tracks.length > 1000) return 'La playlist debe contener entre 1 y 1000 elementos.';
   let totalBytes = 0;
+  const concerts = new Set();
+  let previous, movementCount = 0;
   for (const [index, track] of value.tracks.entries()) {
     if (!isObject(track)) return `El elemento ${index + 1} no es válido.`;
     const kind = track.kind === 'album' ? 'album' : 'single';
     if (kind === 'album' ? !playlistPattern.test(String(track.playlistId || '')) : !videoPattern.test(String(track.videoId || ''))) {
       return `El enlace del elemento ${index + 1} no es válido.`;
     }
+    if (track.concertId != null) {
+      if (collectionType !== 'classical' || kind !== 'single' || typeof track.concertId !== 'string' ||
+          !/^[A-Za-z0-9_-]{1,100}$/.test(track.concertId) || typeof track.concertTitle !== 'string' ||
+          !track.concertTitle.trim() || track.concertTitle.length > 120) return 'Concierto inválido.';
+      if (previous?.concertId !== track.concertId) {
+        if (concerts.has(track.concertId)) return 'Agrupa los movimientos consecutivos.';
+        concerts.add(track.concertId);
+        movementCount = 0;
+      } else if (previous.concertTitle !== track.concertTitle) return 'Título del concierto incoherente.';
+      if (++movementCount > 100) return 'Un concierto admite hasta 100 movimientos.';
+    }
+    previous = track;
     if (typeof track.title !== 'string' || track.title.length > 120) return `El título del elemento ${index + 1} no es válido.`;
     if (!isValidArtwork(track.artworkUrl)) return `La carátula del elemento ${index + 1} no es válida o supera 2 MB.`;
     if (track.lyricsText !== undefined && track.lyricsText !== null) {
@@ -190,6 +204,7 @@ export function createPlaylistRouter(collectionType, accessMiddleware) {
         const createdAt = Number(item.createdAt || Date.now());
         const tracks = item.tracks.map(track => ({
           kind: track.kind === 'album' ? 'album' : 'single',
+          ...(track.concertId ? {concertId:track.concertId,concertTitle:track.concertTitle} : {}),
           videoId: track.videoId || null,
           playlistId: track.playlistId || null,
           title: track.title.trim(),

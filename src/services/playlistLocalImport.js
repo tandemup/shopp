@@ -13,6 +13,7 @@ export async function importPlaylistsLocally({ playlists, collection, replace = 
       title: playlist.title,
       ...(chatSource ? { chatSource } : {}),
       collectionType: collection,
+      ...(['first','none','mosaic','custom'].includes(playlist.coverMode) ? {coverMode:playlist.coverMode} : {}),
       ...(playlist.artworkUrl ? { artworkUrl: playlist.artworkUrl } : {}),
       shareable: playlist.shareable === true,
       ...(collection === 'classical' ? {
