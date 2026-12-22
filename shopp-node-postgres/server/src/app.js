@@ -1,3 +1,4 @@
+import { publicMusicCardsRouter } from './routes/publicMusicCards.js';
 import { musicArtworksRouter } from './routes/musicArtworks.js';
 import { createTraffic } from './traffic.js';
 import express from 'express';
@@ -49,6 +50,7 @@ app.post('/api/v1/shopping/local-items', express.json({ limit: '12mb' }));
 app.post('/api/v1/shopping/user-data', express.json({ limit: '12mb' }));
 app.use('/api/v1/link-library', linkLibraryRouter);
 app.use('/api/v1/artworks', musicArtworksRouter);
+app.use('/api/v1/public-music-cards', publicMusicCardsRouter);
 app.use(express.json({ limit: '64kb' }));
 
 app.get('/health', (_req, res) => res.json({ status: 'ok' }));
